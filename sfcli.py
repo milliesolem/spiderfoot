@@ -21,6 +21,7 @@ import re
 import shlex
 import sys
 import time
+import urllib.parse
 from os.path import expanduser
 
 import requests
@@ -43,6 +44,38 @@ except ImportError:
 
 
 # Colors to make things purty
+# The web UI HTML-escapes result values and log messages in its JSON
+# (/scaneventresults, /scaneventresultsunique, /search, /scanlog); a terminal
+# shows text, so exactly what html.escape() wrote is decoded again.
+_ESCAPED = re.compile(r'&(?:amp|lt|gt|quot|#x27);')
+_ENTITIES = {'&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#x27;': "'"}
+
+
+def unescape_columns(data, columns):
+    """Decode the HTML-escaped columns of the rows in a JSON list of lists.
+
+    Args:
+        data (str): JSON text from the server
+        columns (tuple): indexes of the escaped columns
+
+    Returns:
+        str: JSON text with those columns decoded (data unchanged if it is not a list of lists)
+    """
+    try:
+        rows = json.loads(data)
+    except ValueError:
+        return data
+    if not isinstance(rows, list):
+        return data
+    for row in rows:
+        if not isinstance(row, list):
+            continue
+        for i in columns:
+            if i < len(row) and isinstance(row[i], str):
+                row[i] = _ESCAPED.sub(lambda m: _ENTITIES[m.group(0)], row[i])
+    return json.dumps(rows)
+
+
 class bcolors:
     GREYBLUE = '\x1b[38;5;25m'
     GREY = '\x1b[38;5;243m'
@@ -137,13 +170,16 @@ class SpiderFootCli(cmd.Cmd):
 
         if color:
             pfx = ""
-            col = color
+            col = color if self.ownopts['cli.color'] else ""
 
         if err or not self.ownopts["cli.silent"]:
             if not plain or color:
-                cout = col + bcolors.BOLD + pfx + " " + bcolors.ENDC + col + msg + bcolors.ENDC
-                # Never include color in the spool
+                # Never include color in the spool, nor anywhere with cli.color off (-k)
                 sout = pfx + " " + msg
+                if self.ownopts['cli.color']:
+                    cout = col + bcolors.BOLD + pfx + " " + bcolors.ENDC + col + msg + bcolors.ENDC
+                else:
+                    cout = sout
             else:
                 cout = msg
                 sout = msg
@@ -391,10 +427,26 @@ class SpiderFootCli(cmd.Cmd):
             self.ddprint(f"Response: {r}")
             if r.status_code == requests.codes.ok:  # pylint: disable=no-member
                 return r.text
+            message = self.server_error(r)
+            if message:
+                # the server said why, e.g. /stopscan: "Scan X has already finished."
+                self.edprint(f"Server refused the request (HTTP {r.status_code}): {message}")
+                return None
             r.raise_for_status()
         except BaseException as e:
             self.edprint(f"Failed communicating with server: {e}")
             return None
+
+    @staticmethod
+    def server_error(response):
+        """The message of a JSON error response ({"error": {"message": ...}}), if any."""
+        try:
+            data = response.json()
+        except ValueError:
+            return None
+        if isinstance(data, dict) and isinstance(data.get("error"), dict):
+            return str(data["error"].get("message") or "") or None
+        return None
 
     def emptyline(self):
         return
@@ -785,7 +837,8 @@ class SpiderFootCli(cmd.Cmd):
             titles["3"] = "Module"
             titles["2"] = "Source Data"
 
-        d = d.replace("&lt;/SFURL&gt;", "").replace("&lt;SFURL&gt;", "")
+        d = unescape_columns(d, (0,) if "-u" in c[0] else (1, 2))
+        d = d.replace("</SFURL>", "").replace("<SFURL>", "")
         self.send_output(d, line, titles=titles)
 
     # Export data from a scan.
@@ -887,7 +940,7 @@ class SpiderFootCli(cmd.Cmd):
                 return
 
             self.send_output(
-                d,
+                unescape_columns(d, (3,)),
                 line,
                 titles={
                     "0": "Generated",
@@ -923,7 +976,7 @@ class SpiderFootCli(cmd.Cmd):
         if not d:
             return
 
-        j = json.loads(d)
+        j = json.loads(unescape_columns(d, (3,)))
         for r in j:
             # self.send_output(str(r), line, total=False, raw=True)
             if r[2] == "ERROR":
@@ -939,7 +992,7 @@ class SpiderFootCli(cmd.Cmd):
                 )
                 if not d:
                     return
-                j = json.loads(d)
+                j = json.loads(unescape_columns(d, (3,)))
                 for r in j:
                     if r[2] == "ERROR":
                         self.edprint(f"{r[1]}: {r[3]}")
@@ -1029,8 +1082,11 @@ class SpiderFootCli(cmd.Cmd):
             self.edprint("Invalid syntax.")
             return
 
-        self.request(self.ownopts['cli.server_baseurl'] + f"/stopscan?id={scan_id}")
-        self.dprint(f"Successfully requested scan {id} to stop. This could take some minutes to complete.")
+        # A scan that is already stopping counts as a success; the server says
+        # why any other scan cannot be stopped, and request() prints that.
+        if self.request(self.ownopts['cli.server_baseurl'] + f"/stopscan?id={scan_id}") is None:
+            return
+        self.dprint(f"Successfully requested scan {scan_id} to stop. This could take some minutes to complete.")
 
     # Search for data, alias to find
     def do_search(self, line):
@@ -1080,6 +1136,7 @@ class SpiderFootCli(cmd.Cmd):
             self.dprint("No results found.")
             return
 
+        d = unescape_columns(d, (1, 2)).replace("</SFURL>", "").replace("<SFURL>", "")
         self.send_output(d, line, titles)
 
     # Summary of a scan
@@ -1121,17 +1178,26 @@ class SpiderFootCli(cmd.Cmd):
 
     # Delete a scan
     def do_delete(self, line):
-        """delete <sid>
-        Delete a scan with scan ID, <sid>."""
+        """delete <sid> [--force]
+        Delete a scan with scan ID, <sid>. A scan that has not ended is
+        refused; --force deletes one whose scanner SpiderFoot cannot tell is
+        still running (started by an older SpiderFoot, or on another machine).
+        A scan whose scanner is running is never deleted: stop it first."""
         c = self.myparseline(line)
-        try:
-            scan_id = c[0][0]
-        except BaseException:
+        words = c[0]
+        force = any(w in ("--force", "-f") for w in words)
+        ids = [w for w in words if w not in ("--force", "-f")]
+        if len(ids) != 1 or ids[0].startswith("-"):
             self.edprint("Invalid syntax.")
             return
+        scan_id = ids[0]
 
-        self.request(self.ownopts['cli.server_baseurl'] + f"/scandelete?id={scan_id}")
-        self.dprint(f"Successfully deleted scan {scan_id}.")
+        query = {"id": scan_id}
+        if force:
+            query["force"] = "1"
+        if self.request(self.ownopts['cli.server_baseurl'] + "/scandelete?" + urllib.parse.urlencode(query)) is None:
+            return
+        self.dprint(f"Successfully deleted scan {scan_id}{' (forced)' if force else ''}.")
 
     # Override the default help
     def print_topics(self, header, cmds, cmdlen, maxcol):
@@ -1154,7 +1220,7 @@ class SpiderFootCli(cmd.Cmd):
             ["scans", "List all scans that have been run or are running."],
             ["start", "Start a new scan."],
             ["stop", "Stop a scan."],
-            ["delete", "Delete a scan."],
+            ["delete", "Delete a scan (--force: one SpiderFoot cannot tell is still running)."],
             ["scaninfo", "Scan information."],
             ["data", "Show data from a scan's results."],
             ["export", "Export scan results to file."],
@@ -1347,7 +1413,12 @@ class SpiderFootCli(cmd.Cmd):
         return True
 
 
-if __name__ == "__main__":
+def main(argv=None):
+    """Run the CLI: interactively, or the commands from -e FILE or a non-terminal stdin.
+
+    Args:
+        argv (list): command-line arguments (default: sys.argv[1:])
+    """
     p = argparse.ArgumentParser(description='SpiderFoot: Open Source Intelligence Automation.')
     p.add_argument("-d", "--debug", help="Enable debug output.", action='store_true')
     p.add_argument("-s", metavar="URL", type=str, help="Connect to SpiderFoot server on URL. By default, a connection to http://127.0.0.1:5001 will be attempted.")
@@ -1363,13 +1434,13 @@ if __name__ == "__main__":
     p.add_argument("-k", help="Turn off color-coded output.", action='store_true')
     p.add_argument("-b", "-v", help="Print the banner w/ version and exit.", action='store_true')
 
-    args = p.parse_args()
+    args = p.parse_args(argv)
 
-    # Load commands from a file
+    # Load commands from a file. cmd.Cmd reads its commands with
+    # stdin.readline(), so it needs the open file, not its text.
     if args.e:
         try:
-            with open(args.e, 'r') as f:
-                cin = f.read()
+            cin = open(args.e, 'r', encoding='utf-8')  # noqa: SIM115 - read by cmdloop() below, closed after it
         except BaseException as e:
             print(f"Unable to open {args.e}: ({e})")
             sys.exit(-1)
@@ -1421,7 +1492,8 @@ if __name__ == "__main__":
             s.prompt = ""
             s.cmdloop()
         finally:
-            cin.close()
+            if args.e:
+                cin.close()
         sys.exit(0)
 
     if not args.q:
@@ -1451,3 +1523,7 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("\n")
         sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

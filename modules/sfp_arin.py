@@ -12,6 +12,8 @@
 # -------------------------------------------------------------------------------
 
 import json
+import re
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -28,12 +30,10 @@ class sfp_arin(SpiderFootPlugin):
             'website': "https://www.arin.net/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
+                "https://www.arin.net/resources/registry/whois/rws/api/",
+                "https://www.arin.net/resources/registry/whois/tou/",
                 "https://www.arin.net/resources/",
-                "https://www.arin.net/reference/",
-                "https://www.arin.net/participate/",
-                "https://www.arin.net/resources/guide/request/",
-                "https://www.arin.net/resources/registry/transfers/",
-                "https://www.arin.net/resources/guide/ipv6/"
+                "https://www.arin.net/reference/"
             ],
             'favIcon': "https://www.arin.net/img/favicon.ico",
             'logo': "https://www.arin.net/img/logo-stnd.svg",
@@ -78,28 +78,33 @@ class sfp_arin(SpiderFootPlugin):
         head = {"Accept": "application/json"}
         res = self.sf.fetchUrl(url, timeout=self.opts['_fetchtimeout'],
                                useragent=self.opts['_useragent'], headers=head)
-        if res['content'] is not None and res['code'] != "404":
-            return res
-        return None
 
-    # Owner information about an AS
+        # Whois-RWS answers an empty search with an HTML 404 page.
+        if res['code'] != "200" or not res['content']:
+            return None
+
+        return res
+
+    # Search for points of contact by e-mail domain or name, or fetch one
+    # point of contact record by its URL.
     def query(self, qtype, value):
         url = "https://whois.arin.net/rest/"
 
         if qtype == "domain":
-            url += "pocs;domain=@" + value
+            url += "pocs;domain=@" + urllib.parse.quote(value)
 
-        try:
-            if qtype == "name":
+        if qtype == "name":
+            try:
                 fname, lname = value.split(" ", 1)
-                if fname.endswith(","):
-                    t = fname
-                    fname = lname
-                    lname = t
-                url += "pocs;first=" + fname + ";last=" + lname
-        except Exception as e:
-            self.debug("Couldn't process name: " + value + " (" + str(e) + ")")
-            return None
+            except ValueError as e:
+                self.debug(f"Couldn't process name: {value} ({e})")
+                return None
+
+            # "Smith, John" style names are surname first
+            if fname.endswith(","):
+                fname, lname = lname, fname.rstrip(",")
+
+            url += "pocs;first=" + urllib.parse.quote(fname) + ";last=" + urllib.parse.quote(lname)
 
         if qtype == "contact":
             url = value
@@ -115,9 +120,68 @@ class sfp_arin(SpiderFootPlugin):
             self.debug(f"Error processing JSON response: {e}")
             return None
 
-        evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, self.currentEventSrc)
+        if not isinstance(data, dict):
+            return None
+
+        evt = SpiderFootEvent("RAW_RIR_DATA", json.dumps(data), self.__name__, self.currentEventSrc)
         self.notifyListeners(evt)
         return data
+
+    @staticmethod
+    def pocRefs(data):
+        """Point of contact references from a Whois-RWS POC search.
+
+        Args:
+            data (dict): parsed search response
+
+        Returns:
+            list: pocRef dicts ({'@handle', '@name', '$'})
+        """
+        refs = (data.get('pocs') or {}).get('pocRef')
+        if not refs:
+            return []
+        # A single match is returned as a dict rather than a list
+        if isinstance(refs, dict):
+            refs = [refs]
+        return [r for r in refs if isinstance(r, dict) and r.get('$')]
+
+    def queryContact(self, url):
+        # The same POC is often listed by several searches
+        if url not in self.results:
+            self.results[url] = self.query("contact", url)
+        return self.results[url]
+
+    @staticmethod
+    def humanName(ref, contact):
+        """Name of the person behind a POC, or None for role/organisation POCs.
+
+        Args:
+            ref (dict): pocRef from a search
+            contact (dict): the POC record, if it could be fetched
+
+        Returns:
+            str: "Given Surname"
+        """
+        poc = (contact or {}).get('poc')
+        if isinstance(poc, dict):
+            if (poc.get('isRoleAccount') or {}).get('$') == "Y":
+                return None
+            first = (poc.get('firstName') or {}).get('$')
+            last = (poc.get('lastName') or {}).get('$')
+            if first and last:
+                return f"{first} {last}"
+
+        # Without the record, fall back to the reference: person POCs are
+        # named "Surname, Given", role POCs ("Abuse", "Google LLC") have no
+        # comma.
+        name = ref.get('@name') or ''
+        if ", " not in name:
+            return None
+        surname, given = name.split(", ", 1)
+        # "Example, Inc." is an organisation
+        if re.match(r'^(inc|llc|ltd|limited|corp|corporation|co|gmbh|plc|s\.?a|l\.?p)\.?$', given, re.IGNORECASE):
+            return None
+        return f"{given} {surname}"
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -127,6 +191,12 @@ class sfp_arin(SpiderFootPlugin):
         self.currentEventSrc = event
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
+
+        # Names we reported came with their contact record already; searching
+        # ARIN for them again would only add namesakes.
+        if eventName == "HUMAN_NAME" and srcModuleName == self.__name__:
+            self.debug(f"Ignoring {eventName}, from self.")
+            return
 
         # Don't look up stuff twice
         if eventData in self.results:
@@ -139,43 +209,27 @@ class sfp_arin(SpiderFootPlugin):
             ret = self.query("domain", eventData)
             if not ret:
                 return
-            if "pocs" in ret:
-                if "pocRef" in ret['pocs']:
-                    ref = list()
-                    # Might be a list or a dictionary
-                    if type(ret['pocs']['pocRef']) == dict:
-                        ref = [ret['pocs']['pocRef']]
-                    else:
-                        ref = ret['pocs']['pocRef']
-                    for p in ref:
-                        name = p['@name']
-                        if "," in name:
-                            sname = name.split(", ", 1)
-                            name = sname[1] + " " + sname[0]
 
-                        evt = SpiderFootEvent("HUMAN_NAME", name,
-                                              self.__name__, self.currentEventSrc)
-                        self.notifyListeners(evt)
-
-                        # We just want the raw data so we can get potential
-                        # e-mail addresses.
-                        self.query("contact", p['$'])
+            # One person often holds several POC handles (one per network or
+            # organisation), each listed separately; report the name once.
+            reported = set()
+            for p in self.pocRefs(ret):
+                # The raw record carries potential e-mail addresses, and
+                # tells person POCs from role accounts.
+                name = self.humanName(p, self.queryContact(p['$']))
+                if name and name not in reported:
+                    reported.add(name)
+                    evt = SpiderFootEvent("HUMAN_NAME", name, self.__name__, self.currentEventSrc)
+                    self.notifyListeners(evt)
 
         if eventName == "HUMAN_NAME":
             ret = self.query("name", eventData)
             if not ret:
                 return
-            if "pocs" in ret:
-                if "pocRef" in ret['pocs']:
-                    ref = list()
-                    # Might be a list or a dictionary
-                    if type(ret['pocs']['pocRef']) == dict:
-                        ref = [ret['pocs']['pocRef']]
-                    else:
-                        ref = ret['pocs']['pocRef']
-                    for p in ref:
-                        # We just want the raw data so we can get potential
-                        # e-mail addresses.
-                        self.query("contact", p['$'])
+
+            for p in self.pocRefs(ret):
+                # We just want the raw data so we can get potential
+                # e-mail addresses.
+                self.queryContact(p['$'])
 
 # End of sfp_arin class

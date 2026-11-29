@@ -10,6 +10,8 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import json
+
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
 
@@ -25,7 +27,7 @@ class sfp_fortinet(SpiderFootPlugin):
             'website': "https://www.fortiguard.com/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://www.fortiguard.com/learnmore#as",
+                "https://www.fortiguard.com/services/antispam",
             ],
             'favIcon': "https://www.fortiguard.com/static/images/favicon.ico",
             'logo': "https://www.fortiguard.com/static/images/Fortinet-logo%20white.png?v=880",
@@ -69,26 +71,67 @@ class sfp_fortinet(SpiderFootPlugin):
         ]
 
     def query(self, ip):
+        """Check an IP address against the FortiGuard Antispam blocklist.
+
+        The lookup bar on https://www.fortiguard.com/services/antispam posts
+        {"url": "<ip>"} to /learnmore/check-blocklist and reads {"spam": bool}.
+
+        Args:
+            ip (str): IPv4/IPv6 address
+
+        Returns:
+            dict: JSON formatted results
+        """
         if not ip:
             return None
 
         res = self.sf.fetchUrl(
-            f"https://www.fortiguard.com/search?q={ip}&engine=8",
+            "https://www.fortiguard.com/learnmore/check-blocklist",
             timeout=self.opts['_fetchtimeout'],
             useragent=self.opts['_useragent'],
+            headers={
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'Referer': 'https://www.fortiguard.com/services/antispam',
+            },
+            postData=json.dumps({'url': ip}),
         )
+
+        if not res:
+            self.error("No response from FortiGuard Antispam.")
+            return None
+
+        if res['code'] == "429":
+            self.error("You are being rate-limited by FortiGuard Antispam.")
+            self.errorState = True
+            return None
 
         if res['code'] != "200":
             self.error(f"Unexpected HTTP response code {res['code']} from FortiGuard Antispam.")
             self.errorState = True
             return None
 
-        if res['content'] is None:
+        if not res['content']:
             self.error("Received no content from FortiGuard Antispam")
             self.errorState = True
             return None
 
-        return res['content']
+        try:
+            data = json.loads(res['content'])
+        except Exception as e:
+            # An HTML "Invalid Parameters" page comes back for requests it cannot parse
+            self.error(f"Error processing JSON response from FortiGuard Antispam: {e}")
+            return None
+
+        if not isinstance(data, dict):
+            self.error("Unexpected response from FortiGuard Antispam.")
+            return None
+
+        if data.get('message') and 'spam' not in data:
+            self.error(f"FortiGuard Antispam returned an error: {data.get('message')}")
+            return None
+
+        return data
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -122,10 +165,12 @@ class sfp_fortinet(SpiderFootPlugin):
         if not data:
             return
 
-        if "Your signature is on the blocklist" not in data:
+        spam = data.get('spam')
+        if spam is not True and str(spam).lower() != "true":
+            self.debug(f"{eventData} is not on the FortiGuard Antispam blocklist")
             return
 
-        url = f"https://www.fortiguard.com/search?q={eventData}&engine=8"
+        url = "https://www.fortiguard.com/services/antispam"
         text = f"FortiGuard Antispam [{eventData}]\n<SFURL>{url}</SFURL>"
 
         evt = SpiderFootEvent(malicious_type, text, self.__name__, event)

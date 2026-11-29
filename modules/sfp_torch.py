@@ -11,10 +11,14 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import html
 import re
 from urllib.parse import urlencode
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+
+# The address https://torchsearch.wordpress.com/ publishes for the service.
+TORCH_URL = "http://torchdeedp3i2jigzjdmfpn5ttjhthh5wbmda2rr3jvqjg5p77c54dqd.onion/"
 
 
 class sfp_torch(SpiderFootPlugin):
@@ -28,6 +32,9 @@ class sfp_torch(SpiderFootPlugin):
         'dataSource': {
             'website': "https://torchsearch.wordpress.com/",
             'model': "FREE_NOAUTH_UNLIMITED",
+            'references': [
+                TORCH_URL
+            ],
             'description': "Torch or TorSearch is the best search engine "
                 "for the hidden part of the internet. They're also the "
                 "oldest and longest running search engine on Tor.\n"
@@ -50,10 +57,12 @@ class sfp_torch(SpiderFootPlugin):
     }
 
     results = None
+    errorState = False
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -75,6 +84,9 @@ class sfp_torch(SpiderFootPlugin):
         eventName = event.eventType
         eventData = event.data
 
+        if self.errorState:
+            return
+
         if not self.opts['fullnames'] and eventName == 'HUMAN_NAME':
             return
 
@@ -84,21 +96,14 @@ class sfp_torch(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        formpage = self.sf.fetchUrl(
-            "http://torchdeedp3i2jigzjdmfpn5ttjhthh5wbmda2rr3jvqjg5p77c54dqd.onion/",
-            useragent=self.opts['_useragent'],
-            timeout=60)
-
-        if not formpage['content']:
-            self.info("Couldn't connect to TORCH, it might be down.")
-            return
-
-        if "<b>0</b> results" in formpage['content']:
-            self.info(f"No results found on TORCH for {eventData}")
+        # TORCH only exists as an onion service.
+        if not self.opts.get('_socks1type'):
+            self.error("You enabled sfp_torch but TORCH is only reachable over Tor: configure a TOR SOCKS proxy in the global settings.")
+            self.errorState = True
             return
 
         pagecount = 0
-        while pagecount < self.opts['pages']:
+        while pagecount < int(self.opts['pages']):
             # Check if we've been asked to stop
             if self.checkForStop():
                 return
@@ -111,60 +116,68 @@ class sfp_torch(SpiderFootPlugin):
 
             qry = urlencode(params)
             data = self.sf.fetchUrl(
-                f"http://torchdeedp3i2jigzjdmfpn5ttjhthh5wbmda2rr3jvqjg5p77c54dqd.onion/search?{qry}",
+                f"{TORCH_URL}search?{qry}",
                 useragent=self.opts['_useragent'],
                 timeout=60)
 
-            if data is None or not data.get('content'):
-                self.info("No results returned from TORCH.")
+            if not data or not data.get('content'):
+                self.info("No results returned from TORCH, it might be down.")
+                return
+
+            if "<b>0</b> results" in data['content']:
+                self.info(f"No results found on TORCH for {eventData}")
                 return
 
             links = re.findall(r'<h5><a href="(.*?)"\s+target="_blank">',
                                data['content'], re.IGNORECASE)
 
-            linkcount = 0
+            newlinks = 0
             for link in links:
+                link = html.unescape(link)
+
                 if link in self.results:
                     continue
 
                 self.results[link] = True
+                newlinks += 1
+
                 self.debug(f"Found a darknet mention: {link}")
-                if self.sf.urlFQDN(link).endswith(".onion"):
-                    if self.checkForStop():
-                        return
-                    if self.opts['fetchlinks']:
-                        res = self.sf.fetchUrl(link, timeout=self.opts['_fetchtimeout'],
-                                               useragent=self.opts['_useragent'])
+                if not self.sf.urlFQDN(link).endswith(".onion"):
+                    continue
 
-                        if res['content'] is None:
-                            self.debug(f"Ignoring {link} as no data returned")
-                            continue
+                if self.checkForStop():
+                    return
 
-                        if eventData not in res['content']:
-                            self.debug(f"Ignoring {link} as no mention of {eventData}")
-                            continue
-                        evt = SpiderFootEvent("DARKNET_MENTION_URL", link, self.__name__, event)
-                        self.notifyListeners(evt)
-                        linkcount += 1
+                if not self.opts['fetchlinks']:
+                    evt = SpiderFootEvent("DARKNET_MENTION_URL", link, self.__name__, event)
+                    self.notifyListeners(evt)
+                    continue
 
-                        try:
-                            startIndex = res['content'].index(eventData) - 120
-                            endIndex = startIndex + len(eventData) + 240
-                        except Exception:
-                            self.debug("String not found in content.")
-                            continue
+                res = self.sf.fetchUrl(link, timeout=self.opts['_fetchtimeout'],
+                                       useragent=self.opts['_useragent'],
+                                       verify=False)
 
-                        darkcontent = res['content'][startIndex:endIndex]
-                        evt = SpiderFootEvent("DARKNET_MENTION_CONTENT", f"...{darkcontent}...",
-                                              self.__name__, evt)
-                        self.notifyListeners(evt)
+                if not res or res['content'] is None:
+                    self.debug(f"Ignoring {link} as no data returned")
+                    continue
 
-                    else:
-                        evt = SpiderFootEvent("DARKNET_MENTION_URL", link, self.__name__, event)
-                        self.notifyListeners(evt)
-                        linkcount += 1
+                if eventData not in res['content']:
+                    self.debug(f"Ignoring {link} as no mention of {eventData}")
+                    continue
 
-            if linkcount == 0:
+                evt = SpiderFootEvent("DARKNET_MENTION_URL", link, self.__name__, event)
+                self.notifyListeners(evt)
+
+                index = res['content'].index(eventData)
+                startIndex = max(0, index - 120)
+                endIndex = index + len(eventData) + 120
+
+                darkcontent = res['content'][startIndex:endIndex]
+                evt = SpiderFootEvent("DARKNET_MENTION_CONTENT", f"...{darkcontent}...",
+                                      self.__name__, evt)
+                self.notifyListeners(evt)
+
+            if newlinks == 0:
                 # No more pages
                 return
 

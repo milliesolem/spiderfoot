@@ -25,7 +25,11 @@ class sfp_stevenblack_hosts(SpiderFootPlugin):
         'dataSource': {
             'website': "https://github.com/StevenBlack/hosts",
             'model': "FREE_NOAUTH_UNLIMITED",
-            'description': "Consolidating and extending hosts files (for malware and adware)"
+            'references': [
+                "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+                "https://github.com/StevenBlack/hosts/blob/master/readme.md",
+            ],
+            'description': "Consolidating and extending hosts files (for malware and adware) "
             "from several well-curated sources."
         }
     }
@@ -44,11 +48,15 @@ class sfp_stevenblack_hosts(SpiderFootPlugin):
 
     results = None
     errorState = False
+    blocklist = None
+
+    url = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
         self.errorState = False
+        self.blocklist = None
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -83,58 +91,80 @@ class sfp_stevenblack_hosts(SpiderFootPlugin):
         return False
 
     def retrieveBlocklist(self):
-        blocklist = self.sf.cacheGet('stevenblack_hosts', 24)
+        if self.blocklist is not None:
+            return self.blocklist
+
+        blocklist = self.sf.cacheGet('stevenblack_hosts', self.opts.get('cacheperiod', 24))
 
         if blocklist is not None:
-            return self.parseBlocklist(blocklist)
+            self.blocklist = self.parseBlocklist(blocklist)
+            return self.blocklist
 
-        url = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
         res = self.sf.fetchUrl(
-            url,
+            self.url,
             timeout=self.opts['_fetchtimeout'],
             useragent=self.opts['_useragent'],
         )
 
         if res['code'] != "200":
-            self.error(f"Unexpected HTTP response code {res['code']} from {url}")
+            self.error(f"Unexpected HTTP response code {res['code']} from {self.url}")
             self.errorState = True
             return None
 
         if res['content'] is None:
-            self.error(f"Received no content from {url}")
+            self.error(f"Received no content from {self.url}")
+            self.errorState = True
+            return None
+
+        blocklist = self.parseBlocklist(res['content'])
+
+        # An error page served with HTTP 200 parses to nothing; do not cache it.
+        if not blocklist:
+            self.error(f"No blocked hosts found in {self.url}")
             self.errorState = True
             return None
 
         self.sf.cachePut("stevenblack_hosts", res['content'])
 
-        return self.parseBlocklist(res['content'])
+        self.blocklist = blocklist
+        return self.blocklist
 
     def parseBlocklist(self, blocklist):
         """Parse plaintext block list
+
+        Blocked hosts are "0.0.0.0 host" lines, optionally followed by a
+        "# comment". The file also starts with localhost entries for other
+        addresses, and has indented comment lines and blank lines.
 
         Args:
             blocklist (str): plaintext Steven Black Hosts block list
 
         Returns:
-            list: list of blocked host names
+            set: blocked host names
         """
-        hosts = list()
+        hosts = set()
 
         if not blocklist:
             return hosts
 
         for line in blocklist.split('\n'):
+            line = line.split('#', 1)[0].strip()
             if not line:
                 continue
-            if line.startswith('#'):
+
+            fields = line.split()
+            if len(fields) < 2:
                 continue
-            host = line.strip().split(" ")[1]
+
+            if fields[0] != '0.0.0.0':
+                continue
+
             # Note: Validation with sf.validHost() is too slow to use here
-            # if not self.sf.validHost(host, self.opts['_internettlds']):
-            #    continue
-            if not host:
-                continue
-            hosts.append(host.lower())
+            for host in fields[1:]:
+                host = host.lower().rstrip('.')
+                if not host or host == '0.0.0.0':
+                    continue
+                hosts.add(host)
 
         return hosts
 
@@ -175,8 +205,7 @@ class sfp_stevenblack_hosts(SpiderFootPlugin):
         if not self.queryBlocklist(eventData):
             return
 
-        url = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
-        text = f"Steven Black Hosts Blocklist [{eventData}]\n<SFURL>{url}</SFURL>"
+        text = f"Steven Black Hosts Blocklist [{eventData}]\n<SFURL>{self.url}</SFURL>"
 
         evt = SpiderFootEvent(malicious_type, text, self.__name__, event)
         self.notifyListeners(evt)

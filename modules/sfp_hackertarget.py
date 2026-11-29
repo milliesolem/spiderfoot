@@ -14,9 +14,8 @@
 
 import json
 import re
-import urllib.error
+import time
 import urllib.parse
-import urllib.request
 
 from netaddr import IPNetwork
 
@@ -28,15 +27,22 @@ class sfp_hackertarget(SpiderFootPlugin):
     meta = {
         'name': "HackerTarget",
         'summary': "Search HackerTarget.com for hosts sharing the same IP.",
-        'flags': [],
+        'flags': ["apikey-optional"],
         'useCases': ["Footprint", "Investigate"],
         'categories': ["Passive DNS"],
         'dataSource': {
             'website': "https://hackertarget.com/",
-            'model': "FREE_NOAUTH_UNLIMITED",
+            'model': "FREE_NOAUTH_LIMITED",
             'references': [
-                "https://hackertarget.com/research/",
-                "https://hackertarget.com/category/tools/"
+                "https://hackertarget.com/ip-tools/",
+                "https://hackertarget.com/reverse-ip-lookup/",
+                "https://hackertarget.com/zone-transfer/"
+            ],
+            'apiKeyInstructions': [
+                "An API key is optional: without one HackerTarget allows 50 API calls per day per IP address",
+                "Visit https://hackertarget.com/scan-membership/ and purchase a membership",
+                "Log in and open the user dashboard",
+                "The API key is listed on the dashboard"
             ],
             'favIcon': "https://www.google.com/s2/favicons?domain=https://hackertarget.com/",
             'logo': "https://hackertarget.com/wp-content/uploads/2018/03/online-security.png",
@@ -49,6 +55,7 @@ class sfp_hackertarget(SpiderFootPlugin):
     }
 
     opts = {
+        'api_key': '',
         'cohostsamedomain': False,
         'verify': True,
         'netblocklookup': True,
@@ -58,6 +65,7 @@ class sfp_hackertarget(SpiderFootPlugin):
     }
 
     optdescs = {
+        'api_key': "Optional HackerTarget membership API key. Raises the daily API quota.",
         'cohostsamedomain': "Treat co-hosted sites on the same target domain as co-hosting?",
         'verify': "Verify co-hosts are valid by checking if they still resolve to the shared IP.",
         'netblocklookup': "Look up all IPs on netblocks deemed to be owned by your target for possible blacklisted hosts on the same target subdomain/domain?",
@@ -70,11 +78,16 @@ class sfp_hackertarget(SpiderFootPlugin):
     errorState = False
     cohostcount = 0
 
+    # HackerTarget allows 2 requests per second and answers HTTP 429 beyond that
+    requestInterval = 0.5
+    lastRequest = 0.0
+
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
         self.cohostcount = 0
         self.errorState = False
+        self.lastRequest = 0.0
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -100,6 +113,77 @@ class sfp_hackertarget(SpiderFootPlugin):
             'AFFILIATE_INTERNET_NAME_UNRESOLVED'
         ]
 
+    def query(self, tool, qry):
+        """Query a HackerTarget API tool
+
+        Args:
+            tool (str): API tool name (path), such as reverseiplookup
+            qry (str): IP address or host name
+
+        Returns:
+            str: plain text response, or None on error
+        """
+        params = urllib.parse.urlencode({
+            'q': qry
+        })
+
+        headers = dict()
+        if self.opts.get('api_key'):
+            headers['X-API-Key'] = self.opts['api_key']
+
+        wait = self.lastRequest + self.requestInterval - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+
+        res = self.sf.fetchUrl(
+            f"https://api.hackertarget.com/{tool}/?{params}",
+            useragent=self.opts['_useragent'],
+            timeout=self.opts['_fetchtimeout'],
+            headers=headers
+        )
+
+        self.lastRequest = time.monotonic()
+
+        if res['code'] == '429':
+            self.error("You are being rate-limited by HackerTarget")
+            self.errorState = True
+            return None
+
+        if res['content'] is None:
+            self.error(f"Unable to fetch {tool} results for {qry} from HackerTarget.com.")
+            return None
+
+        content = res['content'].strip()
+
+        # Errors are reported in the body with HTTP 200, for example:
+        # "API count exceeded - Increase Quota with Membership"
+        if 'api count exceeded' in content.lower():
+            self.error("HackerTarget API quota exceeded")
+            self.errorState = True
+            return None
+
+        if res['code'] in ['401', '403']:
+            self.error("HackerTarget rejected the API key")
+            self.errorState = True
+            return None
+
+        if res['code'] != '200':
+            self.error(f"Unexpected HTTP response code {res['code']} from HackerTarget")
+            return None
+
+        # "Error invalid key" when a membership key is wrong
+        if content.lower().startswith('error') and 'key' in content.lower():
+            self.error(f"HackerTarget rejected the API key: {content}")
+            self.errorState = True
+            return None
+
+        # "error check your search parameter", "error invalid host", ...
+        if content.lower().startswith('error'):
+            self.debug(f"HackerTarget {tool} returned an error for {qry}: {content}")
+            return None
+
+        return content
+
     def httpHeaders(self, ip):
         """Retrieve HTTP headers for IP address
 
@@ -109,32 +193,23 @@ class sfp_hackertarget(SpiderFootPlugin):
         Returns:
             dict: HTTP headers
         """
-        params = urllib.parse.urlencode({
-            'q': ip
-        })
+        content = self.query('httpheaders', ip)
 
-        res = self.sf.fetchUrl(
-            f"https://api.hackertarget.com/httpheaders/?{params}",
-            useragent=self.opts['_useragent'],
-            timeout=self.opts['_fetchtimeout']
-        )
-
-        if res['content'] is None:
-            self.error(f"Unable to fetch HTTP headers for {ip} from HackerTarget.com.")
+        if content is None:
             return None
 
-        if res['code'] == '429':
-            self.error("You are being rate-limited by HackerTarget")
-            self.errorState = True
-            return None
-
-        if not res['content'].startswith('HTTP/'):
+        if not content.startswith('HTTP/'):
             self.debug(f"Found no HTTP headers for {ip}")
             return None
 
+        # Redirects are followed and every response is listed in turn;
+        # keep the headers of the final response.
+        blocks = re.split(r'^(?=HTTP/)', content, flags=re.MULTILINE)
+        block = [b for b in blocks if b.strip()][-1]
+
         headers = dict()
 
-        for header in res['content'].splitlines():
+        for header in block.splitlines():
             if ': ' not in header:
                 continue
             k = header.split(': ')[0].lower()
@@ -143,37 +218,23 @@ class sfp_hackertarget(SpiderFootPlugin):
 
         return headers
 
-    def zoneTransfer(self, ip):
+    def zoneTransfer(self, domain):
         """Retrieve DNS zone transfer
 
         Args:
-            ip (str): IPv4 address
+            domain (str): domain name
 
         Returns:
             list: DNS zone
         """
-        params = urllib.parse.urlencode({
-            'q': ip
-        })
+        content = self.query('zonetransfer', domain)
 
-        res = self.sf.fetchUrl(
-            f"https://api.hackertarget.com/zonetransfer/?{params}",
-            useragent=self.opts['_useragent'],
-            timeout=self.opts['_fetchtimeout']
-        )
-
-        if res['content'] is None:
-            self.error(f"Unable to fetch DNS zone for {ip} from HackerTarget.com.")
-            return None
-
-        if res['code'] == '429':
-            self.error("You are being rate-limited by HackerTarget")
-            self.errorState = True
+        if content is None:
             return None
 
         records = list()
 
-        for record in res['content'].splitlines():
+        for record in content.splitlines():
             if record.strip().startswith(';'):
                 continue
             if record.strip() == '':
@@ -191,29 +252,16 @@ class sfp_hackertarget(SpiderFootPlugin):
         Returns:
             list: (co)hosts on provided IP addresses
         """
-        params = urllib.parse.urlencode({
-            'q': ip
-        })
+        content = self.query('reverseiplookup', ip)
 
-        res = self.sf.fetchUrl(
-            f"https://api.hackertarget.com/reverseiplookup/?{params}",
-            useragent=self.opts['_useragent'],
-            timeout=self.opts['_fetchtimeout']
-        )
-
-        if res['content'] is None:
-            self.error("Unable to fetch hackertarget.com content.")
+        if content is None:
             return None
 
-        if res['code'] == '429':
-            self.error("You are being rate-limited by HackerTarget")
-            self.errorState = True
+        # "No DNS A records found for ..."
+        if "No records" in content or "No DNS A records" in content:
             return None
 
-        if "No records" in res['content']:
-            return None
-
-        hosts = res['content'].split('\n')
+        hosts = [h.strip() for h in content.split('\n') if h.strip()]
 
         self.debug(f"Found {len(hosts)} on {ip}")
 
@@ -249,51 +297,53 @@ class sfp_hackertarget(SpiderFootPlugin):
                 return
 
         if eventName == 'DOMAIN_NAME_PARENT':
+            self.results[eventData] = True
+
             records = self.zoneTransfer(eventData)
 
             if not records:
                 return
 
+            # The transfer is attempted against every name server, so the
+            # same zone is usually listed more than once.
+            records = list(dict.fromkeys(records))
+
             evt = SpiderFootEvent('RAW_DNS_RECORDS', "\n".join(records), self.__name__, event)
             self.notifyListeners(evt)
 
             # Try and pull out individual records
+            pat = re.compile(r"^(\S+)\.?\s+\d+\s+IN\s+[AC].*", re.IGNORECASE | re.DOTALL)
+            hosts = list()
             for row in records:
-                pat = re.compile(r"^(\S+)\.?\s+\d+\s+IN\s+[AC].*", re.IGNORECASE | re.DOTALL)
-                grps = re.findall(pat, row)
-
-                if len(grps) == 0:
-                    continue
-
-                hosts = list()
-
-                for strdata in grps:
+                for strdata in re.findall(pat, row):
                     self.debug("Matched: " + strdata)
-                    if strdata.endswith("."):
-                        hosts.append(strdata[:-1])
+                    host = strdata[:-1] if strdata.endswith(".") else strdata
+                    if host.lower() not in hosts:
+                        hosts.append(host.lower())
+
+            for host in hosts:
+                if self.checkForStop():
+                    return
+
+                if self.getTarget().matches(host, includeChildren=True, includeParents=True):
+                    evt_type = 'INTERNET_NAME'
+                else:
+                    evt_type = 'AFFILIATE_INTERNET_NAME'
+
+                if self.opts['verify'] and not self.sf.resolveHost(host) and not self.sf.resolveHost6(host):
+                    self.debug(f"Host {host} could not be resolved")
+                    evt_type += '_UNRESOLVED'
+
+                evt = SpiderFootEvent(evt_type, host, self.__name__, event)
+                self.notifyListeners(evt)
+
+                if self.sf.isDomain(host, self.opts['_internettlds']):
+                    if evt_type.startswith('AFFILIATE'):
+                        evt = SpiderFootEvent('AFFILIATE_DOMAIN_NAME', host, self.__name__, event)
+                        self.notifyListeners(evt)
                     else:
-                        hosts.append(strdata)
-
-                for host in set(hosts):
-                    if self.getTarget().matches(host, includeChildren=True, includeParents=True):
-                        evt_type = 'INTERNET_NAME'
-                    else:
-                        evt_type = 'AFFILIATE_INTERNET_NAME'
-
-                    if self.opts['verify'] and not self.sf.resolveHost(host) and not self.sf.resolveHost6(host):
-                        self.debug(f"Host {host} could not be resolved")
-                        evt_type += '_UNRESOLVED'
-
-                    evt = SpiderFootEvent(evt_type, host, self.__name__, event)
-                    self.notifyListeners(evt)
-
-                    if self.sf.isDomain(host, self.opts['_internettlds']):
-                        if evt_type.startswith('AFFILIATE'):
-                            evt = SpiderFootEvent('AFFILIATE_DOMAIN_NAME', host, self.__name__, event)
-                            self.notifyListeners(evt)
-                        else:
-                            evt = SpiderFootEvent('DOMAIN_NAME', host, self.__name__, event)
-                            self.notifyListeners(evt)
+                        evt = SpiderFootEvent('DOMAIN_NAME', host, self.__name__, event)
+                        self.notifyListeners(evt)
 
             return
 
@@ -313,9 +363,20 @@ class sfp_hackertarget(SpiderFootPlugin):
             if self.checkForStop():
                 return
 
+            if self.errorState:
+                return
+
             hosts = self.reverseIpLookup(ip)
             if not hosts:
                 continue
+
+            # For netblocks, create the IP address event once, so that co-hosts
+            # and headers hang off a meaningful parent.
+            if eventName == 'NETBLOCK_OWNER':
+                pevent = SpiderFootEvent("IP_ADDRESS", ip, self.__name__, event)
+                self.notifyListeners(pevent)
+            else:
+                pevent = event
 
             for h in hosts:
                 if " " in h:
@@ -328,33 +389,17 @@ class sfp_hackertarget(SpiderFootPlugin):
                         self.debug(f"Skipping {h} because it is on the same domain.")
                         continue
 
-                if h not in myres and h != ip:
+                if h.lower() not in myres and h != ip:
                     if self.opts['verify'] and not self.sf.validateIP(h, ip):
                         self.debug(f"Host {h} no longer resolves to {ip}")
                         continue
 
                     if self.cohostcount < self.opts['maxcohost']:
-                        # Create an IP Address event stemming from the netblock as the
-                        # link to the co-host.
-                        if eventName == "NETBLOCK_OWNER":
-                            ipe = SpiderFootEvent("IP_ADDRESS", ip, self.__name__, event)
-                            self.notifyListeners(ipe)
-                            evt = SpiderFootEvent("CO_HOSTED_SITE", h.lower(), self.__name__, ipe)
-                            self.notifyListeners(evt)
-                        else:
-                            evt = SpiderFootEvent("CO_HOSTED_SITE", h.lower(), self.__name__, event)
-                            self.notifyListeners(evt)
+                        evt = SpiderFootEvent("CO_HOSTED_SITE", h.lower(), self.__name__, pevent)
+                        self.notifyListeners(evt)
 
                         myres.append(h.lower())
                         self.cohostcount += 1
-
-            # For netblocks, we need to create the IP address event so that
-            # the threat intel event is more meaningful.
-            if eventName == 'NETBLOCK_OWNER':
-                pevent = SpiderFootEvent("IP_ADDRESS", ip, self.__name__, event)
-                self.notifyListeners(pevent)
-            else:
-                pevent = event
 
             if self.opts.get('http_headers', True):
                 http_headers = self.httpHeaders(ip)

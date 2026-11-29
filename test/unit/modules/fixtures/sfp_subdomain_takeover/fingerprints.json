@@ -1,0 +1,63 @@
+[
+  {
+    "service": "github",
+    "cname": [
+      "github.io"
+    ],
+    "fingerprint": [
+      "There isn't a GitHub Pages site here."
+    ],
+    "nxdomain": false
+  },
+  {
+    "service": "s3 bucket",
+    "cname": [
+      ".s3.amazonaws.com",
+      ".s3-website.amazonaws.com",
+      ".s3-website-"
+    ],
+    "fingerprint": [
+      "The specified bucket does not exist"
+    ],
+    "nxdomain": false
+  },
+  {
+    "service": "surge",
+    "cname": [
+      "surge.sh"
+    ],
+    "fingerprint": [
+      "project not found"
+    ],
+    "nxdomain": false
+  },
+  {
+    "service": "azure-trafficmanager",
+    "cname": [
+      ".trafficmanager.net"
+    ],
+    "fingerprint": [],
+    "nxdomain": true
+  },
+  {
+    "service": "azure-appservice",
+    "cname": [
+      ".azurewebsites.net"
+    ],
+    "fingerprint": [
+      "Web App - Unavailable",
+      "Error 404 - Web app not found."
+    ],
+    "nxdomain": true
+  },
+  {
+    "service": "worksites.net",
+    "cname": [
+      ""
+    ],
+    "fingerprint": [
+      "Hello! Sorry, but the website you&rsquo;re looking for doesn&rsquo;t exist.</p>\n<a href=\"https://worksites.net/\">Learn more about Worksites.net"
+    ],
+    "nxdomain": false
+  }
+]

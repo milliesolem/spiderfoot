@@ -1,12 +1,27 @@
-import pytest
+# Fixtures (test/unit/modules/fixtures/sfp_names/):
+#   about_page.html - synthetic "about us" page (written 2026-11-29) with
+#   Turkish, Polish and English names. Before the 2026-11 repair the name
+#   regex held U+FFFD placeholders where accented letters were intended, so
+#   of these only "Steve Micallef" was found.
+import importlib
 import unittest
+from pathlib import Path
 
-from modules.sfp_names import sfp_names
+
+from modules.sfp_names import RAW_RIR_SOURCES, sfp_names
 from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
+from test.unit.modules.harness import ModuleHarness, fixture_text
 
 
-@pytest.mark.usefixtures
+def _web_content(h, content, url, module='sfp_spider'):
+    evt = h.event('TARGET_WEB_CONTENT', content, module=module)
+    evt.actualSource = url
+    before = len(h.events)
+    h.module.handleEvent(evt)
+    return h.events[before:]
+
+
 class TestModuleNames(unittest.TestCase):
 
     def test_opts(self):
@@ -130,3 +145,47 @@ class TestModuleNames(unittest.TestCase):
         result = module.handleEvent(evt)
 
         self.assertIsNone(result)
+
+    def test_handleEvent_web_content_finds_names_with_diacritics(self):
+        with ModuleHarness(sfp_names, self.default_options) as h:
+            events = _web_content(h, fixture_text('sfp_names/about_page.html'), 'https://spiderfoot.net/about/')
+
+            self.assertEqual({'HUMAN_NAME'}, {e.eventType for e in events})
+            self.assertEqual(
+                ['Ayşe Yılmaz', 'Mehmet Öztürk', 'Çağla Şahin', 'Łukasz Kowalczyk', 'Steve Micallef'],
+                h.data('HUMAN_NAME')
+            )
+
+    def test_handleEvent_web_content_without_names_emits_nothing(self):
+        with ModuleHarness(sfp_names, self.default_options) as h:
+            content = '<p>Contact our Sales Department or read the Privacy Policy for More Information.</p>'
+            self.assertEqual([], _web_content(h, content, 'https://spiderfoot.net/'))
+
+    def test_handleEvent_web_content_from_javascript_or_css_is_ignored(self):
+        content = fixture_text('sfp_names/about_page.html')
+        with ModuleHarness(sfp_names, self.default_options) as h:
+            self.assertEqual([], _web_content(h, content, 'https://spiderfoot.net/static/app.min.js?v=3'))
+            self.assertEqual([], _web_content(h, content, 'https://spiderfoot.net/static/site.css'))
+
+    def test_handleEvent_web_content_from_jsp_page_is_not_mistaken_for_javascript(self):
+        with ModuleHarness(sfp_names, self.default_options) as h:
+            events = _web_content(h, '<p>Steve Micallef</p>', 'https://spiderfoot.net/catalog/view.jsp')
+            self.assertEqual(['Steve Micallef'], [e.data for e in events])
+
+    def test_handleEvent_raw_rir_data_from_untrusted_module_is_ignored(self):
+        with ModuleHarness(sfp_names, self.default_options) as h:
+            evt = h.event('RAW_RIR_DATA', '{"name": "Steve Micallef"}', module='sfp_untrusted')
+            h.module.handleEvent(evt)
+            self.assertEqual([], h.emitted())
+
+            evt = h.event('RAW_RIR_DATA', '{"name": "Steve Micallef"}', module='sfp_github')
+            h.module.handleEvent(evt)
+            self.assertEqual(['Steve Micallef'], h.data('HUMAN_NAME'))
+
+    def test_trusted_raw_rir_data_sources_are_existing_modules(self):
+        # sfp_emailcrawlr was listed here after the module was removed.
+        modules = Path(__file__).resolve().parents[3] / 'modules'
+        for name in sorted(RAW_RIR_SOURCES):
+            with self.subTest(module=name):
+                self.assertTrue((modules / f"{name}.py").is_file())
+                self.assertIn('RAW_RIR_DATA', importlib.import_module(f"modules.{name}").__dict__[name]().producedEvents())

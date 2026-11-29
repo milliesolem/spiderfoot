@@ -1,0 +1,23 @@
+[
+  {
+    "place_id": 59839425,
+    "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+    "osm_type": "way",
+    "osm_id": 23236783,
+    "lat": "41.0256406",
+    "lon": "28.9742134",
+    "class": "man_made",
+    "type": "tower",
+    "place_rank": 30,
+    "importance": 0.45356092873116677,
+    "addresstype": "man_made",
+    "name": "Galata Kulesi",
+    "display_name": "Galata Kulesi, Büyük Hendek Caddesi, Kuledibi, Bereketzade Mahallesi, Beyoğlu, İstanbul, Marmara Bölgesi, 34420, Türkiye",
+    "boundingbox": [
+      "41.0255568",
+      "41.0257121",
+      "28.9741101",
+      "28.9743159"
+    ]
+  }
+]

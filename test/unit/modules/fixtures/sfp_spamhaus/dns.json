@@ -1,0 +1,31 @@
+{
+  "_source": "Captured 2026-11-29. 'system_resolver' entries are sf.resolveHost() through this host's (Hetzner) resolver, which Spamhaus refuses (TXT: \"Error: open resolver; https://check.spamhaus.org/returnc/pub/...\"). 'authoritative' entries are the A records d.gns.spamhaus.org returned directly, written in resolveHost's shape.",
+  "system_resolver": {
+    "2.0.0.127.zen.spamhaus.org": [
+      "2.0.0.127.zen.spamhaus.org",
+      "127.255.255.254"
+    ],
+    "1.0.0.127.zen.spamhaus.org": [
+      "127.255.255.254",
+      "1.0.0.127.zen.spamhaus.org"
+    ]
+  },
+  "authoritative": {
+    "2.0.0.127.zen.spamhaus.org": [
+      "127.0.0.10",
+      "127.0.0.2",
+      "2.0.0.127.zen.spamhaus.org",
+      "127.0.0.4"
+    ],
+    "9.0.0.127.zen.spamhaus.org": [
+      "127.0.0.2",
+      "9.0.0.127.zen.spamhaus.org",
+      "127.0.0.9"
+    ],
+    "10.0.0.127.zen.spamhaus.org": [
+      "10.0.0.127.zen.spamhaus.org",
+      "127.0.0.10"
+    ],
+    "1.0.0.127.zen.spamhaus.org": []
+  }
+}

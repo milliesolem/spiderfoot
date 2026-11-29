@@ -12,7 +12,9 @@
 # -------------------------------------------------------------------------------
 
 import json
-import urllib
+import re
+import unicodedata
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
@@ -30,7 +32,7 @@ class sfp_gleif(SpiderFootPlugin):
             'model': "FREE_NOAUTH_LIMITED",
             'references': [
                 "https://www.gleif.org/en/lei-data/gleif-api",
-                "https://api.gleif.org/docs",
+                "https://documenter.getpostman.com/view/7679680/SVYrrxuU",
             ],
             'favIcon': "https://www.gleif.org/favicon.ico",
             'logo': "https://search.gleif.org/static/img/gleif-logo.svg",
@@ -46,10 +48,16 @@ class sfp_gleif(SpiderFootPlugin):
     }
 
     results = None
+    errorState = False
+
+    # Words an autocompletion may add after the searched name and still be the
+    # same entity, e.g. "Koç Holding" -> "Koç Holding A.Ş.".
+    MAX_EXTRA_WORDS = 3
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -60,34 +68,39 @@ class sfp_gleif(SpiderFootPlugin):
     def producedEvents(self):
         return ["COMPANY_NAME", "LEI", "PHYSICAL_ADDRESS", "RAW_RIR_DATA"]
 
-    def searchLegalName(self, qry):
-        """Fuzzy search for legal entity by name
+    def request(self, url, timeout=None):
+        """Fetch a GLEIF API URL and return the decoded JSON body.
 
         Args:
-            qry (str): legal entity name
+            url (str): API URL
+            timeout (int): request timeout
 
         Returns:
-            dict: search results
+            dict: response body, or None
         """
-
-        params = urllib.parse.urlencode({
-            'q': qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
-            'field': "entity.legalName"
-        })
-
         headers = {
             'Accept': 'application/vnd.api+json'
         }
 
         res = self.sf.fetchUrl(
-            f"https://api.gleif.org/api/v1/fuzzycompletions?{params}",
-            timeout=30,
+            url,
+            timeout=timeout or self.opts['_fetchtimeout'],
             headers=headers,
             useragent=self.opts['_useragent']
         )
 
+        if not res:
+            return None
+
         if res['code'] == "429":
             self.error("You are being rate-limited by GLEIF.")
+            return None
+
+        if res['code'] == "404":
+            return None
+
+        if res['code'] != "200":
+            self.debug(f"Unexpected HTTP response code {res['code']} from GLEIF")
             return None
 
         try:
@@ -96,10 +109,32 @@ class sfp_gleif(SpiderFootPlugin):
             self.debug(f"Error processing JSON response: {e}")
             return None
 
-        data = results.get('data')
-        if not data:
+        if not isinstance(results, dict):
             return None
-        if not len(data):
+
+        return results
+
+    def searchLegalName(self, qry):
+        """Fuzzy search for legal entity by name
+
+        Args:
+            qry (str): legal entity name
+
+        Returns:
+            list: search results
+        """
+
+        params = urllib.parse.urlencode({
+            'q': qry,
+            'field': "entity.legalName"
+        })
+
+        results = self.request(f"https://api.gleif.org/api/v1/fuzzycompletions?{params}", timeout=30)
+        if not results:
+            return None
+
+        data = results.get('data')
+        if not data or not isinstance(data, list):
             return None
 
         return data
@@ -111,82 +146,120 @@ class sfp_gleif(SpiderFootPlugin):
             qry (str): legal entity name
 
         Returns:
-            dict: search results
+            list: search results
         """
 
         params = urllib.parse.urlencode({
-            'q': qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
+            'q': qry,
             'field': "fulltext"
         })
 
-        headers = {
-            'Accept': 'application/vnd.api+json'
-        }
-
-        res = self.sf.fetchUrl(
-            f"https://api.gleif.org/api/v1/autocompletions?{params}",
-            timeout=30,
-            headers=headers,
-            useragent=self.opts['_useragent']
-        )
-
-        if res['code'] == "429":
-            self.error("You are being rate-limited by GLEIF.")
-            return None
-
-        try:
-            results = json.loads(res['content'])
-        except Exception as e:
-            self.debug(f"Error processing JSON response: {e}")
+        results = self.request(f"https://api.gleif.org/api/v1/autocompletions?{params}", timeout=30)
+        if not results:
             return None
 
         data = results.get('data')
-        if not data:
-            return None
-        if not len(data):
+        if not data or not isinstance(data, list):
             return None
 
         return data
 
     def retrieveRecord(self, lei):
-        headers = {
-            'Accept': 'application/vnd.api+json'
-        }
+        results = self.request(f"https://api.gleif.org/api/v1/lei-records/{lei}")
 
-        res = self.sf.fetchUrl(
-            f"https://api.gleif.org/api/v1/lei-records/{lei}",
-            timeout=self.opts['_fetchtimeout'],
-            headers=headers,
-            useragent=self.opts['_useragent']
-        )
-
-        if res['code'] == "404":
-            self.error(f"No record for LEI: {lei}")
-            return None
-
-        if res['code'] == "429":
-            self.error("You are being rate-limited by GLEIF.")
-            return None
-
-        try:
-            results = json.loads(res['content'])
-        except Exception as e:
-            self.debug(f"Error processing JSON response: {e}")
+        if not results:
+            self.debug(f"No record for LEI: {lei}")
             return None
 
         data = results.get('data')
 
-        if not len(data):
-            return None
-        if not data:
+        if not data or not isinstance(data, dict):
             return None
 
         return data
+
+    @staticmethod
+    def normalizeName(name):
+        """Normalise a company name for comparison.
+
+        Case, accents, punctuation and the Turkish dotless/dotted i are ignored,
+        so "TÜRK HAVA YOLLARI" and "Türk Hava Yolları" compare equal.
+
+        Args:
+            name (str): company name
+
+        Returns:
+            str: normalised name
+        """
+        if not name:
+            return ''
+
+        name = name.replace('ı', 'i').replace('İ', 'I')
+        name = unicodedata.normalize('NFKD', name)
+        name = ''.join(c for c in name if not unicodedata.combining(c))
+        name = re.sub(r'[^\w\s]', '', name.casefold())
+        return ' '.join(name.split())
+
+    def nameMatches(self, qry, candidate):
+        """Check whether an autocompletion names the searched entity.
+
+        Fulltext autocompletions also match other entities sharing a word and
+        entities whose address contains the term, so only accept the searched
+        name itself, optionally followed by a short suffix such as a legal form.
+
+        Args:
+            qry (str): searched company name
+            candidate (str): autocompletion value
+
+        Returns:
+            bool
+        """
+        q = self.normalizeName(qry)
+        c = self.normalizeName(candidate)
+
+        if not q or not c:
+            return False
+
+        if c == q:
+            return True
+
+        if not c.startswith(q + ' '):
+            return False
+
+        return len(c[len(q):].split()) <= self.MAX_EXTRA_WORDS
+
+    @staticmethod
+    def formatAddress(address):
+        if not isinstance(address, dict):
+            return None
+
+        lines = address.get('addressLines')
+        if not lines:
+            return None
+
+        address_lines = ', '.join(filter(None, lines))
+        location = ', '.join(
+            filter(
+                None,
+                [
+                    address_lines,
+                    address.get('city'),
+                    address.get('region'),
+                    address.get('country'),
+                    address.get('postalCode')
+                ]
+            )
+        )
+
+        return location or None
 
     def handleEvent(self, event):
         eventName = event.eventType
         srcModuleName = event.module
         eventData = event.data
+
+        if self.errorState:
+            return
 
         if eventData in self.results:
             self.debug(f"Skipping {eventData}, already checked.")
@@ -194,22 +267,40 @@ class sfp_gleif(SpiderFootPlugin):
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
-        leis = list()
+        # Legal names this module found are already resolved to their LEI
+        if eventName == "COMPANY_NAME" and srcModuleName == "sfp_gleif":
+            self.debug(f"Ignoring {eventName}, from self.")
+            return
+
+        self.results[eventData] = True
+
+        # LEI to the event its record details should be attached to
+        leis = dict()
 
         if eventName == "LEI":
-            leis.append(eventData)
+            if not SpiderFootHelpers.validLEI(eventData):
+                self.debug(f"Invalid LEI: {eventData}")
+                return
+            leis[eventData] = event
         elif eventName == "COMPANY_NAME":
-            self.results[eventData] = True
             res = self.searchAutocompletions(eventData)
 
             if res is None:
                 self.debug(f"Found no results for {eventData}")
                 return
 
-            e = SpiderFootEvent("RAW_RIR_DATA", str(res), self.__name__, event)
+            e = SpiderFootEvent("RAW_RIR_DATA", json.dumps(res), self.__name__, event)
             self.notifyListeners(e)
 
             for record in res:
+                if not isinstance(record, dict):
+                    continue
+
+                value = (record.get('attributes') or {}).get('value')
+                if not self.nameMatches(eventData, value):
+                    self.debug(f"Autocompletion '{value}' does not match {eventData}, skipping")
+                    continue
+
                 relationships = record.get('relationships')
                 if not relationships:
                     continue
@@ -226,27 +317,23 @@ class sfp_gleif(SpiderFootPlugin):
                 if not SpiderFootHelpers.validLEI(lei):
                     continue
 
-                leis.append(lei)
+                if lei in self.results or lei in leis:
+                    continue
+
+                self.results[lei] = True
+
+                e = SpiderFootEvent("LEI", lei, self.__name__, event)
+                self.notifyListeners(e)
+                leis[lei] = e
 
             self.info(f"Found {len(leis)} LEIs matching {eventData}")
+        else:
+            return
 
-        for lei in set(leis):
-            if lei in self.results:
-                continue
-
-            if not SpiderFootHelpers.validLEI(lei):
-                continue
-
-            self.results[lei] = True
-
-            e = SpiderFootEvent("LEI", lei, self.__name__, event)
-            self.notifyListeners(e)
-
-            self.results[lei] = True
-
+        for lei, lei_event in leis.items():
             res = self.retrieveRecord(lei)
             if not res:
-                self.debug(f"Found no results for {eventData}")
+                self.debug(f"Found no results for {lei}")
                 continue
 
             attributes = res.get('attributes')
@@ -258,54 +345,22 @@ class sfp_gleif(SpiderFootPlugin):
                 continue
 
             legal_name = entity.get('legalName')
-            if legal_name:
-                entity_name = legal_name.get('value')
-                if entity_name:
-                    e = SpiderFootEvent("COMPANY_NAME", entity_name, self.__name__, event)
+            if isinstance(legal_name, dict):
+                # Current records use 'name'; earlier API versions used 'value'
+                entity_name = legal_name.get('name') or legal_name.get('value')
+                if entity_name and entity_name != eventData:
+                    e = SpiderFootEvent("COMPANY_NAME", entity_name, self.__name__, lei_event)
                     self.notifyListeners(e)
 
             addresses = list()
 
-            address = entity.get('legalAddress')
-            if address.get('addressLines'):
-                address_lines = ', '.join(filter(None, address.get('addressLines')))
-                location = ', '.join(
-                    filter(
-                        None,
-                        [
-                            address_lines,
-                            address.get('city'),
-                            address.get('region'),
-                            address.get('country'),
-                            address.get('postalCode')
-                        ]
-                    )
-                )
-
-                if location:
+            for key in ['legalAddress', 'headquartersAddress']:
+                location = self.formatAddress(entity.get(key))
+                if location and location not in addresses:
                     addresses.append(location)
 
-            address = entity.get('headquartersAddress')
-            if address.get('addressLines'):
-                address_lines = ', '.join(filter(None, address.get('addressLines')))
-                location = ', '.join(
-                    filter(
-                        None,
-                        [
-                            address_lines,
-                            address.get('city'),
-                            address.get('region'),
-                            address.get('country'),
-                            address.get('postalCode')
-                        ]
-                    )
-                )
-
-                if location:
-                    addresses.append(location)
-
-            for address in set(addresses):
-                e = SpiderFootEvent("PHYSICAL_ADDRESS", address, self.__name__, event)
+            for address in addresses:
+                e = SpiderFootEvent("PHYSICAL_ADDRESS", address, self.__name__, lei_event)
                 self.notifyListeners(e)
 
 # End of sfp_gleif class

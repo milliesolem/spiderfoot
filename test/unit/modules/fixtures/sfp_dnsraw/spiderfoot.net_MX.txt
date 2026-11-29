@@ -1,0 +1,11 @@
+id 818
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+spiderfoot.net. IN MX
+;ANSWER
+spiderfoot.net. 8870 IN MX 10 mail.protonmail.ch.
+spiderfoot.net. 8870 IN MX 20 mailsec.protonmail.ch.
+;AUTHORITY
+;ADDITIONAL

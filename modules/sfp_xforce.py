@@ -12,6 +12,7 @@
 # -------------------------------------------------------------------------------
 
 import base64
+import calendar
 import json
 import time
 from datetime import datetime
@@ -94,6 +95,7 @@ class sfp_xforce(SpiderFootPlugin):
         self.sf = sfc
         self.results = self.tempStorage()
         self.cohostcount = 0
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -200,6 +202,30 @@ class sfp_xforce(SpiderFootPlugin):
 
         return None
 
+    @staticmethod
+    def parseTimestamp(value):
+        """Convert an X-Force timestamp to seconds since the epoch.
+
+        X-Force returns both 2014-11-06T10:45:00.000Z and 2016-12-16T17:45:00Z.
+
+        Returns:
+            int: UTC timestamp, or None if it cannot be parsed
+        """
+        if not value or not isinstance(value, str):
+            return None
+        for fmt in ('%Y-%m-%dT%H:%M:%S.%fZ', '%Y-%m-%dT%H:%M:%SZ'):
+            try:
+                return calendar.timegm(datetime.strptime(value, fmt).timetuple())
+            except ValueError:
+                continue
+        return None
+
+    def isTooOld(self, ts):
+        if self.opts['age_limit_days'] <= 0:
+            return False
+        age_limit_ts = int(time.time()) - (86400 * self.opts['age_limit_days'])
+        return ts < age_limit_ts
+
     def handleEvent(self, event):
         eventName = event.eventType
         eventData = event.data
@@ -230,7 +256,7 @@ class sfp_xforce(SpiderFootPlugin):
         elif eventName in ["IP_ADDRESS", "IPV6_ADDRESS"]:
             malicious_type = "MALICIOUS_IPADDR"
             blacklist_type = "BLACKLISTED_IPADDR"
-        elif eventName == 'NETBLOCK_MEMBER':
+        elif eventName in ['NETBLOCK_MEMBER', 'NETBLOCKV6_MEMBER']:
             if not self.opts['subnetlookup']:
                 return
 
@@ -245,7 +271,7 @@ class sfp_xforce(SpiderFootPlugin):
 
             malicious_type = "MALICIOUS_SUBNET"
             blacklist_type = "BLACKLISTED_SUBNET"
-        elif eventName == 'NETBLOCK_OWNER':
+        elif eventName in ['NETBLOCK_OWNER', 'NETBLOCKV6_OWNER']:
             if not self.opts['netblocklookup']:
                 return
 
@@ -273,7 +299,7 @@ class sfp_xforce(SpiderFootPlugin):
             qrylist.append(eventData)
 
         for addr in qrylist:
-            if self.checkForStop():
+            if self.checkForStop() or self.errorState:
                 return
 
             rec = self.query(addr, "ipr/history")
@@ -286,27 +312,32 @@ class sfp_xforce(SpiderFootPlugin):
                     self.notifyListeners(e)
 
                     for result in rec_history:
-                        created = result.get("created", None)
-                        # 2014-11-06T10:45:00.000Z
-                        if not created:
+                        if not isinstance(result, dict):
                             continue
 
-                        created_dt = datetime.strptime(created, '%Y-%m-%dT%H:%M:%S.000Z')
-                        created_ts = int(time.mktime(created_dt.timetuple()))
-                        age_limit_ts = int(time.time()) - (86400 * self.opts['age_limit_days'])
-                        if self.opts['age_limit_days'] > 0 and created_ts < age_limit_ts:
-                            self.debug(f"Record found but too old ({created_dt}), skipping.")
+                        created = result.get("created", None)
+                        # 2014-11-06T10:45:00.000Z
+                        created_ts = self.parseTimestamp(created)
+                        if created_ts is None:
+                            continue
+
+                        if self.isTooOld(created_ts):
+                            self.debug(f"Record found but too old ({created}), skipping.")
                             continue
 
                         reason = result.get("reason", "")
-                        score = result.get("score", 0)
-                        cats = result.get("cats", [])
+                        try:
+                            score = float(result.get("score") or 0)
+                        except (TypeError, ValueError):
+                            score = 0
+                        cats = result.get("cats") or []
                         cats_description = " ".join(cats)
 
-                        if int(score) < 2:
+                        if score < 2:
                             self.debug(f"Non-malicious results (score: {score} < 2), skipping.")
                             continue
 
+                        score = int(score) if score == int(score) else score
                         entry = infield_sep.join([str(reason), str(score), str(created), cats_description])
 
                         text = f"{entry}\n<SFURL>https://exchange.xforce.ibmcloud.com/ip/{addr}</SFURL>"
@@ -314,6 +345,9 @@ class sfp_xforce(SpiderFootPlugin):
                         self.notifyListeners(e)
                         e = SpiderFootEvent(blacklist_type, text, self.__name__, event)
                         self.notifyListeners(e)
+
+            if self.errorState:
+                return
 
             rec = self.query(addr, "ipr/malware")
             if rec:
@@ -325,28 +359,27 @@ class sfp_xforce(SpiderFootPlugin):
                     self.notifyListeners(e)
 
                     for result in rec_malware:
+                        if not isinstance(result, dict):
+                            continue
+
                         origin = result.get("origin", "")
                         domain = result.get("domain", "")
                         uri = result.get("uri", "")
                         md5 = result.get("md5", "")
                         lastseen = result.get("last", "")
                         firstseen = result.get("first", "")
-                        family = result.get("family", [])
+                        family = result.get("family") or []
                         family_description = " ".join(family)
 
                         entry = infield_sep.join([str(origin), family_description, str(md5), str(domain), str(uri), str(firstseen), str(lastseen)])
 
-                        last = rec.get("last", None)
+                        last_ts = self.parseTimestamp(result.get("last") or result.get("lastseen"))
 
-                        if not last:
+                        if last_ts is None:
                             continue
 
-                        last_dt = datetime.strptime(last, '%Y-%m-%dT%H:%M:%S.000Z')
-                        last_ts = int(time.mktime(last_dt.timetuple()))
-                        age_limit_ts = int(time.time()) - (86400 * self.opts['age_limit_days'])
-
-                        if self.opts['age_limit_days'] > 0 and last_ts < age_limit_ts:
-                            self.debug(f"Record found but too old ({last_dt}), skipping.")
+                        if self.isTooOld(last_ts):
+                            self.debug(f"Record found but too old ({lastseen}), skipping.")
                             continue
 
                         text = f"{entry}\n<SFURL>https://exchange.xforce.ibmcloud.com/ip/{addr}</SFURL>"
@@ -358,6 +391,9 @@ class sfp_xforce(SpiderFootPlugin):
         # For IP addresses, do the additional passive DNS lookup
         # TODO: Add this to the loop above to support netblocks
         if eventName in ["IP_ADDRESS", "IPV6_ADDRESS"]:
+            if self.errorState:
+                return
+
             if self.cohostcount >= self.opts['maxcohost']:
                 return
 
@@ -383,27 +419,26 @@ class sfp_xforce(SpiderFootPlugin):
                 if self.checkForStop():
                     return
 
-                if rec['recordType'] == "A":
-                    last = rec.get("last", None)
+                if not isinstance(rec, dict):
+                    continue
 
-                    if not last:
+                if rec.get('recordType') in ["A", "AAAA"]:
+                    last_ts = self.parseTimestamp(rec.get("last"))
+
+                    if last_ts is None:
                         continue
 
                     host = rec.get('value')
                     if not host:
                         continue
 
-                    last_dt = datetime.strptime(last, '%Y-%m-%dT%H:%M:%SZ')
-                    last_ts = int(time.mktime(last_dt.timetuple()))
-                    age_limit_ts = int(time.time()) - (86400 * self.opts['age_limit_days'])
-
                     if self.opts['verify']:
                         if not self.sf.validateIP(host, eventData):
                             self.debug(f"Host {host} no longer resolves to {eventData}")
                             continue
                     else:
-                        if self.opts['age_limit_days'] > 0 and last_ts < age_limit_ts:
-                            self.debug(f"Record found but too old ({last_dt}), skipping.")
+                        if self.isTooOld(last_ts):
+                            self.debug(f"Record found but too old ({rec.get('last')}), skipping.")
                             continue
 
                     if not self.opts["cohostsamedomain"]:
@@ -418,6 +453,9 @@ class sfp_xforce(SpiderFootPlugin):
                                 e = SpiderFootEvent("DOMAIN_NAME", host, self.__name__, event)
                                 self.notifyListeners(e)
                             continue
+
+                    if self.cohostcount >= self.opts['maxcohost']:
+                        continue
 
                     e = SpiderFootEvent("CO_HOSTED_SITE", host, self.__name__, event)
                     self.notifyListeners(e)

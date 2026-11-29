@@ -1,0 +1,43 @@
+{
+  "api_version": "0.4",
+  "results": {
+    "companies": [
+      {
+        "company": {
+          "branch_status": null,
+          "company_number": "SC024750",
+          "company_type": null,
+          "current_status": "Dissolved",
+          "inactive": true,
+          "jurisdiction_code": "gb",
+          "name": "ABERDEEN BANK OF SCOTLAND NOMINEES LIMITED",
+          "opencorporates_url": "https://opencorporates.com/companies/gb/SC024750",
+          "previous_names": null,
+          "registered_address_in_full": null
+        }
+      },
+      {
+        "company": {
+          "branch_status": null,
+          "company_number": "00102498",
+          "company_type": "Public Limited Company",
+          "current_status": "Active",
+          "inactive": false,
+          "incorporation_date": "1909-04-14",
+          "jurisdiction_code": "gb",
+          "name": "BP P.L.C.",
+          "opencorporates_url": "https://opencorporates.com/companies/gb/00102498",
+          "previous_names": [
+            {"company_name": "BP AMOCO P.L.C.", "con_date": "2001-05-01"},
+            {"company_name": "THE BRITISH PETROLEUM COMPANY P.L.C.", "con_date": "1998-12-31"}
+          ],
+          "registered_address_in_full": "1 ST JAMES'S SQUARE, LONDON, SW1Y 4PD"
+        }
+      }
+    ],
+    "page": 1,
+    "per_page": 30,
+    "total_pages": 1,
+    "total_count": 2
+  }
+}

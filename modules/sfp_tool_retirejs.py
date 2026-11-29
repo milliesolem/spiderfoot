@@ -11,10 +11,10 @@
 # -------------------------------------------------------------------------------
 
 import os
-import sys
+import re
 import json
-import shutil
 import tempfile
+from urllib.parse import urlparse
 from subprocess import Popen, PIPE, TimeoutExpired
 
 from spiderfoot import SpiderFootPlugin, SpiderFootEvent
@@ -30,8 +30,9 @@ class sfp_tool_retirejs(SpiderFootPlugin):
         "categories": ["Content Analysis"],
         "toolDetails": {
             "name": "Retire.js",
-            "description": "Scanner detecting the use of JavaScript libraries with known vulnerabilities",
-            "website": "http://retirejs.github.io/retire.js/",
+            "description": "Scanner detecting the use of JavaScript libraries with known vulnerabilities. "
+            "This module needs the retire command line tool (npm install -g retire).",
+            "website": "https://retirejs.github.io/retire.js/",
             "repository": "https://github.com/RetireJS/retire.js"
         }
     }
@@ -50,9 +51,15 @@ class sfp_tool_retirejs(SpiderFootPlugin):
     results = None
     errorState = False
 
+    # retire tries its filename rules (e.g. "jquery-(version)(.min)?.js")
+    # before the file content, so keep the URL's file name when it is a
+    # plain one; anything else is saved as lib.js.
+    FILENAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.js$", re.IGNORECASE)
+
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in userOpts.keys():
             self.opts[opt] = userOpts[opt]
@@ -94,7 +101,12 @@ class sfp_tool_retirejs(SpiderFootPlugin):
             self.errorState = True
             return
 
-        if ".js" not in eventData:
+        try:
+            path = urlparse(eventData).path
+        except ValueError:
+            return
+
+        if not path.lower().endswith(".js"):
             return
 
         # Don't look up stuff twice
@@ -103,8 +115,6 @@ class sfp_tool_retirejs(SpiderFootPlugin):
             return
         self.results[eventData] = True
 
-        # Store the javascript file being analyzed somewhere temporary
-        tmpdirname = tempfile.mkdtemp()
         res = self.sf.fetchUrl(
             eventData,
             timeout=self.opts["_fetchtimeout"],
@@ -112,62 +122,134 @@ class sfp_tool_retirejs(SpiderFootPlugin):
             disableContentEncoding=True
         )
 
-        if res["content"] is None:
-            self.error(f"Unable to fetch {eventData}")
+        if not res or not res.get("content"):
+            self.debug(f"Unable to fetch {eventData}")
             return
 
-        p = None
-        try:
-            with open(f"{tmpdirname}/lib.js", "wb") as f:
-                f.write(res["content"])
+        if not str(res.get("code")).startswith("2"):
+            self.debug(f"Unable to fetch {eventData}: HTTP {res.get('code')}")
+            return
 
+        content = res["content"]
+        if isinstance(content, str):
+            content = content.encode("utf-8")
+
+        filename = path.rsplit("/", 1)[-1]
+        if not self.FILENAME.match(filename):
+            filename = "lib.js"
+
+        # Store the javascript file being analyzed somewhere temporary
+        with tempfile.TemporaryDirectory() as tmpdirname:
+            with open(os.path.join(tmpdirname, filename), "wb") as f:
+                f.write(content)
+
+            output = self.runRetire(exe, tmpdirname)
+
+        if output is None:
+            return
+
+        try:
+            data = json.loads(output)
+        except ValueError as e:
+            self.error(f"Couldn't parse the JSON output of Retire.js: {e}")
+            return
+
+        if not isinstance(data, dict):
+            self.error("Unexpected JSON output from Retire.js.")
+            return
+
+        for err in data.get("errors") or []:
+            self.debug(f"Retire.js reported: {err}")
+
+        reported = set()
+        for item in data.get("data") or []:
+            if not isinstance(item, dict):
+                continue
+            for result in item.get("results") or []:
+                if not isinstance(result, dict):
+                    continue
+                component = result.get("component", "")
+                version = result.get("version", "")
+                for vuln in result.get("vulnerabilities") or []:
+                    if not isinstance(vuln, dict):
+                        continue
+                    identifiers = vuln.get("identifiers") or {}
+                    if not isinstance(identifiers, dict):
+                        identifiers = {}
+                    cves = identifiers.get("CVE") or []
+                    if isinstance(cves, str):
+                        cves = [cves]
+
+                    if cves:
+                        for cve in cves:
+                            if cve in reported:
+                                continue
+                            reported.add(cve)
+                            etype, cvetext = self.sf.cveInfo(cve)
+                            evt = SpiderFootEvent(etype, cvetext, self.__name__, event)
+                            self.notifyListeners(evt)
+                        continue
+
+                    summary = identifiers.get("summary") or identifiers.get("issue") or identifiers.get("githubID") \
+                        or identifiers.get("bug") or "Vulnerable version"
+                    text = f"{summary}\n"
+                    library = " ".join(filter(None, [component, version]))
+                    if library:
+                        text += f"Component: {library}\n"
+                    text += f"Severity: {vuln.get('severity', 'unknown')}"
+                    info = vuln.get("info") or []
+                    if isinstance(info, str):
+                        info = [info]
+                    if isinstance(info, list) and info and info[0]:
+                        text += f"\nInfo: <SFURL>{info[0]}</SFURL>"
+
+                    if text in reported:
+                        continue
+                    reported.add(text)
+
+                    evt = SpiderFootEvent("VULNERABILITY_GENERAL", text, self.__name__, event)
+                    self.notifyListeners(evt)
+
+    def runRetire(self, exe, path):
+        """Run Retire.js over the files in a directory.
+
+        Args:
+            exe (str): path to the retire command
+            path (str): directory to scan
+
+        Returns:
+            str: JSON report, or None on failure
+        """
+        try:
             p = Popen(
-                # Keep -j to avoid Deprecation warning. It could be removed in the future
-                [exe, "--outputformat", "json", "-j"],
-                cwd=tmpdirname,
+                [exe, "--outputformat", "json", "--path", path],
+                cwd=path,
                 stdout=PIPE,
                 stderr=PIPE,
             )
-            stdout, stderr = p.communicate(input=None, timeout=60)
-            if p.returncode == 0 or p.returncode == 13:
-                content = stdout.decode(sys.stdin.encoding)
-            else:
-                self.error("Unable to read Retire.js content.")
-                self.debug(f"Error running Retire.js: {stderr} - {stdout}")
-                shutil.rmtree(tmpdirname)
-                return
-        except TimeoutExpired:
-            if p:
-                p.kill()
-                stdout, stderr = p.communicate()
-                self.debug("Timed out waiting for Retire.js to finish")
-            shutil.rmtree(tmpdirname)
-            return
+        except OSError as e:
+            self.error(f"Unable to run Retire.js: {e}")
+            self.errorState = True
+            return None
 
         try:
-            data = json.loads(content)
-            for item in data.get("data", []):
-                for result in item["results"]:
-                    for vuln in result["vulnerabilities"]:
-                        if "CVE" not in vuln["identifiers"]:
-                            text = f"{vuln['identifiers']['summary']}\n"
-                            text += f"Severity: {vuln['severity']}\n"
-                            text += f"Info: <SFURL>{vuln['info'][0]}</SFURL>"
-                            evt = SpiderFootEvent(
-                                "VULNERABILITY_GENERAL", text, self.__name__, event
-                            )
-                            self.notifyListeners(evt)
-                        else:
-                            for cve in vuln["identifiers"]["CVE"]:
-                                etype, cvetext = self.sf.cveInfo(cve)
-                                evt = SpiderFootEvent(
-                                    etype, cvetext, self.__name__, event
-                                )
-                                self.notifyListeners(evt)
-            shutil.rmtree(tmpdirname)
-        except BaseException as e:
-            self.error(f"Couldn't parse the JSON output of Retire.js: {e}")
-            shutil.rmtree(tmpdirname)
-            return
+            stdout, stderr = p.communicate(input=None, timeout=60)
+        except TimeoutExpired:
+            p.kill()
+            p.communicate()
+            self.debug("Timed out waiting for Retire.js to finish")
+            return None
+
+        # 13 (--exitwith default) means vulnerable libraries were found
+        if p.returncode not in [0, 13]:
+            self.error("Unable to read Retire.js content.")
+            self.debug(f"Error running Retire.js: {stderr} - {stdout}")
+            return None
+
+        if not stdout:
+            self.debug("Retire.js returned no output")
+            return None
+
+        return stdout.decode("utf-8", errors="replace")
 
 # End of sfp_tool_retirejs class

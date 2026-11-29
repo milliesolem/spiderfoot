@@ -1,0 +1,11 @@
+{
+  "source": "dnspython dns.query.udp() against the provider's public resolvers, 2026-11-29; key is '<nameserver> <qname> <rdtype>', value is the response as dns.message text",
+  "responses": {
+    "8.20.247.20 internetbadguys.com A": "id 59489\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\ninternetbadguys.com. IN A\n;ANSWER\ninternetbadguys.com. 1 IN A 52.15.96.207\n;AUTHORITY\n;ADDITIONAL",
+    "8.26.56.26 internetbadguys.com A": "id 50263\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\ninternetbadguys.com. IN A\n;ANSWER\ninternetbadguys.com. 2794 IN A 146.112.59.12\n;AUTHORITY\ninternetbadguys.com. 85594 IN NS auth1.opendns.com.\ninternetbadguys.com. 85594 IN NS auth2.opendns.com.\ninternetbadguys.com. 85594 IN NS auth3.opendns.com.\n;ADDITIONAL",
+    "8.20.247.20 internetbadguys.com AAAA": "id 64374\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\ninternetbadguys.com. IN AAAA\n;ANSWER\ninternetbadguys.com. 1 IN AAAA 2600:1f14:9da:ce01:8928:5564:9fe5:cd8f\n;AUTHORITY\n;ADDITIONAL",
+    "8.26.56.26 example.com A": "id 4585\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nexample.com. IN A\n;ANSWER\nexample.com. 208 IN A 104.20.23.154\nexample.com. 208 IN A 172.66.147.243\n;AUTHORITY\n;ADDITIONAL",
+    "8.20.247.20 example.com A": "id 53343\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nexample.com. IN A\n;ANSWER\nexample.com. 208 IN A 104.20.23.154\nexample.com. 208 IN A 172.66.147.243\n;AUTHORITY\n;ADDITIONAL",
+    "8.26.56.26 nonexistent-sf-test-xyz-123.com A": "id 49804\nopcode QUERY\nrcode NXDOMAIN\nflags QR RD RA\n;QUESTION\nnonexistent-sf-test-xyz-123.com. IN A\n;ANSWER\n;AUTHORITY\ncom. 900 IN SOA a.gtld-servers.net. nstld.verisign-grs.com. 1795934053 1800 900 604800 900\n;ADDITIONAL"
+  }
+}

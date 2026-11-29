@@ -1,0 +1,11 @@
+{
+ "success": true,
+ "details": {
+  "valid": true,
+  "number": "31637333793",
+  "international_format": "+31637333793",
+  "country_code": "NL",
+  "country_name": "Netherlands",
+  "carrier": "Teleena Holding B.V."
+ }
+}

@@ -1,6 +1,5 @@
 # test_modules.py
 import os
-import pytest
 import unittest
 
 from sflib import SpiderFoot
@@ -8,7 +7,6 @@ from spiderfoot import SpiderFootDb
 from spiderfoot import SpiderFootHelpers
 
 
-@pytest.mark.usefixtures
 class TestSpiderFootModuleLoading(unittest.TestCase):
     """
     Test SpiderFoot module loading
@@ -32,7 +30,7 @@ class TestSpiderFootModuleLoading(unittest.TestCase):
 
     def test_module_labels_are_valid(self):
         sf = SpiderFoot(self.default_options)
-        valid_labels = ["errorprone", "tor", "slow", "invasive", "apikey", "tool"]
+        valid_labels = ["errorprone", "tor", "slow", "invasive", "apikey", "apikey-optional", "tool"]
 
         sfModules = self.load_modules(sf)
         for module in sfModules:
@@ -102,7 +100,7 @@ class TestSpiderFootModuleLoading(unittest.TestCase):
 
             meta = m.get('meta')
 
-            if 'apikey' in m.get('labels'):
+            if {'apikey', 'apikey-optional'} & set(m.get('labels')):
                 self.assertIn('dataSource', meta)
                 self.assertIsInstance(meta.get('dataSource').get('apiKeyInstructions'), list)
                 self.assertTrue(meta.get('dataSource').get('apiKeyInstructions'))
@@ -115,7 +113,9 @@ class TestSpiderFootModuleLoading(unittest.TestCase):
 
             for opt in m.get('opts'):
                 if "api_key" in opt:
-                    self.assertIn("apikey", m.get('labels'))
+                    labels = m.get('labels')
+                    self.assertTrue("apikey" in labels or "apikey-optional" in labels, module)
+                    self.assertFalse("apikey" in labels and "apikey-optional" in labels, module)
 
     def test_modules_with_invasive_flag_are_not_in_passive_use_case(self):
         sf = SpiderFoot(self.default_options)

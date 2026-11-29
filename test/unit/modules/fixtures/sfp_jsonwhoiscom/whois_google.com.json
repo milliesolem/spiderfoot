@@ -1,0 +1,44 @@
+{
+  "disclaimer": null,
+  "domain": "google.com",
+  "domain_id": "2138514_DOMAIN_COM-VRSN",
+  "status": "registered",
+  "available?": false,
+  "registered?": true,
+  "created_on": "1997-09-15T04:00:00.000Z",
+  "updated_on": "2024-08-02T02:17:33.000Z",
+  "expires_on": "2028-09-14T07:00:00.000Z",
+  "registrar": {
+    "id": "292",
+    "name": "Markmonitor Inc.",
+    "organization": "Markmonitor Inc.",
+    "url": null
+  },
+  "registrant_contacts": [
+    {
+      "id": null,
+      "type": 1,
+      "name": null,
+      "organization": null,
+      "address": null,
+      "city": null,
+      "zip": null,
+      "state": "CA",
+      "country": "UNITED STATES",
+      "country_code": "US",
+      "phone": null,
+      "fax": null,
+      "email": null,
+      "url": null,
+      "created_on": null,
+      "updated_on": null
+    }
+  ],
+  "admin_contacts": [],
+  "technical_contacts": [],
+  "nameservers": [
+    { "name": "ns1.google.com", "ipv4": null, "ipv6": null },
+    { "name": "ns2.google.com", "ipv4": null, "ipv6": null }
+  ],
+  "raw": "..."
+}

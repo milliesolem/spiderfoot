@@ -28,7 +28,8 @@ class sfp_cloudflaredns(SpiderFootPlugin):
             'website': "https://www.cloudflare.com/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://developers.cloudflare.com/1.1.1.1/1.1.1.1-for-families/"
+                "https://developers.cloudflare.com/1.1.1.1/setup/",
+                "https://blog.cloudflare.com/introducing-1-1-1-1-for-families/",
             ],
             'favIcon': "https://www.cloudflare.com/img/favicon/favicon-32x32.png",
             'logo': "https://www.cloudflare.com/img/logo-web-badges/cf-logo-on-white-bg.svg",
@@ -46,6 +47,8 @@ class sfp_cloudflaredns(SpiderFootPlugin):
     }
 
     results = None
+
+    blockAddress = '0.0.0.0'
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -71,27 +74,22 @@ class sfp_cloudflaredns(SpiderFootPlugin):
             "MALICIOUS_COHOST",
         ]
 
-    def queryFamilyDNS(self, qaddr):
-        res = dns.resolver.Resolver()
-        res.nameservers = ["1.1.1.3", "1.0.0.3"]
+    def query(self, nameservers, qaddr):
+        res = dns.resolver.Resolver(configure=False)
+        res.nameservers = nameservers
 
         try:
             return res.resolve(qaddr)
-        except Exception:
-            self.debug(f"Unable to resolve {qaddr}")
+        except Exception as e:
+            self.debug(f"Unable to resolve {qaddr} using CloudFlare DNS {nameservers}: {e}")
 
         return None
+
+    def queryFamilyDNS(self, qaddr):
+        return self.query(["1.1.1.3", "1.0.0.3"], qaddr)
 
     def queryMalwareDNS(self, qaddr):
-        res = dns.resolver.Resolver()
-        res.nameservers = ["1.1.1.2", "1.0.0.2"]
-
-        try:
-            return res.resolve(qaddr)
-        except Exception:
-            self.debug(f"Unable to resolve {qaddr}")
-
-        return None
+        return self.query(["1.1.1.2", "1.0.0.2"], qaddr)
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -105,46 +103,40 @@ class sfp_cloudflaredns(SpiderFootPlugin):
         self.results[eventData] = True
 
         if eventName == "INTERNET_NAME":
-            e = "BLACKLISTED_INTERNET_NAME"
+            malicious_type = "MALICIOUS_INTERNET_NAME"
+            blacklist_type = "BLACKLISTED_INTERNET_NAME"
         elif eventName == "AFFILIATE_INTERNET_NAME":
-            e = "BLACKLISTED_AFFILIATE_INTERNET_NAME"
+            malicious_type = "MALICIOUS_AFFILIATE_INTERNET_NAME"
+            blacklist_type = "BLACKLISTED_AFFILIATE_INTERNET_NAME"
         elif eventName == "CO_HOSTED_SITE":
-            e = "BLACKLISTED_COHOST"
+            malicious_type = "MALICIOUS_COHOST"
+            blacklist_type = "BLACKLISTED_COHOST"
         else:
             self.debug(f"Unexpected event type {eventName}, skipping")
             return
 
-        family = self.sf.normalizeDNS(self.queryFamilyDNS(eventData))
+        # Blocked hosts resolve to 0.0.0.0 (and :: over AAAA).
         malware = self.sf.normalizeDNS(self.queryMalwareDNS(eventData))
 
-        if not family or not malware:
-            return
+        if self.blockAddress in malware:
+            self.debug(f"{eventData} blocked by CloudFlare Malware DNS")
+            evt = SpiderFootEvent(blacklist_type, f"CloudFlare - Malware [{eventData}]", self.__name__, event)
+            self.notifyListeners(evt)
 
-        if '0.0.0.0' not in family and '0.0.0.0' not in malware:
-            return
-
-        # Host is blocked only by family filters
-        if '0.0.0.0' not in malware:
-            self.debug(f"{eventData} blocked by CloudFlare Family DNS")
-            evt = SpiderFootEvent(e, f"CloudFlare - Family [{eventData}]", self.__name__, event)
+            evt = SpiderFootEvent(malicious_type, f"CloudFlare - Malware [{eventData}]", self.__name__, event)
             self.notifyListeners(evt)
             return
 
-        # Host is blocked only by malware filters
-        self.debug(f"{eventData} blocked by CloudFlare Malware DNS")
-        evt = SpiderFootEvent(e, f"CloudFlare - Malware [{eventData}]", self.__name__, event)
-        self.notifyListeners(evt)
+        # The family servers block malware too, so without an answer from
+        # the malware servers a family block cannot be told apart.
+        if not malware:
+            return
 
-        if eventName == "INTERNET_NAME":
-            e = "MALICIOUS_INTERNET_NAME"
-        elif eventName == "AFFILIATE_INTERNET_NAME":
-            e = "MALICIOUS_AFFILIATE_INTERNET_NAME"
-        elif eventName == "CO_HOSTED_SITE":
-            e = "MALICIOUS_COHOST"
-        else:
-            self.debug(f"Unexpected event type {eventName}, skipping")
+        family = self.sf.normalizeDNS(self.queryFamilyDNS(eventData))
 
-        evt = SpiderFootEvent(e, f"CloudFlare - Malware [{eventData}]", self.__name__, event)
-        self.notifyListeners(evt)
+        if self.blockAddress in family:
+            self.debug(f"{eventData} blocked by CloudFlare Family DNS")
+            evt = SpiderFootEvent(blacklist_type, f"CloudFlare - Family [{eventData}]", self.__name__, event)
+            self.notifyListeners(evt)
 
 # End of sfp_cloudflaredns class

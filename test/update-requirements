@@ -1,16 +1,23 @@
-#!/bin/bash
-# Update and lock all pip packages to latest version.
+#!/usr/bin/env bash
+# Upgrade the locked dependencies (runtime and the dev group) to the newest
+# versions pyproject.toml allows, then install them into .venv.
 #
-# Must be run from SpiderFoot root directory; ie:
-# ./test/update-requirements
+#   ./test/update-requirements                            # upgrade everything
+#   ./test/update-requirements --upgrade-package requests # upgrade one package
 #
-# Requires lock-requirements:
-#   pip3 install lock-requirements
+# Arguments replace the default --upgrade and go to `uv lock`. Set UV if uv
+# is not on your PATH. Afterwards review `git diff uv.lock`, run ./test/run,
+# and commit uv.lock. Version ranges themselves live in pyproject.toml
+# (`uv add 'package>=x'`, or `uv add --dev` for a test or lint tool).
+set -euo pipefail
 
-lock requirements.txt
-git diff requirements.txt
+UV="${UV:-uv}"
+cd "$(dirname "$0")/.."
 
-lock test/requirements.txt
-git diff test/requirements.txt
+if [ "$#" -eq 0 ]; then
+    set -- --upgrade
+fi
 
-# python3 -m safety check -r test/requirements.txt
+"$UV" lock "$@"
+"$UV" sync
+git --no-pager diff --stat -- uv.lock

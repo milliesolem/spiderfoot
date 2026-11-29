@@ -11,7 +11,6 @@
 # -------------------------------------------------------------------------------
 
 import json
-import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -26,7 +25,11 @@ class sfp_ipregistry(SpiderFootPlugin):
         "dataSource": {
             "website": "https://ipregistry.co/",
             "model": "FREE_AUTH_LIMITED",
-            "references": ["https://ipregistry.co/docs"],
+            "references": [
+                "https://ipregistry.co/docs",
+                "https://ipregistry.co/docs/authentication",
+                "https://ipregistry.co/docs/errors",
+            ],
             "apiKeyInstructions": [
                 "Visit https://dashboard.ipregistry.co/signup",
                 "Register a free account",
@@ -36,7 +39,7 @@ class sfp_ipregistry(SpiderFootPlugin):
             "favIcon": "https://cdn.ipregistry.co/icons/favicon-32x32.png",
             "logo": "https://ipregistry.co/assets/ipregistry.svg",
             "description": "Ipregistry is a trusted and in-depth IP "
-            "Geolocation and Threat detections source of information that can"
+            "Geolocation and Threat detections source of information that can "
             "benefit publishers, ad networks, retailers, financial services, "
             "e-commerce stores and more.",
         },
@@ -67,12 +70,20 @@ class sfp_ipregistry(SpiderFootPlugin):
     def producedEvents(self):
         return ["GEOINFO", "MALICIOUS_IPADDR", "PHYSICAL_COORDINATES", "RAW_RIR_DATA"]
 
+    # https://ipregistry.co/docs/errors: codes after which no further
+    # request can succeed with this key.
+    fatal_errors = (
+        "MISSING_API_KEY", "INVALID_API_KEY", "DISABLED_API_KEY",
+        "INSUFFICIENT_CREDITS", "TOO_MANY_REQUESTS",
+        "FORBIDDEN_IP", "FORBIDDEN_ORIGIN", "FORBIDDEN_IP_ORIGIN",
+    )
+
     def query(self, qry):
-        qs = urllib.parse.urlencode({"key": self.opts["api_key"]})
         res = self.sf.fetchUrl(
-            f"https://api.ipregistry.co/{qry}?{qs}",
+            f"https://api.ipregistry.co/{qry}",
             timeout=self.opts["_fetchtimeout"],
             useragent="SpiderFoot",
+            headers={"Authorization": f"ApiKey {self.opts['api_key']}"},
         )
 
         if res["content"] is None:
@@ -80,13 +91,27 @@ class sfp_ipregistry(SpiderFootPlugin):
             return None
 
         try:
-            return json.loads(res["content"])
+            data = json.loads(res["content"])
         except Exception as e:
             self.error(
                 f"Error processing JSON response from {self.meta['name']}: {e}"
             )
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            return None
+
+        # Errors: {"code": "INVALID_API_KEY", "message": "...", "resolution": "..."}
+        if res["code"] != "200" or "ip" not in data:
+            code = data.get("code")
+            if code in self.fatal_errors:
+                self.error(f"{self.meta['name']} error {code}: {data.get('message')}")
+                self.errorState = True
+            else:
+                self.debug(f"{self.meta['name']} could not look up {qry}: HTTP {res['code']} {code}")
+            return None
+
+        return data
 
     def emit(self, etype, data, pevent):
         evt = SpiderFootEvent(etype, data, self.__name__, pevent)
@@ -161,6 +186,9 @@ class sfp_ipregistry(SpiderFootPlugin):
 
         if event.eventType in ("IP_ADDRESS", "IPV6_ADDRESS"):
             data = self.query(event.data)
+            if not data:
+                return
+
             self.generate_events(data, event)
 
             self.emit("RAW_RIR_DATA", json.dumps(data), event)

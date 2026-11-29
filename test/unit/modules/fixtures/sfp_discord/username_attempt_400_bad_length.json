@@ -1,0 +1,14 @@
+{
+ "message": "Invalid Form Body",
+ "code": 50035,
+ "errors": {
+  "username": {
+   "_errors": [
+    {
+     "code": "BASE_TYPE_BAD_LENGTH",
+     "message": "Must be between 2 and 32 in length."
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,16 @@
+{
+ "x-frame-options": "SAMEORIGIN",
+ "content-type": "text/plain",
+ "server": "nginx",
+ "content-security-policy-report-only": "form-action 'self'; style-src 'self' 'unsafe-inline' https://ajax.googleapis.com; default-src 'self'; base-uri 'self'; frame-ancestors 'self'; connect-src 'self' https://console.python.org https://analytics.python.org https://server.ethicalads.io https://2p66nmmycsj3.statuspage.io; script-src 'self' https://analytics.python.org https://media.ethicalads.io https://server.ethicalads.io https://ajax.googleapis.com; object-src 'none'; img-src 'self' data: https:; font-src 'self' data:; frame-src 'self' https://console.python.org",
+ "via": "1.1 varnish, 1.1 varnish, 1.1 varnish",
+ "accept-ranges": "bytes",
+ "age": "2345",
+ "x-served-by": "cache-iad-kcgs7200097-IAD, cache-iad-kcgs7200097-IAD, cache-iad-kcgs7200102-IAD, cache-bma-essb1270031-BMA",
+ "x-cache": "MISS, HIT, HIT",
+ "x-cache-hits": "0, 201, 30",
+ "x-timer": "S1795932480.090710,VS0,VE0",
+ "vary": "Cookie, Accept-Encoding",
+ "strict-transport-security": "max-age=63072000; includeSubDomains; preload",
+ "content-length": "537"
+}

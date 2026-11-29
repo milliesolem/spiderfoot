@@ -14,17 +14,32 @@ import re
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
-# Taken from Google Dorks on exploit-db.com
+# Originally taken from Google Dorks on exploit-db.com, extended with the
+# messages current PHP, database drivers and frameworks print.
 regexps = dict({
-    "PHP Error": ["PHP pase error", "PHP warning", "PHP error",
-                  "unexpected T_VARIABLE", "warning: failed opening", "include_path="],
+    "PHP Error": ["PHP parse error", "PHP warning", "PHP error",
+                  "unexpected T_VARIABLE", "warning: failed opening", "include_path=",
+                  # PHP 7/8 with display_errors: "<b>Warning</b>:  Undefined variable $x in <b>/var/www/index.php</b> on line <b>3</b>"
+                  r"\b(?:Warning|Notice|Deprecated|Fatal error|Parse error)(?:</b>)?:\s+.{0,300}?\s+in\s+(?:<b>)?[^\s<>]+\.(?:php|inc)(?:</b>)?(?::\d+)?\s+on\s+line\s+(?:<b>)?\d+",
+                  r"PHP (?:Fatal error|Parse error|Warning|Notice|Deprecated):"],
     "Generic Error": ["Internal Server Error", "Incorrect syntax"],
     "Oracle Error": [r"ORA-\d+", "TNS:.?no listen"],
-    "ASP Error": ["NET_SessionId"],
-    "MySQL Error": [r"mysql_query\(", r"mysql_connect\("],
-    "ODBC Error": [r"\[ODBC SQL"]
-
+    "ASP Error": ["NET_SessionId", r"Server Error in '[^']*' Application"],
+    "MySQL Error": [r"mysql_query\(", r"mysql_connect\(", r"mysqli?_sql_exception",
+                    "You have an error in your SQL syntax", r"Warning: mysqli?_"],
+    "PostgreSQL Error": [r"pg_(?:query|exec|connect)\(\)", r"PSQLException", r"PG::\w+Error",
+                         r"ERROR:\s+syntax error at or near", r"psycopg2?\.errors?\."],
+    "MSSQL Error": ["Unclosed quotation mark after the character string",
+                    r"Microsoft OLE DB Provider for (?:SQL Server|ODBC Drivers)", r"\[SQL Server\]"],
+    "SQLite Error": [r"SQLite3?::", r"sqlite3\.OperationalError", r"SQLITE_ERROR"],
+    "ODBC Error": [r"\[ODBC SQL"],
+    "Python Error": [r"Traceback \(most recent call last\):"],
+    "Java Error": [r"\bjava\.(?:lang|io|sql|util)\.[A-Za-z]+(?:Exception|Error)\b",
+                   r"\bat (?:[a-z_$][\w$]*\.)+[\w$<>]+\([\w$]+\.java:\d+\)"]
 })
+
+# Compile once; matching is case insensitive as before.
+compiled = {grp: [re.compile(regex, re.IGNORECASE) for regex in regexList] for grp, regexList in regexps.items()}
 
 
 class sfp_errors(SpiderFootPlugin):
@@ -91,18 +106,17 @@ class sfp_errors(SpiderFootPlugin):
             self.debug("Not collecting web content information for external sites.")
             return
 
-        for regexpGrp in list(regexps.keys()):
+        for regexpGrp, patterns in compiled.items():
             if regexpGrp in self.results[eventSource]:
                 continue
 
-            for regex in regexps[regexpGrp]:
-                pat = re.compile(regex, re.IGNORECASE)
-                matches = re.findall(pat, eventData)
-                if len(matches) > 0 and regexpGrp not in self.results[eventSource]:
-                    self.info("Matched " + regexpGrp + " in content from " + eventSource)
+            for pat in patterns:
+                if pat.search(eventData):
+                    self.info(f"Matched {regexpGrp} in content from {eventSource}")
                     self.results[eventSource] = self.results[eventSource] + [regexpGrp]
                     evt = SpiderFootEvent("ERROR_MESSAGE", regexpGrp,
                                           self.__name__, event)
                     self.notifyListeners(evt)
+                    break
 
 # End of sfp_errors class

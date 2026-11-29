@@ -1,0 +1,21 @@
+google-site-verification=Lo_B34AJAe70BQVNF1Fo1zGGJudPmw9bLTnP2C8lV-s
+ZOOM_verify_lGxIzL49Id7PipUgDgTd9K
+zoom-domain-verification=ZOOM_verify_671ea7b9c47d4b7b8cc9441f40817e3e
+MS=ms14343235
+openai-domain-verification=dv-J6NgbJamHFrHSyNqlhElIX5K
+yandex-verification
+v=spf1 include:%{i}._ip.%{h}._ehlo.%{d}._spf.vali.email include:_spf.mozilla.com include:_spf.google.com include:spf.fundraiseup.com ~all
+apple-domain-verification=DNnWJoArJobFJKhJ
+status-page-domain-verification=r14frwljwbxs
+docker-verification=c578e21c-34fb-4474-9b90-d55ee4cba10c
+facebook-domain-verification=h9mm6zopj6p2po54woa16m5bskm6oo
+logmein-verification-code=b3433c86-3823-4808-8a7e-58042469f654
+stripe-verification=5096d01ff2cf194285dd51cae18f24fa9c26dc928cebac3636d462b4c6925623
+drift-domain-verification=f037808a26ae8b25bc13b1f1f2b4c3e0f78c03e67f24cefdd4ec520efa8e719f
+cisco-ci-domain-verification=27e926884619804ef987ae4aa1c4168f6b152ada84f4c8bfc74eb2bd2912ad72
+atlassian-domain-verification=WxxKyN9aLnjEsoOjUYI6T0bb5vcqmKzaIkC9Rx2QkNb751G3LL/cus8/ZDOgh8xB
+canva-site-verification=oOyaVnHC-OiFoR1BPvetNA
+h1-domain-verification=KhpNX9YNAc7bX95agGvFsPPKbYTVe1KC6xj7P1zKZrRzxcuS
+adobe-idp-site-verification=45af865bd23a9cbf05c82c7c47118beaae9fa1806a8906132943dbf19c9f470b
+citrix-verification-code=b29deae6-12fa-4939-a5b1-9585f5fc82ba
+docusign=1d2cd2cd-53da-4c43-b487-46a5d4745f60

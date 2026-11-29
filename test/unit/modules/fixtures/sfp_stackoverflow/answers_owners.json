@@ -1,0 +1,26 @@
+{
+ "items": [
+  {
+   "owner": {
+    "account_id": 6000003,
+    "reputation": 11,
+    "user_id": 1000003,
+    "user_type": "registered",
+    "profile_image": "https://www.gravatar.com/avatar/00000000000000000000000000000000?s=256&d=identicon&r=PG",
+    "display_name": "resolver-fan",
+    "link": "https://stackoverflow.com/users/1000003/resolver-fan"
+   },
+   "is_accepted": false,
+   "score": 1,
+   "last_activity_date": 1739878864,
+   "last_edit_date": 1739878864,
+   "creation_date": 1739773208,
+   "answer_id": 79444555,
+   "question_id": 28332845,
+   "content_license": "CC BY-SA 4.0"
+  }
+ ],
+ "has_more": false,
+ "quota_max": 300,
+ "quota_remaining": 292
+}

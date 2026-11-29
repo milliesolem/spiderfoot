@@ -10,6 +10,7 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import ssl
 from urllib.parse import urlparse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin, SpiderFootHelpers
@@ -72,6 +73,45 @@ class sfp_sslcert(SpiderFootPlugin):
                 "SSL_CERTIFICATE_EXPIRING", "SSL_CERTIFICATE_RAW",
                 "DOMAIN_NAME"]
 
+    def getPeerCertificate(self, host: str, port: int) -> bytes:
+        """Connect to host:port over TLS and return the certificate it presents.
+
+        The certificate is not validated: the point is to report on it,
+        including when it is expired, self-signed or for another host.
+        The hostname is sent as SNI so that shared hosting and CDNs return
+        the site's own certificate rather than a default one.
+
+        Args:
+            host (str): hostname or IP address
+            port (int): TCP port
+
+        Returns:
+            bytes: DER-encoded certificate
+        """
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+
+        # The default context refuses anything older than TLS 1.2, so servers
+        # that only speak TLS 1.0/1.1 (often the ones with stale certificates)
+        # would go unreported. Modern servers still negotiate TLS 1.3.
+        try:
+            ctx.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+            ctx.set_ciphers('ALL:@SECLEVEL=0')
+        except (ssl.SSLError, ValueError) as e:
+            self.debug(f"Could not enable legacy TLS versions: {e}")
+
+        # SNI carries host names only, never IP addresses
+        sni = None if (self.sf.validIP(host) or self.sf.validIP6(host)) else host
+
+        # safeSocket honours the scan's SOCKS proxy settings
+        sock = self.sf.safeSocket(host, port, self.opts['ssltimeout'])
+        try:
+            with ctx.wrap_socket(sock, server_hostname=sni) as tls:
+                return tls.getpeercert(True)
+        finally:
+            sock.close()
+
     # Handle events sent to this module
     def handleEvent(self, event):
         eventName = event.eventType
@@ -85,10 +125,11 @@ class sfp_sslcert(SpiderFootPlugin):
                 return
 
             try:
-                # Handle URLs containing port numbers
+                # Handle URLs containing port numbers. An explicit port on an
+                # http:// URL is a plain HTTP port, so try 443 for those.
                 u = urlparse(eventData)
                 port = 443
-                if u.port:
+                if u.scheme.lower() == 'https' and u.port:
                     port = u.port
                 fqdn = self.sf.urlFQDN(eventData.lower())
             except Exception:
@@ -98,19 +139,18 @@ class sfp_sslcert(SpiderFootPlugin):
             fqdn = eventData
             port = 443
 
-        if fqdn not in self.results:
-            self.results[fqdn] = True
+        if not fqdn:
+            return
+
+        if f"{fqdn}:{port}" not in self.results:
+            self.results[f"{fqdn}:{port}"] = True
         else:
             return
 
         self.debug("Testing SSL for: " + fqdn + ':' + str(port))
         # Re-fetch the certificate from the site and process
         try:
-            sock = self.sf.safeSSLSocket(fqdn, port, self.opts['ssltimeout'])
-            sock.do_handshake()
-            dercert = sock.getpeercert(True)
-            pemcert = SpiderFootHelpers.sslDerToPem(dercert)
-            cert = self.sf.parseCert(str(pemcert), fqdn, self.opts['certexpiringdays'])
+            dercert = self.getPeerCertificate(fqdn, port)
         except Exception as x:
             self.info("Unable to SSL-connect to " + fqdn + " (" + str(x) + ")")
             return
@@ -118,6 +158,17 @@ class sfp_sslcert(SpiderFootPlugin):
         if eventName in ['INTERNET_NAME', 'IP_ADDRESS']:
             evt = SpiderFootEvent('TCP_PORT_OPEN', fqdn + ':' + str(port), self.__name__, event)
             self.notifyListeners(evt)
+
+        try:
+            pemcert = SpiderFootHelpers.sslDerToPem(dercert)
+            cert = self.sf.parseCert(str(pemcert), fqdn, self.opts['certexpiringdays'])
+        except Exception as x:
+            self.info("Unable to parse the SSL cert for " + fqdn + " (" + str(x) + ")")
+            return
+
+        if not cert:
+            self.info("Failed to parse the SSL cert for " + fqdn)
+            return
 
         if not cert.get('text'):
             self.info("Failed to parse the SSL cert for " + fqdn)
@@ -137,12 +188,17 @@ class sfp_sslcert(SpiderFootPlugin):
             self.notifyListeners(evt)
 
         if eventName != "IP_ADDRESS" and cert.get('mismatch'):
-            evt = SpiderFootEvent('SSL_CERTIFICATE_MISMATCH', ', '.join(cert.get('hosts')), self.__name__, event)
+            evt = SpiderFootEvent('SSL_CERTIFICATE_MISMATCH', ', '.join(cert.get('hosts') or []), self.__name__, event)
             self.notifyListeners(evt)
 
-        for san in set(cert.get('altnames', list())):
-            domain = san.replace("*.", "")
+        # "*.example.com" and "example.com" are usually both listed; report the name once
+        domains = set()
+        for san in cert.get('altnames') or list():
+            domain = san[2:] if san.startswith("*.") else san
+            if domain:
+                domains.add(domain)
 
+        for domain in sorted(domains):
             if self.getTarget().matches(domain, includeChildren=True):
                 evt_type = 'INTERNET_NAME'
                 if self.opts['verify'] and not self.sf.resolveHost(domain) and not self.sf.resolveHost6(domain):

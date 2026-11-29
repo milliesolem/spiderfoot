@@ -1,0 +1,170 @@
+{
+ "messages": [],
+ "version": "4.1",
+ "data_call_name": "whois",
+ "data_call_status": "supported",
+ "status": "ok",
+ "status_code": 200,
+ "time": "2026-11-29T06:21:09.019721",
+ "data": {
+  "records": [
+   [
+    {
+     "key": "inetnum",
+     "value": "193.0.0.0/21",
+     "comment": null,
+     "details_link": "https://stat.ripe.net/193.0.0.0/21"
+    },
+    {
+     "key": "netname",
+     "value": "RIPE-NCC",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "descr",
+     "value": "RIPE Network Coordination Centre",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "org",
+     "value": "ORG-RIEN1-RIPE",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "descr",
+     "value": "Amsterdam, Netherlands",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "country",
+     "value": "NL",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "admin-c",
+     "value": "MDIR-RIPE",
+     "comment": null,
+     "details_link": "https://rest.db.ripe.net/ripe/person-role/MDIR-RIPE"
+    },
+    {
+     "key": "tech-c",
+     "value": "OPS4-RIPE",
+     "comment": null,
+     "details_link": "https://rest.db.ripe.net/ripe/person-role/OPS4-RIPE"
+    },
+    {
+     "key": "status",
+     "value": "ASSIGNED PA",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "mnt-by",
+     "value": "RIPE-NCC-MNT",
+     "comment": null,
+     "details_link": "https://rest.db.ripe.net/ripe/mntner/RIPE-NCC-MNT"
+    },
+    {
+     "key": "created",
+     "value": "2003-03-17T12:15:57Z",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "source",
+     "value": "RIPE",
+     "comment": null,
+     "details_link": null
+    }
+   ]
+  ],
+  "irr_records": [
+   [
+    {
+     "key": "route",
+     "value": "193.0.0.0/21",
+     "comment": null,
+     "details_link": "https://stat.ripe.net/193.0.0.0/21"
+    },
+    {
+     "key": "descr",
+     "value": "RIPE-NCC",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "origin",
+     "value": "3333",
+     "comment": null,
+     "details_link": "https://stat.ripe.net/AS3333"
+    },
+    {
+     "key": "mnt-by",
+     "value": "RIPE-NCC-MNT",
+     "comment": null,
+     "details_link": "https://rest.db.ripe.net/ripe/mntner/RIPE-NCC-MNT"
+    },
+    {
+     "key": "created",
+     "value": "1970-01-01T00:00:00Z",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "source",
+     "value": "RIPE",
+     "comment": null,
+     "details_link": null
+    }
+   ],
+   [
+    {
+     "key": "route",
+     "value": "193.0.0.0/21",
+     "comment": null,
+     "details_link": "https://stat.ripe.net/193.0.0.0/21"
+    },
+    {
+     "key": "descr",
+     "value": "RIPE-NCC",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "origin",
+     "value": "3333",
+     "comment": null,
+     "details_link": "https://stat.ripe.net/AS3333"
+    },
+    {
+     "key": "mnt-by",
+     "value": "RIPE-NCC-MNT",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "created",
+     "value": "1970-01-01T00:00:00Z",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "source",
+     "value": "RIPE",
+     "comment": null,
+     "details_link": null
+    }
+   ]
+  ],
+  "authorities": [
+   "ripe"
+  ],
+  "resource": "193.0.0.0/21",
+  "query_time": "2026-11-29T06:21:00"
+ }
+}

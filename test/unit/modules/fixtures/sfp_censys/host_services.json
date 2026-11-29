@@ -1,0 +1,80 @@
+{
+  "result": {
+    "resource": {
+      "ip": "137.220.232.142",
+      "location": {
+        "continent": "Asia",
+        "country": "Japan",
+        "country_code": "JP",
+        "city": "Tokyo",
+        "postal_code": "101-8656",
+        "timezone": "Asia/Tokyo",
+        "province": "Tokyo",
+        "coordinates": {"latitude": 35.6895, "longitude": 139.69171}
+      },
+      "autonomous_system": {
+        "asn": 152194,
+        "description": "CTGSERVERLIMITED-AS-AP CTG Server Limited",
+        "bgp_prefix": "137.220.232.0/24",
+        "name": "CTGSERVERLIMITED-AS-AP CTG Server Limited",
+        "country_code": "HK"
+      },
+      "operating_system": {"source": "censys", "vendor": "Canonical", "product": "Ubuntu Linux", "version": "22.04", "part": "o"},
+      "service_count": 4,
+      "services": [
+        {
+          "port": 22,
+          "protocol": "SSH",
+          "transport_protocol": "tcp",
+          "scan_time": "2026-11-27T03:11:40Z",
+          "banner": "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.10",
+          "software": [
+            {"source": "censys", "confidence": 0.9, "type": ["REMOTE_ACCESS"], "part": "a"},
+            {"source": "censys", "vendor": "OpenBSD", "product": "OpenSSH", "version": "8.9p1", "part": "a"}
+          ]
+        },
+        {
+          "port": 443,
+          "protocol": "HTTP",
+          "transport_protocol": "tcp",
+          "scan_time": "2026-11-28T18:02:11Z",
+          "software": [
+            {"source": "censys", "vendor": "F5", "product": "nginx", "version": "1.24.0", "part": "a"}
+          ],
+          "endpoints": [
+            {
+              "endpoint_type": "HTTP",
+              "path": "/",
+              "port": 443,
+              "transport_protocol": "tcp",
+              "http": {
+                "uri": "https://137.220.232.142/",
+                "protocol": "HTTP/1.1",
+                "status_code": 200,
+                "headers": {
+                  "Server": {"headers": ["nginx/1.24.0"]},
+                  "Content-Type": {"headers": ["text/html"]}
+                }
+              }
+            }
+          ]
+        },
+        {
+          "port": 443,
+          "protocol": "QUIC",
+          "transport_protocol": "quic",
+          "scan_time": "2026-11-28T18:02:15Z"
+        },
+        {
+          "port": 8080,
+          "protocol": "HTTP",
+          "transport_protocol": "tcp",
+          "scan_time": "2024-01-02T00:00:00Z",
+          "banner": "HTTP/1.1 200 OK"
+        }
+      ],
+      "dns": {"names": ["vps.example.jp"]}
+    },
+    "extensions": {}
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "total": 3,
+  "results": [
+    {"qname": "www.spiderfoot.net", "type": "a", "value": "104.21.32.1", "last_seen": "2026-11-20T08:01:13.000Z"},
+    {"qname": "cdn.www.spiderfoot.net", "type": "cname", "value": "cdn.example-cdn.net", "last_seen": "2026-11-19T10:00:00.000Z"},
+    {"qname": null, "type": "a", "value": "104.21.32.1"}
+  ]
+}

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # -------------------------------------------------------------------------------
 # Name:        sfp_grep_app
-# Purpose:     Searches grep.app API for domains, URLs and emails related to the
+# Purpose:     Searches grep.app for domains, URLs and emails related to the
 #              specified domain.
 #
 # Author:      <bcoles[at]gmail[.]com>
@@ -12,11 +12,8 @@
 # -------------------------------------------------------------------------------
 
 import json
-import math
+import re
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
@@ -25,36 +22,42 @@ class sfp_grep_app(SpiderFootPlugin):
 
     meta = {
         'name': "grep.app",
-        'summary': "Search grep.app API for links and emails related to the specified domain.",
+        'summary': "Search grep.app for links and emails related to the specified domain.",
         'flags': [],
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Search Engines"],
         'dataSource': {
             'website': "https://grep.app/",
             'model': "FREE_NOAUTH_UNLIMITED",
-            'references': [],
+            'references': [
+                "https://vercel.com/blog/grep-a-million-github-repositories-via-mcp",
+                "https://vercel.com/blog/vercel-acquires-grep",
+            ],
             'favIcon': "https://grep.app/favicon-16x16.png",
             'logo': "https://grep.app/apple-touch-icon.png",
-            'description': "grep.app searches code from over a half million public repositories on GitHub.\n"
+            'description': "grep.app, now part of Vercel, searches code from over a million public repositories on GitHub.\n"
             "It searches for the exact string you enter, including any punctuation or other characters.\n"
-            "You can also search by regular expression, using the RE2 syntax.",
+            "Its public search is served through the Model Context Protocol endpoint https://mcp.grep.app.",
         }
     }
 
     # Default options
     opts = {
-        'max_pages': 20,
         'dns_resolve': True,
     }
 
     # Option descriptions
     optdescs = {
-        'max_pages': "Maximum number of pages of results to fetch.",
         'dns_resolve': "DNS resolve each identified domain."
     }
 
     results = None
     errorState = False
+
+    # The www.grep.app /api/search endpoint now sits behind a Vercel bot
+    # challenge (HTTP 429, x-vercel-mitigated: challenge); the same search is
+    # offered as the searchGitHub tool of a stateless MCP server.
+    endpoint = "https://mcp.grep.app"
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -72,27 +75,101 @@ class sfp_grep_app(SpiderFootPlugin):
                 "INTERNET_NAME", "RAW_RIR_DATA",
                 "INTERNET_NAME_UNRESOLVED", "LINKED_URL_INTERNAL"]
 
-    def query(self, qry, page):
-        params = {
-            'q': qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
-            'page': str(page)
+    @staticmethod
+    def parseRpcReply(content):
+        """Return the JSON-RPC message from a JSON or text/event-stream reply."""
+        content = content.strip()
+        if content.startswith("{"):
+            return json.loads(content)
+
+        data = [line[5:].strip() for line in content.splitlines() if line.startswith("data:")]
+        for chunk in data:
+            message = json.loads(chunk)
+            if "result" in message or "error" in message:
+                return message
+
+        return None
+
+    @staticmethod
+    def parseHit(text):
+        """Split one searchGitHub result block into repo, path, url and code snippets."""
+        hit = dict()
+        for field in ["Repository", "Path", "URL"]:
+            m = re.search(rf"^{field}: (.+)$", text, re.MULTILINE)
+            hit[field.lower()] = m.group(1).strip() if m else None
+
+        if "Snippets:" in text:
+            hit['snippets'] = text.split("Snippets:", 1)[1]
+        else:
+            hit['snippets'] = ""
+
+        return hit
+
+    def query(self, qry):
+        payload = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "searchGitHub",
+                "arguments": {"query": qry}
+            }
         }
 
-        res = self.sf.fetchUrl("https://grep.app/api/search?" + urllib.parse.urlencode(params),
-                               useragent=self.opts['_useragent'],
-                               timeout=self.opts['_fetchtimeout'])
+        res = self.sf.fetchUrl(
+            self.endpoint,
+            postData=json.dumps(payload),
+            headers={
+                'Content-Type': "application/json",
+                'Accept': "application/json, text/event-stream",
+            },
+            useragent=self.opts['_useragent'],
+            timeout=self.opts['_fetchtimeout']
+        )
 
         time.sleep(1)
 
-        if res['content'] is None:
+        if res['code'] == "429":
+            self.error("You are being rate-limited by grep.app")
+            self.errorState = True
+            return None
+
+        if res['code'] != "200":
+            self.error(f"Unexpected reply from grep.app: {res['code']}")
+            return None
+
+        if not res['content']:
             return None
 
         try:
-            return json.loads(res['content'])
+            message = self.parseRpcReply(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response: {e}")
+            return None
 
-        return None
+        if not message:
+            return None
+
+        if message.get('error'):
+            self.error(f"grep.app returned an error: {message['error'].get('message')}")
+            return None
+
+        result = message.get('result') or {}
+        if result.get('isError'):
+            self.debug(f"grep.app search failed for {qry}")
+            return None
+
+        hits = list()
+        for block in result.get('content') or []:
+            if block.get('type') != 'text' or not block.get('text'):
+                continue
+            if not block['text'].startswith("Repository: "):
+                # e.g. "No results found for your query."
+                self.debug(f"grep.app: {block['text'][:100]}")
+                continue
+            hits.append(block['text'])
+
+        return hits
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -106,123 +183,76 @@ class sfp_grep_app(SpiderFootPlugin):
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
+        if self.errorState:
+            return
+
         if srcModuleName == 'sfp_grep_app':
             self.debug("Ignoring " + eventData + ", from self.")
             return
 
+        data = self.query(eventData)
+
+        if not data:
+            return
+
         hosts = list()
-        page = 1
-        per_page = 10
-        pages = self.opts['max_pages']
-        while page <= pages:
+
+        for text in data:
             if self.checkForStop():
                 return
 
-            if self.errorState:
-                return
+            evt = SpiderFootEvent("RAW_RIR_DATA", text, self.__name__, event)
+            self.notifyListeners(evt)
 
-            res = self.query(eventData, page)
+            snippet = self.parseHit(text)['snippets']
+            if not snippet:
+                continue
 
-            if res is None:
-                return
-
-            facets = res.get('facets')
-
-            if facets is None:
-                return
-
-            count = facets.get('count')
-
-            if count is None:
-                return
-
-            last_page = math.ceil(count / per_page)
-
-            if last_page is None:
-                pages = 0
-
-            if last_page < pages:
-                pages = last_page
-
-            self.info("Parsing page " + str(page) + " of " + str(pages))
-            page += 1
-
-            hits = res.get('hits')
-
-            if hits is None:
-                return
-
-            data = hits.get('hits')
-
-            if data is None:
-                return
-
-            for result in data:
-                if result is None:
+            for link in SpiderFootHelpers.extractUrlsFromText(snippet):
+                if link in self.results:
                     continue
 
-                evt = SpiderFootEvent("RAW_RIR_DATA", str(result), self.__name__, event)
+                host = self.sf.urlFQDN(link)
+
+                if not self.getTarget().matches(host, includeChildren=True, includeParents=True):
+                    self.debug("Skipped unrelated link: " + link)
+                    continue
+
+                if host not in hosts:
+                    hosts.append(host)
+
+                self.debug('Found a link: ' + link)
+                evt = SpiderFootEvent('LINKED_URL_INTERNAL', link, self.__name__, event)
                 self.notifyListeners(evt)
+                self.results[link] = True
 
-                content = result.get('content')
-
-                if content is None:
+            for email in SpiderFootHelpers.extractEmailsFromText(snippet):
+                if email in self.results:
                     continue
 
-                snippet = content.get('snippet')
-
-                if snippet is None:
+                mail_domain = email.lower().split('@')[1]
+                if not self.getTarget().matches(mail_domain, includeChildren=True, includeParents=True):
+                    self.debug("Skipped unrelated email address: " + email)
                     continue
 
-                links = self.sf.extractUrlsFromText(snippet.replace('<mark>', '').replace('</mark>', ''))
-                if links:
-                    for link in links:
-                        if link in self.results:
-                            continue
+                self.info("Found e-mail address: " + email)
+                if email.split("@")[0] in self.opts['_genericusers'].split(","):
+                    evttype = "EMAILADDR_GENERIC"
+                else:
+                    evttype = "EMAILADDR"
 
-                        host = self.sf.urlFQDN(link)
+                evt = SpiderFootEvent(evttype, email, self.__name__, event)
+                self.notifyListeners(evt)
+                self.results[email] = True
 
-                        if not self.getTarget().matches(host, includeChildren=True, includeParents=True):
-                            continue
-
-                        hosts.append(host)
-
-                        if not self.getTarget().matches(self.sf.urlFQDN(link), includeChildren=True, includeParents=True):
-                            self.debug("Skipped unrelated link: " + link)
-                            continue
-
-                        self.debug('Found a link: ' + link)
-                        evt = SpiderFootEvent('LINKED_URL_INTERNAL', link, self.__name__, event)
-                        self.notifyListeners(evt)
-                        self.results[link] = True
-
-                emails = SpiderFootHelpers.extractEmailsFromText(snippet.replace('<mark>', '').replace('</mark>', ''))
-                if emails:
-                    for email in emails:
-                        if email in self.results:
-                            continue
-
-                        mail_domain = email.lower().split('@')[1]
-                        if not self.getTarget().matches(mail_domain, includeChildren=True, includeParents=True):
-                            self.debug("Skipped unrelated email address: " + email)
-                            continue
-
-                        self.info("Found e-mail address: " + email)
-                        if email.split("@")[0] in self.opts['_genericusers'].split(","):
-                            evttype = "EMAILADDR_GENERIC"
-                        else:
-                            evttype = "EMAILADDR"
-
-                        evt = SpiderFootEvent(evttype, email, self.__name__, event)
-                        self.notifyListeners(evt)
-                        self.results[email] = True
-
-        for host in set(hosts):
+        for host in hosts:
             if self.checkForStop():
                 return
 
-            if self.errorState:
-                return
+            if host in self.results:
+                continue
+
+            self.results[host] = True
 
             if self.opts['dns_resolve'] and not self.sf.resolveHost(host) and not self.sf.resolveHost6(host):
                 self.debug(f"Host {host} could not be resolved")

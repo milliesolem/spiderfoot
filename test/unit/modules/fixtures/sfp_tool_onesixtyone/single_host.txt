@@ -1,0 +1,3 @@
+Scanning 1 hosts, 49 communities
+192.0.2.161 [public] Linux edge-rtr 5.15.0-91-generic #101-Ubuntu SMP Tue Nov 14 13:30:08 UTC 2023 x86_64
+192.0.2.161 [private] Linux edge-rtr 5.15.0-91-generic #101-Ubuntu SMP Tue Nov 14 13:30:08 UTC 2023 x86_64

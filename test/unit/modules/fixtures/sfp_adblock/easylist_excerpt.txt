@@ -1,0 +1,23 @@
+[Adblock Plus 2.0]
+! Checksum: nA06dFIP8g15bn795XU5eA
+! Version: 202611290622
+! Title: EasyList
+! Last modified: 29 Nov 2026 06:22 UTC
+! Expires: 12 hours (update frequency)
+! Licence: https://easylist.to/pages/licence.html
+! *** easylist:easylist/easylist_general_block.txt ***
+&rb=&uuid=$third-party
+/banner-ad.$~script,~xmlhttprequest
+/banner.asp?$third-party
+/banners/ads.$~xmlhttprequest
+! *** easylist:easylist/easylist_adservers.txt ***
+||googletagservices.com^
+||152media.com^$third-party
+||pagead2.googlesyndication.com^
+! *** easylist:easylist/easylist_specific_block.txt ***
+||adblock-tester.com/banners/$~third-party
+! *** easylist:easylist/easylist_general_hide.txt ***
+###AD_160
+##.adsbygoogle-box
+! *** easylist:easylist/easylist_allowlist.txt ***
+@@||abcnews.com/assets/js/prebid.min.js$~third-party

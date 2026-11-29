@@ -1,0 +1,48 @@
+{
+  "A": {
+    "alt-1.aspmx.l.google.com": [
+      "172.253.148.27"
+    ],
+    "alt01.aspmx.l.google.com": [
+      "192.178.158.27"
+    ],
+    "alt1.aspmx.l.google.com": [
+      "192.178.158.26"
+    ],
+    "alt2.aspmx.l.google.com": [
+      "173.194.41.26"
+    ],
+    "alt3.aspmx.l.google.com": [
+      "172.253.158.27"
+    ],
+    "alt4.aspmx.l.google.com": [
+      "108.177.125.26"
+    ],
+    "alt5.aspmx.l.google.com": [
+      "192.178.230.26"
+    ]
+  },
+  "AAAA": {
+    "alt-1.aspmx.l.google.com": [
+      "2a00:1450:4025:4401::1b"
+    ],
+    "alt01.aspmx.l.google.com": [
+      "2404:6800:4013:813::1a"
+    ],
+    "alt1.aspmx.l.google.com": [
+      "2404:6800:4013:813::1b"
+    ],
+    "alt2.aspmx.l.google.com": [
+      "2404:6800:4001:c01::1b"
+    ],
+    "alt3.aspmx.l.google.com": [
+      "2404:6800:4003:c26::1a"
+    ],
+    "alt4.aspmx.l.google.com": [
+      "2404:6800:4008:c01::1b"
+    ],
+    "alt5.aspmx.l.google.com": [
+      "2404:6800:400b:c01b::1b"
+    ]
+  }
+}

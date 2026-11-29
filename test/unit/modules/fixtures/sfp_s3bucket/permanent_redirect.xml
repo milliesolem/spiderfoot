@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PermanentRedirect</Code><Message>The bucket you are attempting to access must be addressed using the specified endpoint. Please send all future requests to this endpoint.</Message><Endpoint>test.s3-us-west-2.amazonaws.com</Endpoint><Bucket>test</Bucket><RequestId>9VC41T37G3Z97HW1</RequestId><HostId>cb1Yaavv4ZkigKSBsNRR5/8KVMElvBW7YrlYPwPdeDpRGY83Thb2CM+LC8RY61PQqgtYpvwr8tcx02V8o19GmKL0WF6ljmsk</HostId></Error>

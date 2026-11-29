@@ -1,0 +1,14 @@
+{
+  "source": "dnspython dns.query.udp() against the provider's public resolvers, 2026-11-29; key is '<nameserver> <qname> <rdtype>', value is the response as dns.message text",
+  "responses": {
+    "94.140.14.14 doubleclick.net A": "id 30157\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\ndoubleclick.net. IN A\n;ANSWER\ndoubleclick.net. 3600 IN A 0.0.0.0\n;AUTHORITY\n;ADDITIONAL",
+    "94.140.14.14 malware.wicar.org A": "id 12399\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nmalware.wicar.org. IN A\n;ANSWER\nmalware.wicar.org. 3600 IN A 94.140.14.33\n;AUTHORITY\n;ADDITIONAL",
+    "94.140.14.14 pornhub.com A": "id 36632\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\npornhub.com. IN A\n;ANSWER\npornhub.com. 11435 IN A 66.254.114.41\n;AUTHORITY\n;ADDITIONAL",
+    "94.140.14.14 example.com A": "id 63572\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nexample.com. IN A\n;ANSWER\nexample.com. 93 IN A 172.66.147.243\nexample.com. 93 IN A 104.20.23.154\n;AUTHORITY\n;ADDITIONAL",
+    "94.140.14.15 pornhub.com A": "id 3080\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\npornhub.com. IN A\n;ANSWER\npornhub.com. 3600 IN A 94.140.14.35\n;AUTHORITY\n;ADDITIONAL",
+    "94.140.15.16 pornhub.com A": "id 11229\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\npornhub.com. IN A\n;ANSWER\npornhub.com. 3600 IN A 94.140.14.35\n;AUTHORITY\n;ADDITIONAL",
+    "94.140.14.15 example.com A": "id 40565\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nexample.com. IN A\n;ANSWER\nexample.com. 107 IN A 172.66.147.243\nexample.com. 107 IN A 104.20.23.154\n;AUTHORITY\n;ADDITIONAL",
+    "94.140.14.15 doubleclick.net A": "id 28116\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\ndoubleclick.net. IN A\n;ANSWER\ndoubleclick.net. 3600 IN A 0.0.0.0\n;AUTHORITY\n;ADDITIONAL",
+    "94.140.14.15 malware.wicar.org A": "id 32655\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nmalware.wicar.org. IN A\n;ANSWER\nmalware.wicar.org. 3600 IN A 94.140.14.33\n;AUTHORITY\n;ADDITIONAL"
+  }
+}

@@ -11,9 +11,9 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-import datetime
 import json
 import time
+from datetime import datetime, timezone
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -30,17 +30,18 @@ class sfp_intelx(SpiderFootPlugin):
             'website': "https://intelx.io/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://ginseg.com/wp-content/uploads/sites/2/2019/07/Manual-Intelligence-X-API.pdf",
-                "https://blog.intelx.io/2019/01/25/new-developer-tab/",
-                "https://github.com/IntelligenceX/SDK"
+                "https://github.com/IntelligenceX/SDK",
+                "https://github.com/IntelligenceX/SDK/blob/master/Python/intelx/intelxapi.py",
+                "https://blog.intelx.io/2019/01/25/new-developer-tab/"
             ],
             'apiKeyInstructions': [
                 "Visit https://intelx.io/",
                 "Register a free account",
                 "Navigate to https://intelx.io/account?tab=developer",
-                "The API key is listed under 'Your API details'"
+                "The API key and the API URL to use are listed under 'Your API details'",
+                "Free accounts use free.intelx.io, paid accounts 2.intelx.io"
             ],
-            'favIcon': "https://intelx.io/favicon/favicon-32x32.png",
+            'favIcon': "https://cdn.intelx.io/favicon/favicon-32x32.png",
             'logo': "https://intelx.io/assets/img/IntelligenceX.svg",
             'description': "Intelligence X is an independent European technology company founded in 2018 by Peter Kleissner. "
             "Its mission is to develop and maintain the search engine and data archive.\n"
@@ -68,7 +69,7 @@ class sfp_intelx(SpiderFootPlugin):
     # Option descriptions
     optdescs = {
         "api_key": "IntelligenceX API key.",
-        "base_url": "API URL, as provided in your IntelligenceX account settings.",
+        "base_url": "API host, as provided in your IntelligenceX account settings (free.intelx.io for free accounts, 2.intelx.io for paid ones).",
         "checkcohosts": "Check co-hosted sites?",
         "checkaffiliates": "Check affiliates?",
         'netblocklookup': "Look up all IPs on netblocks deemed to be owned by your target for possible hosts on the same target subdomain/domain?",
@@ -103,8 +104,48 @@ class sfp_intelx(SpiderFootPlugin):
     # What events this module produces
     def producedEvents(self):
         return ["LEAKSITE_URL", "DARKNET_MENTION_URL",
-                "INTERNET_NAME", "DOMAIN_NAME",
+                "INTERNET_NAME", "DOMAIN_NAME", "LINKED_URL_INTERNAL",
                 "EMAILADDR", "EMAILADDR_GENERIC"]
+
+    def checkResponse(self, res, qry):
+        """Check an IntelligenceX HTTP response and decode its JSON body.
+
+        Returns:
+            dict: decoded body, or None
+        """
+        if res['code'] == "401":
+            self.error("IntelligenceX rejected the API key, or the key does not belong to the configured base URL.")
+            self.errorState = True
+            return None
+
+        if res['code'] == "402":
+            self.info("IntelligenceX credits expired.")
+            self.errorState = True
+            return None
+
+        if res['code'] == "429":
+            self.error("You are being rate-limited by IntelligenceX.")
+            self.errorState = True
+            return None
+
+        if res['code'] == "204" or not res['content']:
+            self.info(f"No IntelligenceX info found for {qry}")
+            return None
+
+        if res['code'] != "200":
+            self.error(f"Unexpected HTTP response code {res['code']} from IntelligenceX.")
+            return None
+
+        try:
+            ret = json.loads(res['content'])
+        except Exception as e:
+            self.error(f"Error processing JSON response from IntelligenceX: {e}")
+            return None
+
+        if not isinstance(ret, dict):
+            return None
+
+        return ret
 
     def query(self, qry, qtype):
         retdata = list()
@@ -127,64 +168,59 @@ class sfp_intelx(SpiderFootPlugin):
             "terminate": []
         }
 
+        if qtype == "phonebook":
+            payload['target'] = 0  # all selector types
+
         url = 'https://' + self.opts['base_url'] + '/' + qtype + '/search'
         res = self.sf.fetchUrl(url, postData=json.dumps(payload),
                                headers=headers, timeout=self.opts['_fetchtimeout'])
 
-        if res['content'] is None:
-            self.info("No IntelligenceX info found for " + qry)
+        ret = self.checkResponse(res, qry)
+        if ret is None:
             return None
 
-        if res['code'] == "402":
-            self.info("IntelligenceX credits expired.")
-            self.errorState = True
+        # status 0 = search started; 1 = invalid term; 2 = too many concurrent searches.
+        # The SDK reads only 'id' from a phonebook search reply, so a missing status is not an error.
+        if ret.get('status', 0) != 0 or not ret.get('id'):
+            self.info(f"IntelligenceX did not start a search for {qry} (status {ret.get('status')})")
             return None
 
-        try:
-            ret = json.loads(res['content'])
-        except Exception as e:
-            self.error(f"Error processing JSON response from IntelligenceX: {e}")
-            self.errorState = True
-            return None
+        # Craft API URL with the id to return results
+        resulturl = f"{url}/result?id={ret['id']}&limit=100"
+        limit = 30
+        count = 0
+        status = 3  # status 3 = No results yet, keep trying. 0 = Success with results
+        while status in [3, 0] and count < limit:
+            if self.checkForStop():
+                return None
 
-        if ret.get('status', -1) == 0:
-            # Craft API URL with the id to return results
-            resulturl = f"{url}/result?id={ret['id']}"
-            limit = 30
-            count = 0
-            status = 3  # status 3 = No results yet, keep trying. 0 = Success with results
-            while status in [3, 0] and count < limit:
-                if self.checkForStop():
-                    return None
+            res = self.sf.fetchUrl(resulturl, headers=headers, timeout=self.opts['_fetchtimeout'])
+            ret = self.checkResponse(res, qry)
+            if ret is None:
+                break
 
-                res = self.sf.fetchUrl(resulturl, headers=headers)
-                if res['content'] is None:
-                    self.info("No IntelligenceX info found for results from " + qry)
-                    return None
+            status = ret.get('status')
+            count += 1
 
-                if res['code'] == "402":
-                    self.info("IntelligenceX credits expired.")
-                    self.errorState = True
-                    return None
+            retdata.append(ret)
+            # No more results left (1) or search ID not found (2)
+            if status in [1, 2]:
+                break
 
-                try:
-                    ret = json.loads(res['content'])
-                except Exception as e:
-                    self.error("Error processing JSON response from IntelligenceX: " + str(e))
-                    return None
-
-                status = ret['status']
-                count += 1
-
-                retdata.append(ret)
-                # No more results left
-                if status == 1:
-                    # print data in json format to manipulate as desired
-                    break
-
-                time.sleep(1)
+            time.sleep(1)
 
         return retdata
+
+    @staticmethod
+    def addedTs(added):
+        """Parse an IntelligenceX 'added' timestamp (2020-01-01T10:00:00.123456Z) as UTC milliseconds."""
+        if not added or not isinstance(added, str):
+            return None
+        try:
+            dt = datetime.strptime(added.split(".")[0].rstrip("Z"), '%Y-%m-%dT%H:%M:%S')
+        except ValueError:
+            return None
+        return int(dt.replace(tzinfo=timezone.utc).timestamp()) * 1000
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -215,27 +251,35 @@ class sfp_intelx(SpiderFootPlugin):
             return
 
         data = self.query(eventData, "intelligent")
-        if data is None:
+
+        # A fatal reply (bad key, no credits) stops here; an empty or refused
+        # intelligent search still leaves the phonebook search to run.
+        if self.errorState:
             return
 
-        self.info("Found IntelligenceX leak data for " + eventData)
+        if data:
+            self.info("Found IntelligenceX leak data for " + eventData)
         agelimit = int(time.time() * 1000) - (86400000 * self.opts['maxage'])
-        for info in data:
-            for rec in info.get("records", dict()):
+        reported = set()
+        for info in data or []:
+            for rec in info.get("records") or []:
                 try:
-                    last_seen = int(datetime.datetime.strptime(rec['added'].split(".")[0], '%Y-%m-%dT%H:%M:%S').strftime('%s')) * 1000
-                    if self.opts['maxage'] > 0 and last_seen < agelimit:
+                    last_seen = self.addedTs(rec.get('added'))
+                    if self.opts['maxage'] > 0 and last_seen is not None and last_seen < agelimit:
                         self.debug("Record found but too old, skipping.")
                         continue
 
+                    bucket = rec.get('bucket') or ''
                     val = None
                     evt = None
-                    if "pastes" in rec['bucket']:
+                    if "pastes" in bucket:
                         evt = "LEAKSITE_URL"
-                        val = rec['keyvalues'][0]['value']
-                    if rec['bucket'].startswith("darknet."):
+                        keyvalues = rec.get('keyvalues') or []
+                        if keyvalues and isinstance(keyvalues[0], dict):
+                            val = keyvalues[0].get('value')
+                    if bucket.startswith("darknet."):
                         evt = "DARKNET_MENTION_URL"
-                        val = rec['name']
+                        val = rec.get('name')
 
                     if not val or not evt:
                         # Try generically extracting it
@@ -246,6 +290,10 @@ class sfp_intelx(SpiderFootPlugin):
                 except Exception as e:
                     self.error(f"Error processing content from IntelX: {e}")
                     continue
+
+                if (evt, val) in reported:
+                    continue
+                reported.add((evt, val))
 
                 # Notify other modules of what you've found
                 e = SpiderFootEvent(evt, val, self.__name__, event)
@@ -260,19 +308,30 @@ class sfp_intelx(SpiderFootPlugin):
 
         self.info(f"Found IntelligenceX host and email data for {eventData}")
         for info in data:
-            for rec in info.get("selectors", dict()):
+            for rec in info.get("selectors") or []:
                 try:
-                    val = rec['selectorvalueh']
+                    val = rec.get('selectorvalueh') or rec.get('selectorvalue')
+                    if not val or not isinstance(val, str):
+                        self.debug("Selector without a value, skipping.")
+                        continue
                     evt = None
+                    # The phonebook matches selectors that merely contain the
+                    # term, so keep only those that belong to the target.
                     if rec['selectortype'] == 1:  # Email
+                        if not self.getTarget().matches(val.lower().split("@")[-1], includeChildren=True, includeParents=True):
+                            continue
                         evt = "EMAILADDR"
                         if val.split("@")[0] in self.opts['_genericusers'].split(","):
                             evt = "EMAILADDR_GENERIC"
                     if rec['selectortype'] == 2:  # Domain
-                        evt = "INTERNET_NAME"
                         if val == eventData:
                             continue
+                        if not self.getTarget().matches(val.lower(), includeChildren=True, includeParents=True):
+                            continue
+                        evt = "INTERNET_NAME"
                     if rec['selectortype'] == 3:  # URL
+                        if not self.getTarget().matches(self.sf.urlFQDN(val.lower()), includeChildren=True, includeParents=True):
+                            continue
                         evt = "LINKED_URL_INTERNAL"
 
                     if not val or not evt:
@@ -281,6 +340,10 @@ class sfp_intelx(SpiderFootPlugin):
                 except Exception as e:
                     self.error(f"Error processing content from IntelX: {e}")
                     continue
+
+                if (evt, val) in reported:
+                    continue
+                reported.add((evt, val))
 
                 # Notify other modules of what you've found
                 e = SpiderFootEvent(evt, val, self.__name__, event)

@@ -1,0 +1,10 @@
+id 41816
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+_caldav._tcp.gmail.com. IN SRV
+;ANSWER
+_caldav._tcp.gmail.com. 86400 IN SRV 5 0 80 calendar.google.com.
+;AUTHORITY
+;ADDITIONAL

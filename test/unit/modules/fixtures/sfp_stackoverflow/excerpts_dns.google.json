@@ -1,0 +1,43 @@
+{
+ "items": [
+  {
+   "tags": [
+    "docker"
+   ],
+   "question_score": 41,
+   "is_accepted": false,
+   "answer_id": 79444555,
+   "is_answered": false,
+   "question_id": 28332845,
+   "item_type": "answer",
+   "score": 1,
+   "last_activity_date": 1739878864,
+   "creation_date": 1739773208,
+   "body": "For Linux Users\nOpen /etc/systemd/resolved.conf: Use a text editor with administrator privileges (e.g., sudo nano /etc/systemd/resolved.conf).\n\nSave the file: Save the changes to /etc/systemd/resolved.conf.\nRestart systemd-resolved:\nRun the command\n\nto apply the changes.\nVerify: Use resolvectl status to confirm that the DNS servers are now set correctly. You can also check /etc/resolv.conf (it might still point to 127.0.0.53, but that&#39;s okay; systemd-resolved handles the forwarding).\n",
+   "excerpt": "for DNS= and FallbackDNS=:\n# Cloudflare: 1.1.1.1#cloudflare-dns.com 1.0.0.1#cloudflare-dns.com 2606:4700:4700::1111#cloudflare-dns.com 2606:4700:4700::1001#cloudflare-dns.com\n# Google:     8.8.8.8#<span class=\"highlight\">dns.google</span> &hellip; 8.8.4.4#<span class=\"highlight\">dns.google</span> 2001:4860:4860::8888#<span class=\"highlight\">dns.google</span> 2001:4860:4860::8844#<span class=\"highlight\">dns.google</span>\n# Quad9:      9.9.9.9#dns.quad9.net 149.112.112.112#dns.quad9.net 2620:fe::fe#dns.quad9.net 2620:fe::9#dns.quad9.net &hellip; ",
+   "title": "Docker network issue: Server misbehaving"
+  },
+  {
+   "tags": [
+    "wireshark",
+    "tshark"
+   ],
+   "question_score": 0,
+   "is_accepted": false,
+   "has_accepted_answer": true,
+   "answer_count": 1,
+   "is_answered": true,
+   "question_id": 71078740,
+   "item_type": "question",
+   "score": 0,
+   "last_activity_date": 1644869308,
+   "creation_date": 1644576023,
+   "body": "Default output of tshark has an arrow icon between  and  like this:\n\nWhen I apply my own specified output, referring to this answer, the  icon disappears.\n\nWhat should I do to show the the  icon to the output when I need to use my own filter?\n",
+   "excerpt": "Default output of tshark has an arrow icon between _ws.col.Source and _ws.col.Destination like this:\n13   1.001761 192.168.1.246 → <span class=\"highlight\">dns.google</span>   ICMP 98 Echo (ping) request  id=0x1d5b, seq=48154/6844, ttl &hellip; =63\n\nWhen I apply my own specified output, referring to this answer, the → icon disappears.\n13   1.001761 192.168.1.246  <span class=\"highlight\">dns.google</span>   ICMP 98 Echo (ping) request  id=0x1d5b, seq=48154/6844, ttl=63\n\nWhat &hellip; ",
+   "title": "How to add arrow icon to specified output of tshark?"
+  }
+ ],
+ "has_more": true,
+ "quota_max": 300,
+ "quota_remaining": 294
+}

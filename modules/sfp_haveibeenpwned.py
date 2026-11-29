@@ -12,6 +12,7 @@
 import json
 import re
 import time
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -33,8 +34,8 @@ class sfp_haveibeenpwned(SpiderFootPlugin):
             ],
             'apiKeyInstructions': [
                 "Visit https://haveibeenpwned.com/API/Key",
-                "Register an account",
-                "Visit https://haveibeenpwned.com/API/Key",
+                "Purchase a subscription (breach and paste searches need the Core plan or higher)",
+                "The API key is listed in the API key dashboard",
             ],
             'favIcon': "https://haveibeenpwned.com/favicon.ico",
             'logo': "https://haveibeenpwned.com/favicon.ico",
@@ -77,85 +78,82 @@ class sfp_haveibeenpwned(SpiderFootPlugin):
     def producedEvents(self):
         return ["EMAILADDR_COMPROMISED", "PHONE_NUMBER_COMPROMISED", "LEAKSITE_CONTENT", "LEAKSITE_URL"]
 
-    def query(self, qry):
-        if self.opts['api_key']:
-            version = "3"
-        else:
-            version = "2"
+    # https://haveibeenpwned.com/API/v3#ResponseCodes
+    def request(self, url: str):
+        """Fetch an authenticated HIBP v3 endpoint.
 
-        url = f"https://haveibeenpwned.com/api/v{version}/breachedaccount/{qry}"
-        hdrs = {"Accept": f"application/vnd.haveibeenpwned.v{version}+json"}
-        retry = 0
+        Args:
+            url (str): API URL
 
-        if self.opts['api_key']:
-            hdrs['hibp-api-key'] = self.opts['api_key']
-
-        while retry < 2:
-            # https://haveibeenpwned.com/API/v2#RateLimiting
-            time.sleep(1.5)
-            res = self.sf.fetchUrl(url, timeout=self.opts['_fetchtimeout'],
-                                   useragent="SpiderFoot", headers=hdrs)
-
-            if res['code'] == "200":
-                break
-
-            if res['code'] == "404":
-                return None
-
-            if res['code'] == "429":
-                # Back off a little further
-                time.sleep(2)
-            retry += 1
-
-            if res['code'] == "401":
-                self.error("Failed to authenticate key with HaveIBeenPwned.com.")
-                self.errorState = True
-                return None
-
-        try:
-            return json.loads(res['content'])
-        except Exception as e:
-            self.error(f"Error processing JSON response from HaveIBeenPwned?: {e}")
-
-        return None
-
-    def queryPaste(self, qry):
-        url = f"https://haveibeenpwned.com/api/v3/pasteaccount/{qry}"
+        Returns:
+            list: decoded JSON response, or None
+        """
         headers = {
             'Accept': "application/json",
             'hibp-api-key': self.opts['api_key']
         }
 
-        retry = 0
-
-        while retry < 2:
-            # https://haveibeenpwned.com/API/v2#RateLimiting
+        res = None
+        for attempt in range(3):
+            # https://haveibeenpwned.com/API/v3#RateLimiting
             time.sleep(1.5)
+            # A user agent identifying the application is required (403 without one).
             res = self.sf.fetchUrl(url, timeout=self.opts['_fetchtimeout'],
                                    useragent="SpiderFoot", headers=headers)
 
-            if res['code'] == "200":
+            if not res or res['code'] != "429":
                 break
 
-            if res['code'] == "404":
-                return None
+            # Back off for as long as the retry-after header asks, within reason.
+            try:
+                wait = int((res.get('headers') or {}).get('retry-after', 2))
+            except ValueError:
+                wait = 2
+            self.debug(f"Rate limited by HaveIBeenPwned, waiting {wait} seconds.")
+            time.sleep(min(max(wait, 1), 30))
 
-            if res['code'] == "429":
-                # Back off a little further
-                time.sleep(2)
-            retry += 1
+        if not res:
+            return None
 
-            if res['code'] == "401":
-                self.error("Failed to authenticate key with HaveIBeenPwned.com.")
-                self.errorState = True
-                return None
+        if res['code'] == "404":
+            # No publicly disclosable results, including opted-out accounts.
+            return None
+
+        if res['code'] == "401":
+            self.error("Failed to authenticate key with HaveIBeenPwned.com.")
+            self.errorState = True
+            return None
+
+        if res['code'] == "403":
+            self.error(f"HaveIBeenPwned.com refused access to {url.split('/api/v3/')[-1].split('/')[0]} for this API key.")
+            return None
+
+        if res['code'] == "400":
+            self.debug("HaveIBeenPwned.com rejected the account format.")
+            return None
+
+        if res['code'] != "200":
+            self.error(f"Unexpected reply from HaveIBeenPwned.com: {res['code']}")
+            return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.error(f"Error processing JSON response from HaveIBeenPwned?: {e}")
+            return None
 
-        return None
+        if not isinstance(data, list):
+            return None
+
+        return data
+
+    def query(self, qry):
+        account = urllib.parse.quote(qry.strip(), safe='')
+        return self.request(f"https://haveibeenpwned.com/api/v3/breachedaccount/{account}")
+
+    def queryPaste(self, qry):
+        account = urllib.parse.quote(qry.strip(), safe='')
+        return self.request(f"https://haveibeenpwned.com/api/v3/pasteaccount/{account}")
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -182,10 +180,9 @@ class sfp_haveibeenpwned(SpiderFootPlugin):
         data = self.query(eventData)
         if data is not None:
             for n in data:
-                try:
-                    site = n["Name"]
-                except Exception as e:
-                    self.debug(f"Unable to parse result from HaveIBeenPwned?: {e}")
+                site = n.get("Name") if isinstance(n, dict) else None
+                if not site:
+                    self.debug(f"Unable to parse result from HaveIBeenPwned?: {n}")
                     continue
 
                 # Notify other modules of what you've found
@@ -200,6 +197,10 @@ class sfp_haveibeenpwned(SpiderFootPlugin):
         # This API endpoint doesn't support phone numbers
         if eventName == "PHONE_NUMBER":
             return
+
+        if self.errorState:
+            return
+
         pasteData = self.queryPaste(eventData)
         if pasteData is None:
             return
@@ -213,16 +214,13 @@ class sfp_haveibeenpwned(SpiderFootPlugin):
         }
         links = set()
         for n in pasteData:
-            try:
-                source = n.get("Source")
-                site = source
-                if source in sites:
-                    site = f"{sites[n.get('Source')]}{n.get('Id')}"
-                    links.add(site)
-
-            except Exception as e:
-                self.debug(f"Unable to parse result from HaveIBeenPwned?: {e}")
+            if not isinstance(n, dict):
                 continue
+
+            source = n.get("Source")
+            paste_id = n.get("Id")
+            if source in sites and paste_id:
+                links.add(f"{sites[source]}{paste_id}")
 
         for link in links:
             try:

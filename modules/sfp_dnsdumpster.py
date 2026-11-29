@@ -11,6 +11,7 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import json
 import re
 
 from bs4 import BeautifulSoup
@@ -27,8 +28,14 @@ class sfp_dnsdumpster(SpiderFootPlugin):
         "categories": ["Passive DNS"],
         "dataSource": {
             "website": "https://dnsdumpster.com/",
-            "model": "FREE_NOAUTH_UNLIMITED",
-            "description": "DNSdumpster.com is a FREE domain research tool that can discover hosts related to a domain.",
+            "model": "FREE_NOAUTH_LIMITED",
+            "references": [
+                "https://dnsdumpster.com/about-faq/",
+                "https://dnsdumpster.com/developer/"
+            ],
+            "favIcon": "https://dnsdumpster.com/static/favicon.ico",
+            "description": "DNSdumpster.com is a FREE domain research tool that can discover hosts related to a domain. "
+            "Free lookups return up to 50 host records per domain.",
         }
     }
 
@@ -37,6 +44,8 @@ class sfp_dnsdumpster(SpiderFootPlugin):
 
     # Option descriptions
     optdescs = {}
+
+    baseurl = "https://dnsdumpster.com/"
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -51,67 +60,116 @@ class sfp_dnsdumpster(SpiderFootPlugin):
         return ["INTERNET_NAME", "INTERNET_NAME_UNRESOLVED"]
 
     def query(self, domain):
-        ret = []
-        # first, get the CSRF tokens
-        url = "https://dnsdumpster.com"
+        """Look a domain up through the DNSDumpster web form and return the host names found.
+
+        The site is an HTMX page: the search form posts the field "target"
+        to the URL in its hx-post attribute with the headers in its
+        hx-headers attribute, and the answer is an HTML fragment of
+        result tables whose first column holds the host names.
+
+        Args:
+            domain (str): domain to look up
+
+        Returns:
+            list: host names, lower case
+        """
         res1 = self.sf.fetchUrl(
-            url,
+            self.baseurl,
+            timeout=self.opts.get("_fetchtimeout", 30),
             useragent=self.opts.get("_useragent", "Spiderfoot")
         )
-        if res1["code"] not in ["200"]:
+        if res1["code"] != "200" or not res1["content"]:
             self.error(f"Bad response code \"{res1['code']}\" from DNSDumpster")
-        else:
-            self.debug(f"Valid response code \"{res1['code']}\" from DNSDumpster")
-        html = BeautifulSoup(str(res1["content"]), features="lxml")
-        csrftoken = None
-        csrfmiddlewaretoken = None
-        try:
-            for cookie in res1["headers"].get("set-cookie", "").split(";"):
-                k, v = cookie.split('=', 1)
-                if k == "csrftoken":
-                    csrftoken = str(v)
-            csrfmiddlewaretoken = html.find("input", {"name": "csrfmiddlewaretoken"}).attrs.get("value", None)
-        except Exception:
-            pass
+            return []
 
-        # Abort if we didn't get the tokens
-        if not csrftoken or not csrfmiddlewaretoken:
-            self.error("Error obtaining CSRF tokens")
+        posturl, headers = self.parseSearchForm(res1["content"])
+        if not posturl:
+            self.error("Could not find the search form on DNSDumpster, the page layout may have changed")
             self.errorState = True
-            return ret
+            return []
 
-        self.debug("Successfully obtained CSRF tokens")
-
-        # Otherwise, do the needful
-        url = "https://dnsdumpster.com/"
-        subdomains = set()
+        headers.update({
+            "Origin": self.baseurl.rstrip("/"),
+            "Referer": self.baseurl,
+            "HX-Request": "true",
+            "HX-Target": "results",
+            "HX-Current-URL": self.baseurl,
+        })
         res2 = self.sf.fetchUrl(
-            url,
-            cookies={
-                "csrftoken": csrftoken
-            },
-            postData={
-                "csrfmiddlewaretoken": csrfmiddlewaretoken,
-                "targetip": str(domain).lower(),
-                "user": "free"
-            },
-            headers={
-                "origin": "https://dnsdumpster.com",
-                "referer": "https://dnsdumpster.com/"
-            },
+            posturl,
+            postData={"target": str(domain).lower()},
+            headers=headers,
+            timeout=self.opts.get("_fetchtimeout", 30),
             useragent=self.opts.get("_useragent", "Spiderfoot")
         )
-        if res2["code"] not in ["200"]:
+        if res2["code"] == "429":
+            self.error("You are being rate-limited by DNSDumpster")
+            self.errorState = True
+            return []
+
+        if res2["code"] != "200" or not res2["content"]:
             self.error(f"Bad response code \"{res2['code']}\" from DNSDumpster")
-            return ret
+            return []
 
-        html = BeautifulSoup(str(res2["content"]), features="lxml")
-        escaped_domain = re.escape(domain)
-        match_pattern = re.compile(r"^[\w\.-]+\." + escaped_domain + r"$")
-        for subdomain in html.findAll(text=match_pattern):
-            subdomains.add(str(subdomain).strip().lower())
+        return self.parseHosts(res2["content"], domain)
 
-        return list(subdomains)
+    def parseSearchForm(self, content):
+        """Return the post URL and request headers of the DNSDumpster search form.
+
+        Args:
+            content (str): HTML of the DNSDumpster home page
+
+        Returns:
+            tuple: (absolute post URL or None, headers dict)
+        """
+        html = BeautifulSoup(str(content), features="lxml")
+        form = html.find("form", attrs={"data-form-id": "mainform"}) or html.find("form", attrs={"hx-post": True})
+        if not form or not form.get("hx-post"):
+            return None, {}
+
+        posturl = form.get("hx-post")
+        if posturl.startswith("/"):
+            posturl = self.baseurl.rstrip("/") + posturl
+
+        headers = {}
+        try:
+            hx_headers = json.loads(form.get("hx-headers") or "{}")
+            if isinstance(hx_headers, dict):
+                headers = {str(k): str(v) for k, v in hx_headers.items()}
+        except ValueError:
+            self.debug("Unreadable hx-headers on the DNSDumpster search form")
+
+        return posturl, headers
+
+    def parseHosts(self, content, domain):
+        """Extract host names under `domain` from a DNSDumpster results fragment.
+
+        Args:
+            content (str): HTML fragment returned by the search form
+            domain (str): domain that was looked up
+
+        Returns:
+            list: host names, lower case, in page order
+        """
+        html = BeautifulSoup(str(content), features="lxml")
+        match_pattern = re.compile(r"^(?:[a-z0-9_-]+\.)+" + re.escape(domain.lower()) + r"$")
+
+        hosts = []
+        for row in html.find_all("tr"):
+            cell = row.find("td")
+            if cell is None:
+                continue
+            words = cell.get_text(" ", strip=True).lower().split()
+            if not words:
+                continue
+            # MX rows read "<preference> <host>"
+            host = words[-1].rstrip(".")
+            if host.startswith("*."):
+                host = host[2:]
+            if match_pattern.match(host) and host not in hosts:
+                hosts.append(host)
+
+        return hosts
 
     def sendEvent(self, source, host):
         if self.sf.resolveHost(host) or self.sf.resolveHost6(host):
@@ -122,6 +180,9 @@ class sfp_dnsdumpster(SpiderFootPlugin):
 
     def handleEvent(self, event):
         query = str(event.data).lower()
+
+        if self.errorState:
+            return
 
         self.debug(f"Received event, {event.eventType}, from {event.module}")
 
@@ -141,3 +202,5 @@ class sfp_dnsdumpster(SpiderFootPlugin):
                 self.sendEvent(event, hostname)
             else:
                 self.debug(f"Invalid subdomain: {hostname}")
+
+# End of sfp_dnsdumpster class

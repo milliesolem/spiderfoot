@@ -1,0 +1,29 @@
+{
+ "iid": 8256663,
+ "indicator": "spiderfoot.net",
+ "type": "domain",
+ "risk": "none",
+ "risk_recommended": "none",
+ "stamp_added": "2020-02-11 09:03:12",
+ "stamp_updated": "2024-07-18 20:59:16",
+ "stamp_seen": "2024-04-15 14:52:14",
+ "threats": [],
+ "feeds": [],
+ "attributes": {
+  "port": [
+   "22",
+   "443",
+   "80"
+  ],
+  "protocol": [
+   "HTTP",
+   "HTTPS",
+   "SSH"
+  ],
+  "technology": [
+   "CloudFlare",
+   "Craft CMS",
+   "Yii"
+  ]
+ }
+}

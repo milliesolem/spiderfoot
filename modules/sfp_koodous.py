@@ -11,11 +11,8 @@
 # -------------------------------------------------------------------------------
 
 import json
-import re
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -37,7 +34,7 @@ class sfp_koodous(SpiderFootPlugin):
             ],
             'references': [
                 "https://docs.koodous.com/api/apks.html",
-                "https://docs.koodous.com/apks.html#apks-search-system"
+                "https://docs.koodous.com/apks.html#apk-search-system"
             ],
             'website': "https://koodous.com/apks/",
             'favIcon': "https://koodous.com/favicon.ico",
@@ -81,10 +78,11 @@ class sfp_koodous(SpiderFootPlugin):
     def queryPackageName(self, qry, cursor=''):
         package_name = qry.encode('raw_unicode_escape').decode("ascii", errors='replace')
 
-        params = urllib.parse.urlencode({
-            'cursor': cursor,
-            'search': f"package:{package_name}.*"
-        })
+        # The package: modifier matches package names containing the string.
+        params = {'search': f"package:{package_name}"}
+        if cursor:
+            params['cursor'] = cursor
+        params = urllib.parse.urlencode(params)
 
         res = self.sf.fetchUrl(
             f"https://developer.koodous.com/apks/?{params}",
@@ -132,11 +130,15 @@ class sfp_koodous(SpiderFootPlugin):
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response from Koodous: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            return None
+
+        return data
 
     def handleEvent(self, event):
         if self.errorState:
@@ -175,13 +177,16 @@ class sfp_koodous(SpiderFootPlugin):
 
             page += 1
 
+            # Fatal HTTP errors already set errorState in parseApiResponse.
             if not data:
-                self.errorState = True
                 return
 
-            results = data.get('results')
+            results = data.get('results') or []
 
             for result in results:
+                if not isinstance(result, dict):
+                    continue
+
                 package_name = result.get('package_name')
 
                 if not package_name:
@@ -227,13 +232,14 @@ class sfp_koodous(SpiderFootPlugin):
                 evt = SpiderFootEvent('RAW_RIR_DATA', json.dumps(data), self.__name__, event)
                 self.notifyListeners(evt)
 
-            if not data.get('next'):
+            next_url = data.get('next')
+            if not next_url:
                 break
 
-            next_cursor = re.findall('cursor=(.+?)&', data.get('next'))
+            next_cursor = urllib.parse.parse_qs(urllib.parse.urlparse(next_url).query).get('cursor')
             if not next_cursor:
                 break
 
-            cursor = urllib.parse.unquote(next_cursor[0])
+            cursor = next_cursor[0]
 
 # End of sfp_koodous class

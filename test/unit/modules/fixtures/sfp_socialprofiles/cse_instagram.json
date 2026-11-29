@@ -1,0 +1,45 @@
+{
+ "kind": "customsearch#search",
+ "queries": {
+  "request": [
+   {
+    "title": "Google Custom Search - \"Jane Example\" site:instagram.com",
+    "totalResults": "2",
+    "searchTerms": "\"Jane Example\" site:instagram.com",
+    "count": 2,
+    "startIndex": 1,
+    "cx": "013611106330597893267:tfgl3wxdtbp"
+   }
+  ]
+ },
+ "searchInformation": {
+  "searchTime": 0.2,
+  "formattedSearchTime": "0.20",
+  "totalResults": "2",
+  "formattedTotalResults": "2"
+ },
+ "items": [
+  {
+   "kind": "customsearch#result",
+   "title": "Jane Example (@jane.example)",
+   "htmlTitle": "Jane Example (@jane.example)",
+   "link": "https://www.instagram.com/jane.example/",
+   "displayLink": "www.instagram.com",
+   "snippet": "Jane Example (@jane.example)",
+   "htmlSnippet": "Jane Example (@jane.example)",
+   "formattedUrl": "https://www.instagram.com/jane.example/",
+   "htmlFormattedUrl": "https://www.instagram.com/jane.example/"
+  },
+  {
+   "kind": "customsearch#result",
+   "title": "Post by Jane Example",
+   "htmlTitle": "Post by Jane Example",
+   "link": "https://www.instagram.com/p/Cxyz123abc/",
+   "displayLink": "www.instagram.com",
+   "snippet": "Post by Jane Example",
+   "htmlSnippet": "Post by Jane Example",
+   "formattedUrl": "https://www.instagram.com/p/Cxyz123abc/",
+   "htmlFormattedUrl": "https://www.instagram.com/p/Cxyz123abc/"
+  }
+ ]
+}

@@ -59,8 +59,13 @@ class sfp_hashes(SpiderFootPlugin):
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
+        # 0x-prefixed hex (Ethereum/EVM addresses and hashes, reported by
+        # sfp_ethereum) is not returned by the helper.
         hashes = SpiderFootHelpers.extractHashesFromText(eventData)
-        for hashtup in hashes:
+
+        # The same hash is often repeated (download links, tables, JSON);
+        # report each one once per event.
+        for hashtup in dict.fromkeys(hashes):
             hashalgo, hashval = hashtup
 
             evt = SpiderFootEvent("HASH", f"[{hashalgo}] {hashval}", self.__name__, event)

@@ -12,7 +12,9 @@
 # -------------------------------------------------------------------------------
 
 import json
+import re
 import time
+from urllib.parse import urlparse
 
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
@@ -78,6 +80,7 @@ class sfp_spider(SpiderFootPlugin):
         self.fetchedPages = self.tempStorage()
         self.urlEvents = self.tempStorage()
         self.siteCookies = self.tempStorage()
+        self.robotsRules = dict()
         self.__dataSource__ = "Target Website"
 
         for opt in list(userOpts.keys()):
@@ -98,6 +101,66 @@ class sfp_spider(SpiderFootPlugin):
             "TARGET_WEB_CONTENT_TYPE"
         ]
 
+    @staticmethod
+    def parseSetCookie(header: str) -> dict:
+        """Extract cookie names and values from a Set-Cookie response header.
+
+        requests folds repeated Set-Cookie headers into one value joined
+        with ", ", so split there, but not inside an Expires date.
+
+        Args:
+            header (str): Set-Cookie header value
+
+        Returns:
+            dict: cookie name to value
+        """
+        cookies = dict()
+        if not header:
+            return cookies
+
+        for cookie in re.split(r',\s*(?=[^;,\s=]+=)', header):
+            pair = cookie.split(';', 1)[0].strip()
+            if '=' not in pair:
+                continue
+            name, value = pair.split('=', 1)
+            name = name.strip()
+            if name:
+                cookies[name] = value.strip()
+
+        return cookies
+
+    def robotsDisallowed(self, link: str) -> bool:
+        """Check a link against the robots.txt Disallow rules of its site.
+
+        Rules are path prefixes, '*' matches any run of characters and a
+        trailing '$' anchors the end of the path (RFC 9309).
+
+        Args:
+            link (str): URL
+
+        Returns:
+            bool: robots.txt disallows the link
+        """
+        rules = self.robotsRules.get(SpiderFootHelpers.urlBaseUrl(link))
+        if not rules:
+            return False
+
+        u = urlparse(link)
+        path = u.path or '/'
+        if u.query:
+            path += '?' + u.query
+
+        for rule in rules:
+            if not rule:
+                continue
+            pattern = re.escape(rule).replace(r'\*', '.*')
+            if pattern.endswith(r'\$'):
+                pattern = pattern[:-2] + '$'
+            if re.match(pattern, path):
+                return True
+
+        return False
+
     def processUrl(self, url: str) -> dict:
         """Fetch data from a URL and obtain all links that should be followed.
 
@@ -116,7 +179,8 @@ class sfp_spider(SpiderFootPlugin):
             return None
 
         if site in self.siteCookies:
-            self.debug(f"Restoring cookies for {site}: {self.siteCookies[site]}")
+            # Cookie values can be session tokens: only their names are logged.
+            self.debug(f"Restoring cookies for {site}: {', '.join(sorted(self.siteCookies[site]))}")
             cookies = self.siteCookies[site]
 
         # Fetch the contents of the supplied URL
@@ -130,14 +194,20 @@ class sfp_spider(SpiderFootPlugin):
         )
         self.fetchedPages[url] = True
 
-        if not fetched:
+        # No response at all (connection failure, timeout): nothing to report
+        if not fetched or fetched.get('code') is None:
+            self.debug(f"No response from {url}")
             return None
 
-        # Track cookies a site has sent, then send the back in subsquent requests
-        if self.opts['usecookies'] and fetched['headers'] is not None:
-            if fetched['headers'].get('Set-Cookie'):
-                self.siteCookies[site] = fetched['headers'].get('Set-Cookie')
-                self.debug(f"Saving cookies for {site}: {self.siteCookies[site]}")
+        # Track cookies a site has sent, then send them back in subsequent requests.
+        # fetchUrl lower-cases header names.
+        if self.opts['usecookies'] and fetched['headers']:
+            newCookies = self.parseSetCookie(fetched['headers'].get('set-cookie'))
+            if newCookies:
+                jar = dict(self.siteCookies[site]) if site in self.siteCookies else dict()
+                jar.update(newCookies)
+                self.siteCookies[site] = jar
+                self.debug(f"Saving cookies for {site}: {', '.join(sorted(jar))}")
 
         if url not in self.urlEvents:
             # TODO: be more descriptive
@@ -226,7 +296,7 @@ class sfp_spider(SpiderFootPlugin):
 
             # If we are respecting robots.txt, filter those out too
             if linkBase in self.robotsRules and self.opts['robotsonly']:
-                if list(filter(lambda blocked: type(blocked).lower(blocked) in link.lower() or blocked == '*', self.robotsRules[linkBase])):
+                if self.robotsDisallowed(link):
                     # self.debug("Ignoring page found in robots.txt: " + link)
                     continue
 
@@ -243,7 +313,7 @@ class sfp_spider(SpiderFootPlugin):
         else:
             utype = "LINKED_URL_EXTERNAL"
 
-        if type(url) != str:
+        if isinstance(url, bytes):
             url = str(url, "utf-8", errors='replace')
         event = SpiderFootEvent(utype, url, self.__name__, parentEvent)
         self.notifyListeners(event)
@@ -293,6 +363,8 @@ class sfp_spider(SpiderFootPlugin):
 
         if store_content:
             content = httpresult.get('content')
+            if isinstance(content, bytes):
+                content = content.decode('utf-8', errors='replace')
             if content:
                 event = SpiderFootEvent(
                     "TARGET_WEB_CONTENT",
@@ -372,11 +444,15 @@ class sfp_spider(SpiderFootPlugin):
                     useragent=self.opts['_useragent'],
                     verify=False
                 )
-                if res:
+                if res and res['code'] == '200':
                     robots_txt = res['content']
+                    if isinstance(robots_txt, bytes):
+                        robots_txt = robots_txt.decode('utf-8', errors='replace')
                     if robots_txt:
                         self.debug(f"robots.txt contents: {robots_txt}")
-                        self.robotsRules[targetBase] = SpiderFootHelpers.extractUrlsFromRobotsTxt(robots_txt)
+                        # The rules of a group naming our User-Agent's product token win over "*".
+                        self.robotsRules[targetBase] = SpiderFootHelpers.extractUrlsFromRobotsTxt(
+                            robots_txt, userAgent=self.opts['_useragent'])
 
         # First iteration we are starting with the target link.
         nextLinks = [startingPoint]

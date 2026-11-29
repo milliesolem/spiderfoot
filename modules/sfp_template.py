@@ -29,6 +29,7 @@ class sfp_template(SpiderFootPlugin):
 
         # Flags: Attributes about this module:
         #   - apikey: Needs an API key to function
+        #   - apikey-optional: works without an API key; a key adds data or raises limits
         #   - slow: Can be slow to find information
         #   - errorprone: Might generate high false positives
         #   - invasive: Interrogates the target, might be intensive

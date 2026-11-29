@@ -1,0 +1,24 @@
+[
+  {
+    "status": "Found",
+    "reason": "",
+    "username": "zalando",
+    "site_name": "Github",
+    "category": "Dev",
+    "url": "https://github.com/zalando",
+    "extra": {
+      "name": "Zalando SE",
+      "bio": "The org page for Zalando, Europe's leading online fashion platform. Visit opensource.zalando.com for project stats.",
+      "location": "Berlin, Dublin, Helsinki, Dortmund, Erfurt, Mönchengladbach, Hamburg",
+      "website": "https://tech.zalando.com",
+      "email": "opensource@zalando.de",
+      "followers": "1017",
+      "public_repos": "52",
+      "created_at": "2012-03-22T14:47:53Z",
+      "links": "https://tech.zalando.com"
+    },
+    "media": {
+      "avatar": "https://avatars.githubusercontent.com/u/1564818?v=4"
+    }
+  }
+]

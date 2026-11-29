@@ -11,8 +11,25 @@
 # -------------------------------------------------------------------------------
 
 import re
+from urllib.parse import urlparse
 
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
+
+# Latin letters with diacritics (Latin-1 Supplement and Latin Extended-A),
+# so names such as "Çağla Şahin" or "Łukasz Kowalczyk" are found.
+NAME_UPPER = "A-Z" + "".join(c for c in map(chr, range(0xC0, 0x180)) if c.isalpha() and c.isupper())
+NAME_LOWER = "a-z" + "".join(c for c in map(chr, range(0xC0, 0x180)) if c.isalpha() and c.islower())
+
+# Things that look (very vaguely) like "Firstname Lastname", allowing a
+# middle initial between the two words.
+NAME_RX = re.compile(r"([" + NAME_UPPER + r"][" + NAME_LOWER + r"]+)\s+.?.?\s?([" + NAME_UPPER + r"][" + NAME_LOWER + NAME_UPPER + r"\'\-]+)")
+
+# Modules whose RAW_RIR_DATA holds profile or registration records, where a name
+# is likely to be relevant to the target. RAW_RIR_DATA from anywhere else is ignored.
+RAW_RIR_SOURCES = frozenset([
+    "sfp_builtwith", "sfp_clearbit", "sfp_fullcontact", "sfp_github", "sfp_gravatar", "sfp_hunter",
+    "sfp_jsonwhoiscom", "sfp_keybase", "sfp_opencorporates", "sfp_slideshare", "sfp_twitter",
+])
 
 
 class sfp_names(SpiderFootPlugin):
@@ -74,8 +91,12 @@ class sfp_names(SpiderFootPlugin):
         # or CSS, in which case optionally ignore it.
         if eventName == "TARGET_WEB_CONTENT":
             url = event.actualSource
-            if url is not None:
-                if self.opts['filterjscss'] and (".js" in url or ".css" in url):
+            if url and self.opts['filterjscss']:
+                try:
+                    path = urlparse(url).path.lower()
+                except ValueError:
+                    path = url.lower()
+                if path.endswith((".js", ".mjs", ".css")):
                     self.debug("Ignoring web content from CSS/JS.")
                     return
 
@@ -103,30 +124,27 @@ class sfp_names(SpiderFootPlugin):
         # For RAW_RIR_DATA, there are only specific modules we
         # expect to see RELEVANT names within.
         if eventName == "RAW_RIR_DATA":
-            if srcModuleName not in ["sfp_builtwith", "sfp_clearbit", "sfp_emailcrawlr",
-                                     "sfp_fullcontact", "sfp_github", "sfp_hunter",
-                                     "sfp_opencorporates", "sfp_slideshare", "sfp_jsonwhoiscom",
-                                     "sfp_twitter", "sfp_gravatar", "sfp_keybase"]:
+            if srcModuleName not in RAW_RIR_SOURCES:
                 self.debug("Ignoring RAW_RIR_DATA from untrusted module.")
                 return
 
         # Stage 1: Find things that look (very vaguely) like names
-        rx = re.compile(r"([A-Z][a-z�������������]+)\s+.?.?\s?([A-Z][�������������a-zA-Z\'\-]+)")
-        m = re.findall(rx, eventData)
-        for r in m:
+        found = set()
+        for r in NAME_RX.findall(eventData):
             # Start off each match as 0 points.
             p = 0
             notindict = False
 
             # Shouldn't encounter "Firstname's Secondname"
-            first = r[0].lower()
+            # (Turkish dotted capital I lower-cases to "i" plus a combining dot)
+            first = r[0].replace("\u0130", "I").lower()
             if first[len(first) - 2] == "'" or first[len(first) - 1] == "'":
                 continue
 
             # Strip off trailing ' or 's
             secondOrig = r[1].replace("'s", "")
             secondOrig = secondOrig.rstrip("'")
-            second = r[1].lower().replace("'s", "")
+            second = r[1].replace("\u0130", "I").lower().replace("'s", "")
             second = second.rstrip("'")
 
             # If both words are not in the dictionary, add 75 points.
@@ -159,7 +177,8 @@ class sfp_names(SpiderFootPlugin):
             name = r[0] + " " + secondOrig
 
             self.debug("Name of " + name + " has score: " + str(p))
-            if p >= self.opts['algolimit']:
+            if p >= self.opts['algolimit'] and name not in found:
+                found.add(name)
                 # Notify other modules of what you've found
                 evt = SpiderFootEvent("HUMAN_NAME", name, self.__name__, event)
                 if event.moduleDataSource:

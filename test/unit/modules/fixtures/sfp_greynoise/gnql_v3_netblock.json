@@ -1,0 +1,98 @@
+{
+ "request_metadata": {
+  "complete": true,
+  "scroll": "",
+  "query": "ip:71.6.135.128/30",
+  "adjusted_query": "ip:71.6.135.128/30",
+  "count": 2,
+  "message": "ok",
+  "restricted_fields": [
+   "ip",
+   "asn",
+   "organization",
+   "country",
+   "city",
+   "region"
+  ]
+ },
+ "data": [
+  {
+   "ip": "71.6.135.130",
+   "internet_scanner_intelligence": {
+    "classification": "malicious",
+    "first_seen": "2018-01-28",
+    "last_seen": "2026-11-27",
+    "last_seen_timestamp": "2025-01-15T12:30:45Z",
+    "last_seen_malicious": "2026-08-14T18:45:30Z",
+    "last_seen_suspicious": "2026-08-14T19:23:31Z",
+    "last_seen_benign": "2026-08-14T19:24:57Z",
+    "found": true,
+    "actor": "unknown",
+    "spoofable": true,
+    "cves": [
+     "CVE-2020-1234",
+     "CVE-2021-2345"
+    ],
+    "source_workspaces": [
+     "greynoise",
+     "community"
+    ],
+    "tor": false,
+    "vpn": true,
+    "vpn_service": "IPVANISH_VPN",
+    "metadata": null,
+    "tags": [
+     {
+      "id": "ef0cc90d-d80c-436f-92c5-3d8f8665c9ac",
+      "slug": "mirai",
+      "name": "Mirai",
+      "category": "worm",
+      "intention": "malicious"
+     }
+    ]
+   },
+   "business_service_intelligence": {
+    "found": false,
+    "trust_level": ""
+   }
+  },
+  {
+   "ip": "71.6.135.131",
+   "internet_scanner_intelligence": {
+    "classification": "benign",
+    "first_seen": "2018-01-28",
+    "last_seen": "2018-02-28",
+    "last_seen_timestamp": "2025-01-15T12:30:45Z",
+    "last_seen_malicious": "2026-08-14T18:45:30Z",
+    "last_seen_suspicious": "2026-08-14T19:23:31Z",
+    "last_seen_benign": "2026-08-14T19:24:57Z",
+    "found": true,
+    "actor": "Shodan.io",
+    "spoofable": true,
+    "cves": [
+     "CVE-2020-1234",
+     "CVE-2021-2345"
+    ],
+    "source_workspaces": [
+     "greynoise",
+     "community"
+    ],
+    "tor": false,
+    "vpn": true,
+    "vpn_service": "IPVANISH_VPN",
+    "metadata": null,
+    "tags": []
+   },
+   "business_service_intelligence": {
+    "found": true,
+    "category": "hosting",
+    "name": "example.com",
+    "description": "example.com",
+    "explanation": null,
+    "last_updated": "2025-01-15T12:30:45Z",
+    "reference": "https://example.com",
+    "trust_level": "1"
+   }
+  }
+ ]
+}

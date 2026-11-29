@@ -28,8 +28,8 @@ class sfp_comodo(SpiderFootPlugin):
             'website': "https://www.comodo.com/secure-dns/",
             'model': "FREE_NOAUTH_LIMITED",
             'references': [
-                "https://cdome.comodo.com/pdf/Datasheet-Dome-Shield.pdf",
-                "http://securedns.dnsbycomodo.com/",
+                "https://www.comodo.com/secure-dns/switch/",
+                "http://warn.recursive.dnsbycomodo.com/",
                 "https://www.comodo.com/secure-dns/secure-dns-assets/dowloads/ccs-dome-shield-whitepaper-threat-intelligence.pdf",
                 "https://www.comodo.com/secure-dns/secure-dns-assets/dowloads/domeshield-all-use-cases.pdf",
             ],
@@ -49,6 +49,15 @@ class sfp_comodo(SpiderFootPlugin):
     }
 
     results = None
+
+    nameservers = ["8.26.56.26", "8.20.247.20"]
+
+    # Comodo Secure DNS does not refuse blocked hosts: it answers with the
+    # address of its warning page, warn.recursive.dnsbycomodo.com.
+    blockAddresses = [
+        '52.15.96.207',
+        '2600:1f14:9da:ce01:8928:5564:9fe5:cd8f',
+    ]
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -74,20 +83,35 @@ class sfp_comodo(SpiderFootPlugin):
             "MALICIOUS_COHOST",
         ]
 
-    def query(self, qaddr):
-        res = dns.resolver.Resolver()
-        res.nameservers = ["8.26.56.26", "8.20.247.20"]
+    def query(self, nameserver, qaddr):
+        """Ask one Comodo Secure DNS server whether it redirects a host to its warning page.
+
+        Args:
+            nameserver (str): Comodo Secure DNS server
+            qaddr (str): host name
+
+        Returns:
+            bool: True if the host is redirected to the warning page, False if it
+            resolved normally, None if the server gave no usable answer.
+        """
+        res = dns.resolver.Resolver(configure=False)
+        res.nameservers = [nameserver]
+        # The service drops many queries; give it time to retry.
+        res.timeout = 3
+        res.lifetime = 6
 
         try:
-            addrs = res.resolve(qaddr)
-            self.debug(f"Addresses returned: {addrs}")
-        except Exception:
-            self.debug(f"Unable to resolve {qaddr}")
-            return False
+            addrs = self.sf.normalizeDNS(res.resolve(qaddr))
+        except Exception as e:
+            self.debug(f"Unable to resolve {qaddr} using Comodo Secure DNS {nameserver}: {e}")
+            return None
 
-        if addrs:
-            return True
-        return False
+        self.debug(f"Addresses returned by {nameserver}: {addrs}")
+
+        if not addrs:
+            return None
+
+        return any(addr in self.blockAddresses for addr in addrs)
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -113,16 +137,14 @@ class sfp_comodo(SpiderFootPlugin):
             self.debug(f"Unexpected event type {eventName}, skipping")
             return
 
-        # Check that it resolves first, as it becomes a valid
-        # malicious host only if NOT resolved by Comodo Secure DNS.
-        if not self.sf.resolveHost(eventData) and not self.sf.resolveHost6(eventData):
+        # The two servers do not always agree, so a host counts as blocked
+        # when either of them sends it to the warning page.
+        blockedBy = next((ns for ns in self.nameservers if self.query(ns, eventData)), None)
+
+        if not blockedBy:
             return
 
-        found = self.query(eventData)
-
-        # Host was found, not blocked
-        if found:
-            return
+        self.debug(f"{eventData} blocked by Comodo Secure DNS ({blockedBy})")
 
         evt = SpiderFootEvent(blacklist_type, f"Comodo Secure DNS [{eventData}]", self.__name__, event)
         self.notifyListeners(evt)

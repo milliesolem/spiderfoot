@@ -1,0 +1,82 @@
+{
+ "query": "\"Jane Example\" site:x.com",
+ "results": [
+  {
+   "template": "default.html",
+   "title": "Jane Example (@janeexample) / X",
+   "content": "Posts by Jane Example.",
+   "img_src": "",
+   "iframe_src": "",
+   "audio_src": "",
+   "thumbnail": "",
+   "publishedDate": null,
+   "pubdate": "",
+   "length": null,
+   "views": "",
+   "author": "",
+   "metadata": "",
+   "priority": "",
+   "engines": [
+    "duckduckgo"
+   ],
+   "open_group": false,
+   "close_group": false,
+   "positions": [
+    1
+   ],
+   "score": 1.0,
+   "category": "general",
+   "url": "https://x.com/janeexample",
+   "engine": "duckduckgo",
+   "parsed_url": [
+    "https",
+    "x.com",
+    "/janeexample",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "template": "default.html",
+   "title": "Search / X",
+   "content": "",
+   "img_src": "",
+   "iframe_src": "",
+   "audio_src": "",
+   "thumbnail": "",
+   "publishedDate": null,
+   "pubdate": "",
+   "length": null,
+   "views": "",
+   "author": "",
+   "metadata": "",
+   "priority": "",
+   "engines": [
+    "duckduckgo"
+   ],
+   "open_group": false,
+   "close_group": false,
+   "positions": [
+    2
+   ],
+   "score": 0.5,
+   "category": "general",
+   "url": "https://x.com/search?q=Jane%20Example",
+   "engine": "duckduckgo",
+   "parsed_url": [
+    "https",
+    "x.com",
+    "/search",
+    "",
+    "q=Jane%20Example",
+    ""
+   ]
+  }
+ ],
+ "answers": [],
+ "corrections": [],
+ "infoboxes": [],
+ "suggestions": [],
+ "unresponsive_engines": []
+}

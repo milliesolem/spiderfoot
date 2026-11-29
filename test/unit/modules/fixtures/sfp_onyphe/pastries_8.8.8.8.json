@@ -1,0 +1,22 @@
+{
+ "count": 1,
+ "error": 0,
+ "max_page": 1,
+ "myip": "192.0.2.10",
+ "page": 1,
+ "page_size": 10,
+ "results": [
+  {
+   "@category": "pastries",
+   "@timestamp": "2026-11-25T11:20:00.000Z",
+   "content": "resolvers: 8.8.8.8 8.8.4.4 1.1.1.1",
+   "ip": ["8.8.8.8", "8.8.4.4", "1.1.1.1"],
+   "key": "aB3dE5fG",
+   "url": "https://pastebin.com/aB3dE5fG"
+  }
+ ],
+ "status": "ok",
+ "text": "Success",
+ "took": "0.002",
+ "total": 1
+}

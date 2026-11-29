@@ -1,0 +1,4 @@
+True
+ ┏━Target: [1m[91mwww.example.com[0m
+ ┃
+ ┠── CMS: [1m[32mWordPress[0m

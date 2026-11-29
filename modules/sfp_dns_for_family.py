@@ -28,12 +28,14 @@ class sfp_dns_for_family(SpiderFootPlugin):
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
                 "https://dnsforfamily.com/",
+                "https://dnsforfamily.com/dns-servers",
+                "https://dnsforfamily.com/faqs",
             ],
             'favIcon': "https://dnsforfamily.com/Icons/favicon-32x32.png",
             'logo': "https://dnsforfamily.com/Templates/assets/images/logo.svg",
-            'description': "DNS for Family aims to block websites which are considered as porn. "
-            "So that you and your children can safely surf internet to their heart's desire, "
-            "without worrying to be followed to harmful websites."
+            'description': "DNS for Family provides free DNS servers that filter websites for family use. "
+            "These DNS servers block porn and other adult websites, and enforce safe search in search engines, "
+            "while also providing protection from malware, ads, gambling and other harmful websites."
         }
     }
 
@@ -44,6 +46,14 @@ class sfp_dns_for_family(SpiderFootPlugin):
     }
 
     results = None
+
+    # DNS for Family answers 0.0.0.0 (:: over AAAA) for blocked hosts;
+    # 159.69.10.249 is the block page address it used to answer with.
+    blockAddresses = [
+        '0.0.0.0',
+        '::',
+        '159.69.10.249',
+    ]
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -70,13 +80,13 @@ class sfp_dns_for_family(SpiderFootPlugin):
         if not qaddr:
             return None
 
-        res = dns.resolver.Resolver()
+        res = dns.resolver.Resolver(configure=False)
         res.nameservers = ["94.130.180.225", "78.47.64.161"]
 
         try:
             return res.resolve(qaddr)
-        except Exception:
-            self.debug(f"Unable to resolve {qaddr}")
+        except Exception as e:
+            self.debug(f"Unable to resolve {qaddr} using DNS for Family: {e}")
 
         return None
 
@@ -101,18 +111,13 @@ class sfp_dns_for_family(SpiderFootPlugin):
             self.debug(f"Unexpected event type {eventName}, skipping")
             return
 
-        res = self.queryAddr(eventData)
+        addrs = self.sf.normalizeDNS(self.queryAddr(eventData))
 
-        if not res:
+        if not any(addr in self.blockAddresses for addr in addrs):
             return
 
-        for result in res:
-            k = str(result)
-            if k != '159.69.10.249':
-                continue
-
-            self.debug(f"{eventData} blocked by DNS for Family")
-            evt = SpiderFootEvent(blacklist_type, f"DNS for Family [{eventData}]", self.__name__, event)
-            self.notifyListeners(evt)
+        self.debug(f"{eventData} blocked by DNS for Family: {addrs}")
+        evt = SpiderFootEvent(blacklist_type, f"DNS for Family [{eventData}]", self.__name__, event)
+        self.notifyListeners(evt)
 
 # End of sfp_dns_for_family class

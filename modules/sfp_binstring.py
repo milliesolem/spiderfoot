@@ -10,7 +10,7 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-import string
+import re
 
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
@@ -40,7 +40,7 @@ class sfp_binstring(SpiderFootPlugin):
     # Option descriptions
     optdescs = {
         'minwordsize': "Upon finding a string in a binary, ensure it is at least this length. Helps weed out false positives.",
-        'usedict': "Use the dictionary to further reduce false positives - any string found must contain a word from the dictionary (can be very slow, especially for larger files).",
+        'usedict': "Use the dictionary to further reduce false positives - any string found must start or end with a word of at least four letters from the dictionary.",
         'fileexts': "File types to fetch and analyse.",
         'maxfilesize': "Maximum file size in bytes to download for analysis.",
         'maxwords': "Stop reporting strings from a single binary after this many are found.",
@@ -62,42 +62,67 @@ class sfp_binstring(SpiderFootPlugin):
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
 
-    def getStrings(self, content):
-        words = list()
-        result = ""
+    def isDictionaryWord(self, candidate: str) -> bool:
+        """Check whether a string starts or ends with a dictionary word.
 
+        Words shorter than four letters are ignored; the dictionaries hold
+        every single letter and most two and three letter combinations,
+        which would let any string through.
+
+        Args:
+            candidate (str): string found in the binary
+
+        Returns:
+            bool: string starts or ends with a dictionary word
+        """
+        candidate = candidate.lower()
+        return any(candidate[:i] in self.d or candidate[-i:] in self.d for i in range(len(candidate), 3, -1))
+
+    def acceptString(self, candidate: str) -> bool:
+        """Apply the character and dictionary filters to a string found in a binary.
+
+        Args:
+            candidate (str): string found in the binary
+
+        Returns:
+            bool: string should be reported
+        """
+        if self.opts['filterchars']:
+            for x in self.opts['filterchars']:
+                if x in candidate:
+                    return False
+
+        if self.opts['usedict']:
+            return self.isDictionaryWord(candidate)
+
+        return True
+
+    def getStrings(self, content):
+        """Extract runs of printable characters from binary content.
+
+        Args:
+            content (bytes|str): file content; fetchUrl returns bytes when
+                content encoding is disabled
+
+        Returns:
+            list: strings found, or None if there were none
+        """
         if not content:
             return None
 
-        for c in content:
-            c = str(c)
+        if isinstance(content, bytes):
+            # One character per byte, so offsets and lengths match the file
+            content = content.decode('latin-1')
+
+        words = list()
+        minsize = int(self.opts['minwordsize'])
+
+        # Printable characters other than whitespace are 0x21 to 0x7e
+        for result in re.findall(r"[\x21-\x7e]{" + str(minsize) + ",}", content):
             if len(words) >= self.opts['maxwords']:
                 break
-            if c in string.printable and c not in string.whitespace:
-                result += c
-                continue
-            if len(result) >= self.opts['minwordsize']:
-                if self.opts['usedict']:
-                    accept = False
-                    for w in self.d:
-                        if result.startswith(w) or result.endswith(w):
-                            accept = True
-                            break
-
-                if self.opts['filterchars']:
-                    accept = True
-                    for x in self.opts['filterchars']:
-                        if x in result:
-                            accept = False
-                            break
-
-                if not self.opts['filterchars'] and not self.opts['usedict']:
-                    accept = True
-
-                if accept:
-                    words.append(result)
-
-                result = ""
+            if self.acceptString(result):
+                words.append(result)
 
         if len(words) == 0:
             return None
@@ -135,8 +160,19 @@ class sfp_binstring(SpiderFootPlugin):
                     verify=False
                 )
 
-                if not res:
-                    continue
+                if not res or not res['content']:
+                    self.debug(f"No content returned from {eventData}")
+                    return
+
+                if res['code'] != "200":
+                    self.debug(f"Unexpected HTTP response code {res['code']} from {eventData}")
+                    return
+
+                # A soft-404 or login page served in place of the file
+                ctype = (res.get('headers') or {}).get('content-type', '')
+                if ctype.lower().startswith('text/html'):
+                    self.debug(f"Ignoring HTML content returned for {eventData}")
+                    return
 
                 self.debug(f"Searching {eventData} for strings")
                 words = self.getStrings(res['content'])
@@ -145,5 +181,7 @@ class sfp_binstring(SpiderFootPlugin):
                     wordstr = '\n'.join(words[0:self.opts['maxwords']])
                     evt = SpiderFootEvent("RAW_FILE_META_DATA", wordstr, self.__name__, event)
                     self.notifyListeners(evt)
+
+                return
 
 # End of sfp_binstring class

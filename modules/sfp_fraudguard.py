@@ -30,14 +30,14 @@ class sfp_fraudguard(SpiderFootPlugin):
         'categories': ["Reputation Systems"],
         'dataSource': {
             'website': "https://fraudguard.io/",
-            'model': "FREE_AUTH_LIMITED",
+            'model': "COMMERCIAL_ONLY",
             'references': [
                 "https://docs.fraudguard.io/",
-                "https://faq.fraudguard.io/"
+                "https://fraudguard.io/pricing"
             ],
             'apiKeyInstructions': [
                 "Visit https://app.fraudguard.io/register",
-                "Register a free account",
+                "Register an account (a 14-day free trial is available, then a paid plan is required)",
                 "Navigate to https://app.fraudguard.io/keys",
                 "The API key combination is listed under Username and Password"
             ],
@@ -114,6 +114,10 @@ class sfp_fraudguard(SpiderFootPlugin):
     def query(self, qry):
         """Query IP address
 
+        Uses the ACE v1 "Get Specific IP Reputation" endpoint, which FraudGuard
+        keeps for existing integrations and offers on every plan:
+        https://docs.fraudguard.io/ (GET https://api.fraudguard.io/ip/<IP>)
+
         Args:
             qry (str): IPv4/IPv6 address
 
@@ -123,14 +127,15 @@ class sfp_fraudguard(SpiderFootPlugin):
 
         fraudguard_url = "https://api.fraudguard.io/ip/" + qry
         api_key_account = self.opts['fraudguard_api_key_account']
-        if type(api_key_account) == str:
+        if isinstance(api_key_account, str):
             api_key_account = api_key_account.encode('utf-8')
         api_key_password = self.opts['fraudguard_api_key_password']
-        if type(api_key_password) == str:
+        if isinstance(api_key_password, str):
             api_key_password = api_key_password.encode('utf-8')
         token = base64.b64encode(api_key_account + ':'.encode('utf-8') + api_key_password)
         headers = {
-            'Authorization': "Basic " + token.decode('utf-8')
+            'Authorization': "Basic " + token.decode('utf-8'),
+            'Accept': 'application/json'
         }
 
         res = self.sf.fetchUrl(
@@ -140,21 +145,43 @@ class sfp_fraudguard(SpiderFootPlugin):
             headers=headers
         )
 
-        if res['code'] in ["400", "429", "500", "403"]:
+        if not res:
+            self.error("No response from Fraudguard.io.")
+            return None
+
+        if res['code'] in ["401", "402", "403"]:
+            self.error("Fraudguard.io rejected the API credentials, or the subscription has expired.")
+            self.errorState = True
+            return None
+
+        if res['code'] in ["400", "429", "500"]:
             self.error("Fraudguard.io API key seems to have been rejected or you have exceeded usage limits for the month.")
             self.errorState = True
             return None
 
-        if res['content'] is None:
+        if res['code'] == "404":
+            self.debug(f"No Fraudguard.io info found for {qry}")
+            return None
+
+        if res['code'] != "200":
+            self.error(f"Unexpected HTTP response code {res['code']} from Fraudguard.io.")
+            return None
+
+        if not res['content']:
             self.info(f"No Fraudguard.io info found for {qry}")
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.error(f"Error processing JSON response from Fraudguard.io: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            self.error("Unexpected response from Fraudguard.io.")
+            return None
+
+        return data
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -227,18 +254,29 @@ class sfp_fraudguard(SpiderFootPlugin):
 
             data = self.query(addr)
 
+            # Rejected credentials or an exhausted quota: do not keep querying
+            # the rest of a netblock.
+            if self.errorState:
+                return
+
             if not data:
                 continue
 
             self.debug(f"Found results for {addr} in Fraudguard.io")
 
-            # Format: 2016-12-24T07:25:35+00:00'
-            created_dt = datetime.strptime(data.get('discover_date'), '%Y-%m-%d %H:%M:%S')
-            created_ts = int(time.mktime(created_dt.timetuple()))
-            age_limit_ts = int(time.time()) - (86400 * self.opts['age_limit_days'])
-            if self.opts['age_limit_days'] > 0 and created_ts < age_limit_ts:
-                self.debug(f"Record found but too old ({created_dt}), skipping.")
-                continue
+            # Format: 2018-12-11 07:00:45
+            discover_date = data.get('discover_date')
+            if self.opts['age_limit_days'] > 0 and discover_date:
+                try:
+                    created_dt = datetime.strptime(discover_date, '%Y-%m-%d %H:%M:%S')
+                except (TypeError, ValueError):
+                    self.debug(f"Unexpected discover_date format: {discover_date}")
+                else:
+                    created_ts = int(time.mktime(created_dt.timetuple()))
+                    age_limit_ts = int(time.time()) - (86400 * self.opts['age_limit_days'])
+                    if created_ts < age_limit_ts:
+                        self.debug(f"Record found but too old ({created_dt}), skipping.")
+                        continue
 
             # For netblocks, we need to create the IP address event so that
             # the threat intel event is more meaningful.

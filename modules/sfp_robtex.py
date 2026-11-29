@@ -27,24 +27,26 @@ class sfp_robtex(SpiderFootPlugin):
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Passive DNS"],
         'dataSource': {
-            'website': "https://www.robtex.com/",
-            'model': "FREE_NOAUTH_UNLIMITED",
+            'website': "https://robtex.com/",
+            'model': "FREE_NOAUTH_LIMITED",
             'references': [
-                "https://www.robtex.com/api/"
+                "https://robtex.com/en/api",
+                "https://freeapi.robtex.com/api-docs.json"
             ],
-            'favIcon': "https://www.robtex.com/favicon.ico",
-            'logo': "https://www.robtex.com/favicon.ico",
+            'favIcon': "https://robtex.com/favicon.ico",
+            'logo': "https://robtex.com/favicon.ico",
             'description': "Robtex is used for various kinds of research of IP numbers, Domain names, etc\n"
             "Robtex uses various sources to gather public information about "
             "IP numbers, domain names, host names, Autonomous systems, routes etc. "
-            "It then indexes the data in a big database and provide free access to the data.",
+            "It then indexes the data in a big database and provide free access to the data.\n"
+            "The free API is limited to 10 requests per hour per IP address.",
         }
     }
 
     # Default options
     opts = {
         'verify': True,
-        'netblocklookup': True,
+        'netblocklookup': False,
         'maxnetblock': 24,
         'maxv6netblock': 120,
         'cohostsamedomain': False,
@@ -57,7 +59,7 @@ class sfp_robtex(SpiderFootPlugin):
     # Option descriptions
     optdescs = {
         'verify': "Verify co-hosts are valid by checking if they still resolve to the shared IP.",
-        'netblocklookup': "Look up all IPs on netblocks deemed to be owned by your target for possible co-hosts on the same target subdomain/domain?",
+        'netblocklookup': "Look up all IPs on netblocks deemed to be owned by your target for possible co-hosts on the same target subdomain/domain? The free API allows only 10 requests per hour.",
         'maxnetblock': "If looking up owned netblocks, the maximum netblock size to look up all IPs within (CIDR value, 24 = /24, 16 = /16, etc.)",
         'maxv6netblock': "If looking up owned netblocks, the maximum IPv6 netblock size to look up all IPs within (CIDR value, 24 = /24, 16 = /16, etc.)",
         'cohostsamedomain': "Treat co-hosted sites on the same target domain as co-hosting?",
@@ -107,7 +109,7 @@ class sfp_robtex(SpiderFootPlugin):
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
-        if self.cohostcount > self.opts['maxcohost']:
+        if self.cohostcount >= self.opts['maxcohost']:
             return
 
         if srcModuleName == "sfp_robtex":
@@ -153,66 +155,45 @@ class sfp_robtex(SpiderFootPlugin):
             qrylist.append(eventData)
             self.results[eventData] = True
 
-        retries = 3
         for ip in qrylist:
-            retry = 0
-            while retry < retries:
-                if self.checkForStop():
-                    return
-
-                res = self.sf.fetchUrl("https://freeapi.robtex.com/ipquery/" + ip, timeout=self.opts['_fetchtimeout'])
-
-                if res['code'] == "200":
-                    break
-
-                if res['code'] == "404":
-                    continue
-
-                if res['code'] == "429":
-                    # Back off a little further
-                    time.sleep(2)
-
-                retry += 1
-
-            if res['content'] is None:
-                self.error("No reply from robtex API.")
-                self.errorState = True
-                continue
-
-            try:
-                data = json.loads(res['content'])
-            except Exception as e:
-                self.error(f"Error parsing JSON from Robtex API: {e}")
-                self.errorState = True
+            if self.checkForStop():
                 return
 
+            if self.errorState:
+                return
+
+            data = self.queryIp(ip)
             if not data:
                 continue
-
-            status = data.get("status")
-
-            if status and status == "ratelimited":
-                self.error("You are being rate-limited by robtex API.")
-                self.errorState = True
-                return
 
             evt = SpiderFootEvent("RAW_RIR_DATA", json.dumps(data), self.__name__, event)
             self.notifyListeners(evt)
 
-            pas = data.get('pas')
+            # 'act' holds current forward DNS records, 'pas' passive DNS history
+            hosts = list()
+            for section in ('act', 'pas'):
+                for r in data.get(section) or []:
+                    if not isinstance(r, dict):
+                        continue
+                    host = r.get('o')
+                    if not host or not isinstance(host, str):
+                        continue
+                    host = host.lower().rstrip('.')
+                    if host not in hosts:
+                        hosts.append(host)
 
-            if not pas:
+            if not hosts:
                 self.info(f"No results from robtex API for {ip}")
                 continue
 
-            if not len(pas):
-                continue
-
-            for r in data.get('pas'):
-                host = r.get('o')
-
-                if not host:
-                    continue
+            # Co-hosts found while expanding an owned netblock hang off the IP
+            # they share. Addresses in a netblock the target is only a member
+            # of are not the target's, so those co-hosts stay on the netblock.
+            parent = event
+            makeParent = eventName in ['NETBLOCK_OWNER', 'NETBLOCKV6_OWNER']
+            for host in hosts:
+                if self.cohostcount >= self.opts['maxcohost']:
+                    return
 
                 if not self.opts['cohostsamedomain']:
                     if self.getTarget().matches(host, includeParents=True):
@@ -223,20 +204,68 @@ class sfp_robtex(SpiderFootPlugin):
                     self.debug(f"Host {host} no longer resolves to {ip}")
                     continue
 
-                if eventName == "NETBLOCK_OWNER":
-                    ipe = SpiderFootEvent("IP_ADDRESS", ip, self.__name__, event)
-                    self.notifyListeners(ipe)
-                    evt = SpiderFootEvent("CO_HOSTED_SITE", host, self.__name__, ipe)
-                    self.notifyListeners(evt)
-                elif eventName == "NETBLOCKV6_OWNER":
-                    ipe = SpiderFootEvent("IPV6_ADDRESS", ip, self.__name__, event)
-                    self.notifyListeners(ipe)
-                    evt = SpiderFootEvent("CO_HOSTED_SITE", host, self.__name__, ipe)
-                    self.notifyListeners(evt)
-                else:
-                    evt = SpiderFootEvent("CO_HOSTED_SITE", host, self.__name__, event)
-                    self.notifyListeners(evt)
+                if parent is event and makeParent:
+                    ipType = "IPV6_ADDRESS" if ":" in ip else "IP_ADDRESS"
+                    parent = SpiderFootEvent(ipType, ip, self.__name__, event)
+                    self.notifyListeners(parent)
+
+                evt = SpiderFootEvent("CO_HOSTED_SITE", host, self.__name__, parent)
+                self.notifyListeners(evt)
 
                 self.cohostcount += 1
+
+    # https://robtex.com/en/api
+    def queryIp(self, ip):
+        res = None
+        for _ in range(3):
+            if self.checkForStop():
+                return None
+
+            res = self.sf.fetchUrl(f"https://freeapi.robtex.com/ipquery/{ip}",
+                                   timeout=self.opts['_fetchtimeout'],
+                                   useragent=self.opts['_useragent'])
+
+            # The free API allows 10 requests per hour, waiting is pointless
+            if res['code'] == "429":
+                self.error("You are being rate-limited by robtex API.")
+                self.errorState = True
+                return None
+
+            if res['code'] == "404":
+                self.debug(f"No robtex data for {ip}")
+                return None
+
+            # Retry only transient failures
+            if res['code'] is None or res['code'].startswith("5"):
+                time.sleep(1)
+                continue
+
+            break
+
+        if res is None or res['content'] is None or res['code'] is None or res['code'].startswith("5"):
+            self.error(f"No usable reply from robtex API (HTTP {res['code'] if res else None}).")
+            self.errorState = True
+            return None
+
+        try:
+            data = json.loads(res['content'])
+        except Exception as e:
+            self.error(f"Error parsing JSON from Robtex API: {e}")
+            return None
+
+        if not isinstance(data, dict):
+            return None
+
+        status = data.get("status")
+        if status == "ratelimited":
+            self.error("You are being rate-limited by robtex API.")
+            self.errorState = True
+            return None
+
+        if status and status != "ok":
+            self.debug(f"Robtex API returned status {status} for {ip}")
+            return None
+
+        return data
 
 # End of sfp_robtex class

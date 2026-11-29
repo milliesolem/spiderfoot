@@ -27,7 +27,10 @@ class sfp_zetalytics(SpiderFootPlugin):
         "dataSource": {
             "website": "https://zetalytics.com/",
             "model": "FREE_AUTH_LIMITED",
-            "references": ["https://zonecruncher.com/api-v1-docs/"],
+            "references": [
+                "https://docs.zetalytics.com/api/",
+                "https://zonecruncher.com/api-v1-docs/",
+            ],
             "apiKeyInstructions": [
                 "Visit https://mailchi.mp/zetalytics/trial-access-request",
                 "Register a free account and request an API key",
@@ -51,6 +54,7 @@ class sfp_zetalytics(SpiderFootPlugin):
     def setup(self, sfc, userOpts=None):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
         if userOpts:
             self.opts.update(userOpts)
 
@@ -58,7 +62,7 @@ class sfp_zetalytics(SpiderFootPlugin):
         return ["INTERNET_NAME", "DOMAIN_NAME", "EMAILADDR"]
 
     def producedEvents(self):
-        return ["INTERNET_NAME", "AFFILIATE_DOMAIN_NAME", "INTERNET_NAME_UNRESOLVED"]
+        return ["INTERNET_NAME", "DOMAIN_NAME", "AFFILIATE_DOMAIN_NAME", "INTERNET_NAME_UNRESOLVED", "RAW_RIR_DATA"]
 
     def emit(self, etype, data, pevent):
         if self.checkForStop():
@@ -68,11 +72,17 @@ class sfp_zetalytics(SpiderFootPlugin):
         return evt
 
     def verify_emit_internet_name(self, hostname, pevent):
-        if f"INTERNET_NAME:{hostname}" in self.results:
+        hostname = hostname.strip(".").lower()
+        if not hostname or hostname == str(pevent.data).lower():
+            return False
+
+        if f"emitted:{hostname}" in self.results:
             return False
 
         if not self.getTarget().matches(hostname):
             return False
+
+        self.results[f"emitted:{hostname}"] = True
 
         if self.opts["verify"] and not self.sf.resolveHost(hostname) and not self.sf.resolveHost6(hostname):
             self.debug(f"Host {hostname} could not be resolved")
@@ -89,13 +99,31 @@ class sfp_zetalytics(SpiderFootPlugin):
         params = {**params, "token": self.opts["api_key"]}
         qs = urlencode(params)
         res = self.sf.fetchUrl(
-            f"{self.BASE_URL}{path}/?{qs}",
+            f"{self.BASE_URL}{path}?{qs}",
             timeout=self.opts["_fetchtimeout"],
             useragent="SpiderFoot",
         )
 
-        if res["content"] is None:
-            self.info(f"No Zetalytics info found for {path}?{qs}")
+        if not res:
+            self.error("No response from Zetalytics.")
+            return None
+
+        if res["code"] in ["401", "403"]:
+            self.error("Zetalytics rejected the API token (invalid, missing or expired).")
+            self.errorState = True
+            return None
+
+        if res["code"] == "429":
+            self.error("You are being rate-limited by Zetalytics.")
+            self.errorState = True
+            return None
+
+        if res["code"] != "200":
+            self.error(f"Unexpected HTTP response code {res['code']} from Zetalytics for {path}.")
+            return None
+
+        if not res["content"]:
+            self.info(f"No Zetalytics info found for {path}?q={params.get('q')}")
             return None
 
         try:
@@ -126,6 +154,8 @@ class sfp_zetalytics(SpiderFootPlugin):
 
         events_generated = False
         for r in results:
+            if not isinstance(r, dict):
+                continue
             qname = r.get("qname")
             if not isinstance(qname, str):
                 continue
@@ -142,11 +172,13 @@ class sfp_zetalytics(SpiderFootPlugin):
         if not isinstance(results, list):
             return False
 
-        hostnames = set()
+        hostnames = list()
         for r in results:
+            if not isinstance(r, dict):
+                continue
             qname = r.get("qname")
-            if isinstance("qname", str):
-                hostnames.add(qname)
+            if isinstance(qname, str) and qname not in hostnames:
+                hostnames.append(qname)
 
         events_generated = False
         for hostname in hostnames:
@@ -159,16 +191,28 @@ class sfp_zetalytics(SpiderFootPlugin):
         if not isinstance(data, dict):
             return False
 
+        own_domain = str(pevent.data).split("@")[-1].strip(".").lower()
+
         results = data.get("results")
         if not isinstance(results, list):
             return False
 
         events_generated = False
         for r in results:
+            if not isinstance(r, dict):
+                continue
             domain = r.get("d")
-            if isinstance(domain, str):
-                self.emit("AFFILIATE_DOMAIN_NAME", domain, pevent)
-                events_generated = True
+            if not isinstance(domain, str) or not domain:
+                continue
+            domain = domain.strip(".").lower()
+            # The queried domain (or the e-mail's domain) is the target, not an affiliate.
+            if domain == own_domain:
+                continue
+            if f"affiliate:{domain}" in self.results:
+                continue
+            self.results[f"affiliate:{domain}"] = True
+            self.emit("AFFILIATE_DOMAIN_NAME", domain, pevent)
+            events_generated = True
 
         return events_generated # noqa R504
 
@@ -176,16 +220,28 @@ class sfp_zetalytics(SpiderFootPlugin):
         if not isinstance(data, dict):
             return False
 
+        own_domain = str(pevent.data).strip(".").lower()
+
         results = data.get("results")
         if not isinstance(results, list):
             return False
 
         events_generated = False
         for r in results:
+            if not isinstance(r, dict):
+                continue
             domain = r.get("d")
-            if isinstance(domain, str):
-                self.emit("AFFILIATE_DOMAIN_NAME", domain, pevent)
-                events_generated = True
+            if not isinstance(domain, str) or not domain:
+                continue
+            domain = domain.strip(".").lower()
+            # The queried domain (or the e-mail's domain) is the target, not an affiliate.
+            if domain == own_domain:
+                continue
+            if f"affiliate:{domain}" in self.results:
+                continue
+            self.results[f"affiliate:{domain}"] = True
+            self.emit("AFFILIATE_DOMAIN_NAME", domain, pevent)
+            events_generated = True
 
         return events_generated # noqa R504
 
@@ -224,6 +280,9 @@ class sfp_zetalytics(SpiderFootPlugin):
             if self.generate_subdomains_events(data, event):
                 self.emit("RAW_RIR_DATA", json.dumps(data), event)
 
+            if self.errorState:
+                return
+
             data = self.query_email_domain(eventData)
             if self.generate_email_domain_events(data, event):
                 self.emit("RAW_RIR_DATA", json.dumps(data), event)
@@ -232,3 +291,5 @@ class sfp_zetalytics(SpiderFootPlugin):
             data = self.query_email_address(eventData)
             if self.generate_email_events(data, event):
                 self.emit("RAW_RIR_DATA", json.dumps(data), event)
+
+# End of sfp_zetalytics class

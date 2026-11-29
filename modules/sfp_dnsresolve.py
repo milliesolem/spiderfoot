@@ -77,9 +77,13 @@ class sfp_dnsresolve(SpiderFootPlugin):
                 target.setAlias(host, "IPV6_ADDRESS")
             else:
                 target.setAlias(host, "INTERNET_NAME")
-                idnahost = host.encode("idna")
+                try:
+                    idnahost = host.encode("idna").decode('ascii', errors='replace')
+                except UnicodeError:
+                    # e.g. an empty or over-long label in a PTR answer
+                    idnahost = host
                 if idnahost != host:
-                    target.setAlias(idnahost.decode('ascii', errors='replace'), "INTERNET_NAME")
+                    target.setAlias(idnahost, "INTERNET_NAME")
 
                 # If the target was a hostname/sub-domain, we can
                 # add the domain as an alias for the target. But
@@ -127,15 +131,13 @@ class sfp_dnsresolve(SpiderFootPlugin):
                 self.debug(f"Network size bigger than permitted: {IPNetwork(v).prefixlen} > {max_netblock}")
                 return list(set(ret))
 
-            for addr in IPNetwork(v):
+            netblock = IPNetwork(v)
+            for addr in netblock:
                 if self.checkForStop():
                     return list(set(ret))
 
                 ipaddr = str(addr)
-                if ipaddr.split(".")[3] in ['255', '0']:
-                    continue
-
-                if '255' in ipaddr.split("."):
+                if self.isNetworkOrBroadcast(addr, netblock):
                     continue
 
                 ret.append(ipaddr)
@@ -258,13 +260,22 @@ class sfp_dnsresolve(SpiderFootPlugin):
                 ev = "CO_HOSTED_SITE_DOMAIN"
 
             # What we've been provided might be a domain, so report it
+            doms = list()
             if self.sf.isDomain(eventData, self.opts['_internettlds']):
-                evt = SpiderFootEvent(ev, eventData, self.__name__, parentEvent)
-                self.notifyListeners(evt)
+                doms.append(eventData)
 
             # In case the domain of the provided host is different, report that too
             dom = self.sf.hostDomain(eventData, self.opts['_internettlds'])
             if dom and dom != eventData:
+                doms.append(dom)
+
+            for dom in doms:
+                # processDomain() reports affiliate domains too, so share its
+                # record of what was reported to avoid sending them twice.
+                if ev == "AFFILIATE_DOMAIN_NAME":
+                    if dom in self.domresults:
+                        continue
+                    self.domresults[dom] = True
                 evt = SpiderFootEvent(ev, dom, self.__name__, parentEvent)
                 self.notifyListeners(evt)
 
@@ -332,18 +343,18 @@ class sfp_dnsresolve(SpiderFootPlugin):
                 return
 
             self.debug(f"Looking up IPs in owned netblock: {eventData}")
-            for ip in IPNetwork(eventData):
+            netblock = IPNetwork(eventData)
+            for ip in netblock:
                 if self.checkForStop():
                     return
 
                 ipaddr = str(ip)
 
-                # Skip 0 and 255 for IPv4 addresses
-                if self.sf.validIP(ipaddr):
-                    if ipaddr.split(".")[3] in ['255', '0']:
-                        continue
-                    if '255' in ipaddr.split("."):
-                        continue
+                # Skip the network and broadcast addresses of IPv4 netblocks.
+                # (This used to skip every address with a 255 in any octet,
+                # e.g. all of 10.255.0.0/24.)
+                if self.isNetworkOrBroadcast(ip, netblock):
+                    continue
 
                 addrs = self.sf.resolveIP(ipaddr)
                 if not addrs:
@@ -375,42 +386,54 @@ class sfp_dnsresolve(SpiderFootPlugin):
                 if self.checkForStop():
                     return
 
-                offset = data.find(name)
-                if offset < 0:
+                if name.lower() not in data:
                     continue
 
-                pat = re.compile(r"[^a-z0-9\-\.]([a-z0-9\-\.]*\." + name + ")", re.DOTALL | re.MULTILINE)
-                while offset >= 0:
-                    # If the target was found at the beginning of the content, skip past it
-                    if offset == 0:
-                        offset += len(name)
+                for match in dict.fromkeys(self.hostPattern(name).findall(data)):
+                    if len(match) > 253:
                         continue
+                    self.processHost(match, parentEvent, False)
 
-                    if offset <= 100:
-                        # Start from the beginning of the text
-                        start = 0
-                    else:
-                        # Start looking for a host 100 chars before the target name
-                        start = offset - 100
+    @staticmethod
+    def hostPattern(name: str) -> 're.Pattern':
+        """Regex matching hostnames under `name` in lower-cased free text.
 
-                    # Get up to 100 bytes before the name to try and get hostnames
-                    chunkhost = data[start:(offset + start + len(name) + 1)]
-                    matches = None
-                    try:
-                        matches = re.findall(pat, chunkhost)
-                    except Exception as e:
-                        self.error(f"Error applying regex to data ({e})")
+        The name is escaped (an unescaped "." matched any character, so
+        "mail.python-org.com" yielded "mail.python-org"), a host may start
+        at the very beginning of the text, and a match must not run on
+        into a longer name ("www.python.org.example.com"). Every label
+        must be a letter-digit-hyphen label, so "x..python.org" is not a
+        host, and nothing is taken from the tail of an underscore name
+        ("_dmarc.python.org" or "_sip._tcp.python.org" in DNS records used
+        to yield "dmarc.python.org" and "tcp.python.org"). Wildcard
+        certificate names come in as "*.www.python.org" or ".www.python.org";
+        the leading dot is left out of the match.
 
-                    if matches:
-                        for match in matches:
-                            # Wildcard certs will come in as .blah.blah
-                            if match.startswith("."):
-                                m = match[1:]
-                            else:
-                                m = match
-                            self.processHost(m, parentEvent, False)
+        Args:
+            name (str): domain name the hosts must sit under
 
-                    offset = data.find(name, start + len(chunkhost))
+        Returns:
+            re.Pattern: compiled pattern whose single group is the host
+        """
+        label = r"[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?"
+        return re.compile(
+            r"(?<![a-z0-9_\-\.])\.?((?:" + label + r"\.)+" + re.escape(name.lower()) + r")(?![a-z0-9\-]|\.[a-z0-9])"
+        )
+
+    @staticmethod
+    def isNetworkOrBroadcast(ip, netblock) -> bool:
+        """True for the network and broadcast addresses of an IPv4 netblock larger than /31.
+
+        Args:
+            ip (netaddr.IPAddress): address within the netblock
+            netblock (netaddr.IPNetwork): the netblock
+
+        Returns:
+            bool: whether the address should be skipped
+        """
+        if netblock.version != 4 or netblock.prefixlen >= 31:
+            return False
+        return ip in (netblock.network, netblock.broadcast)
 
     # Process a host/IP, parentEvent is the event that represents this entity
     def processHost(self, host, parentEvent, affiliate=None) -> None:

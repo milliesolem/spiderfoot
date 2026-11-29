@@ -1,0 +1,7 @@
+{
+ "Server": "Apache/2.4.62 (Debian)",
+ "X-Powered-By": "PHP/8.2.24",
+ "Set-Cookie": "PHPSESSID=3k9f0b6ud1c2r8h3p4q5s6t7v8; path=/; HttpOnly, laravel_session=eyJpdiI6Ik1; path=/; httponly; samesite=lax",
+ "Location": "/login?next=%2Fadmin%2F",
+ "Content-Type": "text/html; charset=UTF-8"
+}

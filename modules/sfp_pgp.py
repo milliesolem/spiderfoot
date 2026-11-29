@@ -12,6 +12,8 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import urllib.parse
+
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
 
@@ -28,18 +30,20 @@ class sfp_pgp(SpiderFootPlugin):
     results = None
     errorState = False
 
-    # Sample key servers:
-    # https://pgp.key-server.io
-    # http://the.earth.li:11371
-    # https://keyserver.ubuntu.com
-    # https://sks-keyservers.net
+    # Sample key servers (HKP, draft-shaw-openpgp-hkp):
+    # https://keyserver.ubuntu.com (Hockeypuck)
+    # https://the.earth.li (onak)
+    #
+    # op=index lists keys and their user IDs; op=vindex would add every
+    # signature, and onak prints the signer's user ID next to each one, so
+    # e-mail addresses of unrelated signers would be reported.
 
     opts = {
         'retrieve_keys': True,
-        'keyserver_search1': "https://keyserver.ubuntu.com/pks/lookup?fingerprint=on&op=vindex&search=",
+        'keyserver_search1': "https://keyserver.ubuntu.com/pks/lookup?fingerprint=on&op=index&search=",
         'keyserver_fetch1': "https://keyserver.ubuntu.com/pks/lookup?op=get&search=",
-        'keyserver_search2': "http://the.earth.li:11371/pks/lookup?fingerprint=on&op=vindex&search=",
-        'keyserver_fetch2': "http://the.earth.li:11371/pks/lookup?op=get&search="
+        'keyserver_search2': "https://the.earth.li/pks/lookup?fingerprint=on&op=index&search=",
+        'keyserver_fetch2': "https://the.earth.li/pks/lookup?op=get&search="
     }
 
     optdescs = {
@@ -64,41 +68,32 @@ class sfp_pgp(SpiderFootPlugin):
     def producedEvents(self):
         return ["EMAILADDR", "EMAILADDR_GENERIC", "AFFILIATE_EMAILADDR", "PGP_KEY"]
 
-    def queryDomain(self, keyserver_search_url, qry):
+    def queryKeyserver(self, url, qry):
+        if not url:
+            return None
+
         res = self.sf.fetchUrl(
-            keyserver_search_url + qry,
+            url + urllib.parse.quote(qry, safe='@'),
             timeout=self.opts['_fetchtimeout'],
             useragent=self.opts['_useragent']
         )
 
-        if not res:
+        if not res or not res['content']:
             return None
 
-        if res['content'] is None:
-            return None
-
-        if res['code'] == "503":
+        # Hockeypuck answers 404 when nothing matches and 500 when a search
+        # matches too many keys; either way the backup server gets a try.
+        if res['code'] != "200":
+            self.debug(f"Key server returned HTTP {res['code']} for {qry}")
             return None
 
         return res
+
+    def queryDomain(self, keyserver_search_url, qry):
+        return self.queryKeyserver(keyserver_search_url, qry)
 
     def queryEmail(self, keyserver_fetch_url, qry):
-        res = self.sf.fetchUrl(
-            keyserver_fetch_url + qry,
-            timeout=self.opts['_fetchtimeout'],
-            useragent=self.opts['_useragent']
-        )
-
-        if not res:
-            return None
-
-        if res['content'] is None:
-            return None
-
-        if res['code'] == "503":
-            return None
-
-        return res
+        return self.queryKeyserver(keyserver_fetch_url, qry)
 
     def handleEvent(self, event):
         eventName = event.eventType

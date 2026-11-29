@@ -1,0 +1,37 @@
+{
+  "_source": "Keyed zone, no key available. Answers follow the test points and return codes documented at https://docs.abusix.com/docs/abusix-mail/production-zones and /return-codes (fetched 2026-11-29), in sf.resolveHost()'s shape. 'unkeyed' is the real SERVFAIL answer for an unknown key (resolveHost returns []).",
+  "documented": {
+    "2.0.0.127.testkey.combined.mail.abusix.zone": [
+      "127.0.0.2",
+      "127.0.0.3",
+      "127.0.0.200",
+      "127.0.0.4",
+      "127.0.0.11",
+      "127.0.0.12",
+      "2.0.0.127.testkey.combined.mail.abusix.zone"
+    ],
+    "12.0.0.127.testkey.combined.mail.abusix.zone": [
+      "127.0.0.12",
+      "12.0.0.127.testkey.combined.mail.abusix.zone"
+    ],
+    "4.0.0.127.testkey.combined.mail.abusix.zone": [
+      "4.0.0.127.testkey.combined.mail.abusix.zone",
+      "127.0.0.4"
+    ],
+    "spam.test.testkey.dblack.mail.abusix.zone": [
+      "127.0.1.1",
+      "spam.test.testkey.dblack.mail.abusix.zone"
+    ],
+    "trusted.example.testkey.dblack.mail.abusix.zone": [
+      "127.0.2.1"
+    ],
+    "2.0.0.0.0.0.f.7.f.f.f.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.testkey.combined.mail.abusix.zone": [
+      "127.0.0.2",
+      "127.0.0.3",
+      "2.0.0.0.0.0.f.7.f.f.f.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.testkey.combined.mail.abusix.zone"
+    ]
+  },
+  "unkeyed": {
+    "2.0.0.127.badkey.combined.mail.abusix.zone": []
+  }
+}

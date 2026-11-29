@@ -11,13 +11,15 @@
 # -------------------------------------------------------------------------------
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+from spiderfoot.search import GoogleSearch
 
 
 class sfp_googlesearch(SpiderFootPlugin):
 
     meta = {
         'name': "Google",
-        'summary': "Obtain information from the Google Custom Search API to identify sub-domains and links.",
+        'summary': "Obtain information from the Google Custom Search API to identify sub-domains and links. "
+        "Google discontinues this API on 2027-01-01; sfp_searxng and sfp_mojeek do the same search without it.",
         'flags': ["apikey"],
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Search Engines"],
@@ -25,13 +27,14 @@ class sfp_googlesearch(SpiderFootPlugin):
             'website': "https://developers.google.com/custom-search",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://developers.google.com/custom-search/v1",
-                "https://developers.google.com/custom-search/docs/overview",
+                "https://developers.google.com/custom-search/v1/overview",
+                "https://developers.google.com/custom-search/v1/reference/rest/v1/cse/list",
                 "https://cse.google.com/cse"
             ],
             'apiKeyInstructions': [
+                "The Custom Search JSON API is closed to new customers; existing customers can use it until January 1, 2027.",
                 "Visit https://developers.google.com/custom-search/v1/introduction",
-                "Register a free Google account",
+                "Sign in with the Google account that already has Custom Search JSON API access",
                 "Click on 'Get A Key'",
                 "Connect a Project",
                 "The API Key will be listed under 'YOUR API KEY'"
@@ -39,22 +42,25 @@ class sfp_googlesearch(SpiderFootPlugin):
             'favIcon': "https://www.gstatic.com/devrel-devsite/prod/v2210deb8920cd4a55bd580441aa58e7853afc04b39a9d9ac4198e1cd7fbe04ef/developers/images/favicon.png",
             'logo': "https://www.gstatic.com/devrel-devsite/prod/v2210deb8920cd4a55bd580441aa58e7853afc04b39a9d9ac4198e1cd7fbe04ef/developers/images/favicon.png",
             'description': "Google Custom Search enables you to create a search engine for your website, your blog, or a collection of websites. "
-            "You can configure your engine to search both web pages and images. "
-            "You can fine-tune the ranking, add your own promotions and customize the look and feel of the search results. "
-            "You can monetize the search by connecting your engine to your Google AdSense account.",
+            "The Custom Search JSON API returns its results as JSON. "
+            "Google has closed the API to new customers and discontinues it on January 1, 2027 (2027-01-01), "
+            "after which this module finds nothing; use sfp_searxng (your own SearXNG instance) or sfp_mojeek instead. "
+            "Engines created since January 20, 2026 can only search up to 50 domains.",
         }
     }
 
     # Default options
     opts = {
         "api_key": "",
-        "cse_id": "013611106330597893267:tfgl3wxdtbp"
+        "cse_id": GoogleSearch.DEFAULT_CSE_ID,
+        "max_results": 10,
     }
 
     # Option descriptions
     optdescs = {
         "api_key": "Google API Key for Google search.",
-        "cse_id": "Google Custom Search Engine ID."
+        "cse_id": "Google Custom Search Engine ID.",
+        "max_results": "Results to fetch per host, in pages of 10 (each page uses one query of the daily quota; Google returns at most 100).",
     }
 
     # Target
@@ -89,7 +95,7 @@ class sfp_googlesearch(SpiderFootPlugin):
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
-        if self.opts['api_key'] == "":
+        if not str(self.opts['api_key']).strip():
             self.error("You enabled sfp_googlesearch but did not set a Google API key!")
             self.errorState = True
             return
@@ -100,30 +106,37 @@ class sfp_googlesearch(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        # Sites hosted on the domain
-        res = self.sf.googleIterate(
-            searchString="site:" + eventData,
-            opts={
-                "timeout": self.opts["_fetchtimeout"],
-                "useragent": self.opts["_useragent"],
-                "api_key": self.opts["api_key"],
-                "cse_id": self.opts["cse_id"],
-            },
+        search = GoogleSearch(
+            self.sf,
+            api_key=self.opts["api_key"],
+            cse_id=self.opts["cse_id"],
+            timeout=self.opts["_fetchtimeout"],
+            useragent=self.opts["_useragent"],
         )
-        if res is None:
-            # Failed to talk to the Google API or no results returned
-            return
 
-        urls = res["urls"]
-        new_links = list(set(urls) - set(self.results.keys()))
+        # Sites hosted on the domain
+        res = search.search(f"site:{eventData}", max_results=self.opts["max_results"])
+
+        if res.fatal:
+            self.error(f"{search.label} refused the request ({res.error}); not searching again during this scan.")
+            self.errorState = True
+        elif not res.ok:
+            self.error(f"{search.label} search for {eventData} failed: {res.error}")
+
+        new_links = [u for u in res.urls if u not in self.results]
 
         # Add new links to results
         for link in new_links:
             self.results[link] = True
 
-        internal_links = [
-            link for link in new_links if self.sf.urlFQDN(link).endswith(eventData)
-        ]
+        # Only the searched host and its sub-domains: a bare endswith()
+        # would also accept e.g. notspiderfoot.net for spiderfoot.net.
+        target = eventData.lower()
+        internal_links = list()
+        for link in sorted(new_links):
+            host = self.sf.urlFQDN(link).lower()
+            if host == target or host.endswith("." + target):
+                internal_links.append(link)
         for link in internal_links:
             self.debug("Found a link: " + link)
 
@@ -131,9 +144,7 @@ class sfp_googlesearch(SpiderFootPlugin):
             self.notifyListeners(evt)
 
         if internal_links:
-            evt = SpiderFootEvent(
-                "RAW_RIR_DATA", str(res), self.__name__, event
-            )
+            evt = SpiderFootEvent("RAW_RIR_DATA", res.to_json(), self.__name__, event)
             self.notifyListeners(evt)
 
 # End of sfp_googlesearch class

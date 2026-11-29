@@ -11,7 +11,7 @@
 # -------------------------------------------------------------------------------
 
 import json
-import urllib
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -26,13 +26,15 @@ class sfp_focsec(SpiderFootPlugin):
         'categories': ["Search Engines"],
         'dataSource': {
             'website': "https://focsec.com/",
-            'model': "FREE_AUTH_LIMITED",
+            'model': "COMMERCIAL_ONLY",
             'references': [
                 "https://docs.focsec.com/#ip",
+                "https://docs.focsec.com/#errors",
+                "https://focsec.com/pricing",
             ],
             "apiKeyInstructions": [
                 "Visit https://focsec.com/signup",
-                "Register an account",
+                "Register an account (all plans are paid; a 14-day trial with 100 API requests per day is available)",
                 "Visit https://focsec.com/account/dashboard and use the API key provided",
             ],
             'favIcon': "https://focsec.com/static/favicon.png",
@@ -87,27 +89,32 @@ class sfp_focsec(SpiderFootPlugin):
             dict: JSON formatted results
         """
 
-        params = urllib.parse.urlencode({
-            'api_key': self.opts["api_key"],
-        })
+        # The Authorization header is the documented, recommended way to pass the key
+        # and keeps it out of logged URLs: https://docs.focsec.com/#authentication
+        headers = {
+            'Authorization': self.opts["api_key"],
+            'Accept': 'application/json',
+        }
 
         res = self.sf.fetchUrl(
-            f"https://api.focsec.com/v1/ip/{qry}?{params}",
+            f"https://api.focsec.com/v1/ip/{urllib.parse.quote(qry, safe=':')}",
             timeout=self.opts["_fetchtimeout"],
-            useragent=self.opts['_useragent']
+            useragent=self.opts['_useragent'],
+            headers=headers
         )
 
         if not res:
             self.error("No response from Focsec.")
             return None
 
+        # 400 describes a problem with this one request (for example an address
+        # Focsec cannot check), so later events are still queried.
         if res['code'] == "400":
-            self.error("Bad request.")
-            self.errorState = True
+            self.error(f"Bad request for {qry}.{self.errorMessage(res)}")
             return None
 
         if res['code'] == "401":
-            self.error("Unauthorized - Invalid API key.")
+            self.error(f"Unauthorized - Invalid API key.{self.errorMessage(res)}")
             self.errorState = True
             return None
 
@@ -120,9 +127,10 @@ class sfp_focsec(SpiderFootPlugin):
             self.debug(f"No results for {qry}")
             return None
 
-        # Future proofing - Focsec does not implement rate limiting
+        # https://docs.focsec.com/#errors: 429 means the daily request limit is exceeded
         if res['code'] == "429":
-            self.error("You are being rate-limited by Focsec.")
+            self.error(f"Focsec daily request limit exceeded.{self.errorMessage(res)}")
+            self.errorState = True
             return None
 
         if res['code'] != "200":
@@ -134,11 +142,32 @@ class sfp_focsec(SpiderFootPlugin):
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            self.debug("Unexpected response from Focsec.")
+            return None
+
+        return data
+
+    @staticmethod
+    def errorMessage(res):
+        """Return the API's {"error": "..."} message, formatted for a log line.
+
+        Args:
+            res (dict): fetchUrl response
+
+        Returns:
+            str: " (message)" or an empty string
+        """
+        try:
+            message = json.loads(res['content']).get('error')
+        except Exception:
+            return ""
+        return f" ({message})" if message else ""
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -169,7 +198,7 @@ class sfp_focsec(SpiderFootPlugin):
             self.debug(f"Found no results for {eventData}")
             return
 
-        e = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)
+        e = SpiderFootEvent("RAW_RIR_DATA", json.dumps(data), self.__name__, event)
         self.notifyListeners(e)
 
         is_bot = data.get('is_bot')

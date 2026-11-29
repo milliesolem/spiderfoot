@@ -1,0 +1,51 @@
+{
+ "response": {
+  "status": "OK",
+  "head": {
+   "query": "site:spiderfoot.net spiderfoot",
+   "nword": 1,
+   "words": [
+    {
+     "full": "spiderfoot",
+     "stem": "spiderfoot",
+     "plus": 1,
+     "hits": 1200
+    }
+   ],
+   "timer": 0.61,
+   "start": 11,
+   "return": 3,
+   "exact": true,
+   "results": 13,
+   "rankm": 169,
+   "dups": 0,
+   "more|excluded": 0
+  },
+  "results": [
+   {
+    "url": "https://www.spiderfoot.net/page-11/",
+    "title": "SpiderFoot page 11",
+    "desc": "Page 11 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 18.9,
+    "cfs": 5
+   },
+   {
+    "url": "https://www.spiderfoot.net/page-12/",
+    "title": "SpiderFoot page 12",
+    "desc": "Page 12 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 18.8,
+    "cfs": 5
+   },
+   {
+    "url": "https://www.spiderfoot.net/page-13/",
+    "title": "SpiderFoot page 13",
+    "desc": "Page 13 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 18.7,
+    "cfs": 5
+   }
+  ]
+ }
+}

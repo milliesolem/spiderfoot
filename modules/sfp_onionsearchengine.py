@@ -11,12 +11,15 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import html
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+
+# One organic result; ads are served inside HTML comments or as "ad-result-item".
+RESULT_LINK = re.compile(r'<li class="result-item">\s*<h3 class="result-title">.*?<a href="([^"]+)"',
+                         re.IGNORECASE | re.DOTALL)
 
 
 class sfp_onionsearchengine(SpiderFootPlugin):
@@ -28,14 +31,15 @@ class sfp_onionsearchengine(SpiderFootPlugin):
         'useCases': ["Footprint", "Investigate"],
         'categories': ["Search Engines"],
         'dataSource': {
-            'website': "https://as.onionsearchengine.com",
+            'website': "https://onionsearchengine.com/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://helpdesk.onionsearchengine.com/?v=knowledgebase",
-                "https://onionsearchengine.com/add_url.php"
+                "https://onionsearchengine.com/addurl.php",
+                "https://onionsearchengine.com/api_plans.php",
+                "https://github.com/onion-search-engine"
             ],
-            'favIcon': "https://as.onionsearchengine.com/images/onionsearchengine.jpg",
-            'logo': "https://as.onionsearchengine.com/images/onionsearchengine.jpg",
+            'favIcon': "https://onionsearchengine.com/img/little-onion.png",
+            'logo': "https://onionsearchengine.com/img/onionsearchengine.png",
             'description': "No cookies, no javascript, no trace. We protect your privacy.\n"
             "Onion search engine is search engine with ability to find content on tor network / deepweb / darkweb.",
         }
@@ -98,9 +102,10 @@ class sfp_onionsearchengine(SpiderFootPlugin):
             if self.checkForStop():
                 return
 
+            # urlencode sends the query as UTF-8 (a raw_unicode_escape round
+            # trip used to mangle non-ASCII names such as "Çağrı").
             params = {
-                'search': '"' + eventData.encode('raw_unicode_escape').decode("ascii", errors='replace') + '"',
-                'submit': 'Search',
+                'q': f'"{eventData}"',
                 'page': str(page)
             }
 
@@ -109,23 +114,23 @@ class sfp_onionsearchengine(SpiderFootPlugin):
                                     useragent=self.opts['_useragent'],
                                     timeout=self.opts['timeout'])
 
-            if data is None or not data.get('content'):
+            if not data or data['code'] != "200" or not data.get('content'):
                 self.info("No results returned from onionsearchengine.com.")
                 return
 
             page += 1
 
-            if "url.php?u=" not in data['content']:
-                # Work around some kind of bug in the site
-                if "you didn't submit a keyword" in data['content']:
-                    continue
+            # Ads are commented out in the page
+            content = re.sub(r'<!--.*?-->', '', data['content'], flags=re.DOTALL)
+
+            links = [html.unescape(link) for link in RESULT_LINK.findall(content)]
+            if not links:
+                if "results-container" not in content:
+                    self.error("Unexpected onionsearchengine.com results page, the layout may have changed.")
                 return
 
-            if "forward >" not in data['content']:
+            if 'aria-label="Next page"' not in content:
                 keepGoing = False
-
-            links = re.findall(r"url\.php\?u=(.[^\"\']+)[\"\']",
-                               data['content'], re.IGNORECASE | re.DOTALL)
 
             for link in links:
                 if self.checkForStop():
@@ -159,7 +164,7 @@ class sfp_onionsearchengine(SpiderFootPlugin):
                                        useragent=self.opts['_useragent'],
                                        verify=False)
 
-                if res['content'] is None:
+                if not res or res['content'] is None:
                     self.debug("Ignoring " + link + " as no data returned")
                     continue
 
@@ -170,15 +175,12 @@ class sfp_onionsearchengine(SpiderFootPlugin):
                 evt = SpiderFootEvent("DARKNET_MENTION_URL", link, self.__name__, event)
                 self.notifyListeners(evt)
 
-                try:
-                    startIndex = res['content'].index(eventData) - 120
-                    endIndex = startIndex + len(eventData) + 240
-                except Exception:
-                    self.debug('String "' + eventData + '" not found in content.')
-                    continue
+                index = res['content'].index(eventData)
+                startIndex = max(0, index - 120)
+                endIndex = index + len(eventData) + 120
 
-                data = res['content'][startIndex:endIndex]
-                evt = SpiderFootEvent("DARKNET_MENTION_CONTENT", "..." + data + "...",
+                wdata = res['content'][startIndex:endIndex]
+                evt = SpiderFootEvent("DARKNET_MENTION_CONTENT", "..." + wdata + "...",
                                       self.__name__, evt)
                 self.notifyListeners(evt)
 

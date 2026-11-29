@@ -1,0 +1,29 @@
+{
+ "count": 2,
+ "error": 0,
+ "max_page": 1,
+ "myip": "192.0.2.10",
+ "page": 1,
+ "page_size": 10,
+ "results": [
+  {
+   "@category": "threatlist",
+   "@timestamp": "2026-11-27T03:00:00.000Z",
+   "ip": "8.8.8.8",
+   "subnet": "8.8.8.0/24",
+   "tag": ["botnet"],
+   "threatlist": "abuse.ch Feodo Tracker"
+  },
+  {
+   "@category": "threatlist",
+   "@timestamp": "2026-11-27T04:00:00.000Z",
+   "ip": "8.8.8.8",
+   "subnet": "8.8.8.0/24",
+   "threatlist": "abuse.ch Feodo Tracker"
+  }
+ ],
+ "status": "ok",
+ "text": "Success",
+ "took": "0.003",
+ "total": 2
+}

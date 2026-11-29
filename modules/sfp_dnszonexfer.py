@@ -10,9 +10,9 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-import re
-
+import dns.name
 import dns.query
+import dns.rdatatype
 import dns.zone
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
@@ -71,57 +71,53 @@ class sfp_dnszonexfer(SpiderFootPlugin):
 
         self.events[eventDataHash] = True
 
-        res = dns.resolver.Resolver()
-        if self.opts.get('_dnsserver', "") != "":
-            res.nameservers = [self.opts['_dnsserver']]
-
         # Get the name server's IP. This is to avoid DNS leaks
         # when attempting to resolve the name server during
         # the zone transfer.
-        if not self.sf.validIP(eventData) and not self.sf.validIP6(eventData):
-            nsips = self.sf.resolveHost(eventData)
-            if not nsips:
-                return
-
-            if not nsips:
-                self.error("Couldn't resolve the name server, so not attempting zone transfer.")
-                return
-
-            for n in nsips:
-                if self.sf.validIP(n):
-                    nsip = n
-                    break
-        else:
+        if self.sf.validIP(eventData) or self.sf.validIP6(eventData):
             nsip = eventData
+        else:
+            nsips = [n for n in self.sf.resolveHost(eventData) if self.sf.validIP(n)]
+            if not nsips:
+                nsips = [n for n in self.sf.resolveHost6(eventData) if self.sf.validIP6(n)]
+            if not nsips:
+                self.debug(f"Couldn't resolve the name server {eventData}, so not attempting zone transfer.")
+                return
+            nsip = nsips[0]
 
         for name in self.getTarget().getNames():
+            if self.checkForStop():
+                return
+
+            if self.sf.validIP(name) or self.sf.validIP6(name):
+                continue
+
             self.debug("Trying for name: " + name)
             try:
-                ret = list()
                 z = dns.zone.from_xfr(dns.query.xfr(nsip, name, timeout=int(self.opts["timeout"])))
-                names = list(z.nodes.keys())
-                for n in names:
-                    ret.append(z[n].to_text(n))
-
-                evt = SpiderFootEvent("RAW_DNS_RECORDS", "\n".join(ret), self.__name__, parentEvent)
-                self.notifyListeners(evt)
-
-                # Try and pull out individual records
-                for row in ret:
-                    pat = re.compile(r"^(\S+)\.?\s+\d+\s+IN\s+[AC].*", re.IGNORECASE | re.DOTALL)
-                    grps = re.findall(pat, row)
-                    if len(grps) > 0:
-                        for strdata in grps:
-                            self.debug("Matched: " + strdata)
-                            if strdata.endswith("."):
-                                strdata = strdata[:-1]
-                            else:
-                                strdata = strdata + "." + name
-
-                            evt = SpiderFootEvent("INTERNET_NAME", strdata, self.__name__, parentEvent)
-                            self.notifyListeners(evt)
-
             except Exception as e:
                 self.info(f"Unable to perform DNS zone transfer for {eventData} ({name}): {e}")
+                continue
+
+            ret = [z[n].to_text(n) for n in z.nodes.keys()]
+            evt = SpiderFootEvent("RAW_DNS_RECORDS", "\n".join(ret), self.__name__, parentEvent)
+            self.notifyListeners(evt)
+
+            # Report every name in the zone that has an address or alias
+            # record. Names come back relative to the zone origin.
+            hosts = list()
+            for rname, _ttl, rdata in z.iterate_rdatas():
+                if rdata.rdtype not in (dns.rdatatype.A, dns.rdatatype.AAAA, dns.rdatatype.CNAME):
+                    continue
+                if rname == dns.name.empty or rname.is_wild():
+                    continue
+                host = rname.derelativize(z.origin).to_text(omit_final_dot=True).lower()
+                if host not in hosts:
+                    hosts.append(host)
+
+            for host in hosts:
+                self.debug("Matched: " + host)
+                evt = SpiderFootEvent("INTERNET_NAME", host, self.__name__, parentEvent)
+                self.notifyListeners(evt)
 
 # End of sfp_dnszonexfer class

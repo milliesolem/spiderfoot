@@ -12,9 +12,6 @@
 
 import json
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 
 from netaddr import IPNetwork
 
@@ -25,7 +22,7 @@ class sfp_virustotal(SpiderFootPlugin):
 
     meta = {
         'name': "VirusTotal",
-        'summary': "Obtain information from VirusTotal about identified IP addresses.",
+        'summary': "Obtain information from VirusTotal about identified IP addresses and domains.",
         'flags': ["apikey"],
         'useCases': ["Investigate", "Passive"],
         'categories': ["Reputation Systems"],
@@ -33,7 +30,10 @@ class sfp_virustotal(SpiderFootPlugin):
             'website': "https://www.virustotal.com/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://developers.virustotal.com/reference"
+                "https://docs.virustotal.com/reference/overview",
+                "https://docs.virustotal.com/reference/ip-object",
+                "https://docs.virustotal.com/reference/domains-object",
+                "https://docs.virustotal.com/reference/public-vs-premium-api"
             ],
             'apiKeyInstructions': [
                 "Visit https://www.virustotal.com/",
@@ -63,7 +63,7 @@ class sfp_virustotal(SpiderFootPlugin):
 
     optdescs = {
         'api_key': 'VirusTotal API Key.',
-        'publicapi': 'Are you using a public key? If so SpiderFoot will pause for 15 seconds after each query to avoid VirusTotal dropping requests.',
+        'publicapi': 'Are you using a public key? If so SpiderFoot will pause for 15 seconds after each query to stay within the public API limit of 4 requests per minute.',
         'checkcohosts': 'Check co-hosted sites?',
         'checkaffiliates': 'Check affiliates?',
         'netblocklookup': 'Look up all IPs on netblocks deemed to be owned by your target for possible hosts on the same target subdomain/domain?',
@@ -79,6 +79,7 @@ class sfp_virustotal(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -105,69 +106,80 @@ class sfp_virustotal(SpiderFootPlugin):
             "INTERNET_NAME",
             "AFFILIATE_INTERNET_NAME",
             "INTERNET_NAME_UNRESOLVED",
-            "DOMAIN_NAME"
+            "AFFILIATE_INTERNET_NAME_UNRESOLVED",
+            "DOMAIN_NAME",
+            "AFFILIATE_DOMAIN_NAME"
         ]
 
+    def query(self, url, qry):
+        """Fetch a VirusTotal API v3 object.
+
+        Args:
+            url (str): API v3 URL
+            qry (str): IP address or domain, for logging
+
+        Returns:
+            dict: the 'data' object of the reply
+        """
+        res = self.sf.fetchUrl(
+            url,
+            timeout=self.opts['_fetchtimeout'],
+            useragent="SpiderFoot",
+            headers={
+                'x-apikey': self.opts['api_key'],
+                'Accept': 'application/json',
+            }
+        )
+
+        # Public API is limited to 4 queries per minute
+        if self.opts['publicapi']:
+            time.sleep(15)
+
+        if res['code'] in ["401", "403"]:
+            self.error("VirusTotal API key seems to have been rejected.")
+            self.errorState = True
+            return None
+
+        if res['code'] == "429":
+            self.error("VirusTotal API quota exceeded.")
+            self.errorState = True
+            return None
+
+        if res['code'] == "404":
+            self.info(f"No VirusTotal info found for {qry}")
+            return None
+
+        if res['code'] != "200" or not res['content']:
+            self.info(f"No VirusTotal info found for {qry} (HTTP {res['code']})")
+            return None
+
+        try:
+            data = json.loads(res['content'])
+        except Exception as e:
+            self.error(f"Error processing JSON response from VirusTotal: {e}")
+            return None
+
+        if not isinstance(data, dict) or not isinstance(data.get('data'), dict):
+            self.error("Unexpected response from VirusTotal.")
+            return None
+
+        return data['data']
+
     def queryIp(self, qry):
-        params = urllib.parse.urlencode({
-            'ip': qry,
-            'apikey': self.opts['api_key'],
-        })
+        return self.query(f"https://www.virustotal.com/api/v3/ip_addresses/{qry}", qry)
 
-        res = self.sf.fetchUrl(
-            f"https://www.virustotal.com/vtapi/v2/ip-address/report?{params}",
-            timeout=self.opts['_fetchtimeout'],
-            useragent="SpiderFoot"
-        )
+    def queryDomain(self, qry, relationships=False):
+        url = f"https://www.virustotal.com/api/v3/domains/{qry}"
+        if relationships:
+            url += "?relationships=subdomains,siblings"
+        return self.query(url, qry)
 
-        # Public API is limited to 4 queries per minute
-        if self.opts['publicapi']:
-            time.sleep(15)
-
-        if res['content'] is None:
-            self.info(f"No VirusTotal info found for {qry}")
-            return None
-
-        try:
-            return json.loads(res['content'])
-        except Exception as e:
-            self.error(f"Error processing JSON response from VirusTotal: {e}")
-            self.errorState = True
-
-        return None
-
-    def queryDomain(self, qry):
-        params = urllib.parse.urlencode({
-            'domain': qry,
-            'apikey': self.opts['api_key'],
-        })
-
-        res = self.sf.fetchUrl(
-            f"https://www.virustotal.com/vtapi/v2/domain/report?{params}",
-            timeout=self.opts['_fetchtimeout'],
-            useragent="SpiderFoot"
-        )
-
-        if res['code'] == "204":
-            self.error("Your request to VirusTotal was throttled.")
-            self.errorState = True
-            return None
-
-        # Public API is limited to 4 queries per minute
-        if self.opts['publicapi']:
-            time.sleep(15)
-
-        if res['content'] is None:
-            self.info(f"No VirusTotal info found for {qry}")
-            return None
-
-        try:
-            return json.loads(res['content'])
-        except Exception as e:
-            self.error(f"Error processing JSON response from VirusTotal: {e}")
-            self.errorState = True
-
-        return None
+    @staticmethod
+    def related(info, relationship):
+        """Return the ids of the related objects included in an object."""
+        rel = (info.get('relationships') or {}).get(relationship) or {}
+        items = rel.get('data') or []
+        return [i['id'] for i in items if isinstance(i, dict) and i.get('id')]
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -227,41 +239,45 @@ class sfp_virustotal(SpiderFootPlugin):
             qrylist.append(eventData)
 
         for addr in qrylist:
-            if self.checkForStop():
+            if self.checkForStop() or self.errorState:
                 return
 
-            if self.sf.validIP(addr):
+            if self.sf.validIP(addr) or self.sf.validIP6(addr):
                 info = self.queryIp(addr)
+                infotype = "ip-address"
             else:
-                info = self.queryDomain(addr)
+                info = self.queryDomain(addr, relationships=(eventName == "INTERNET_NAME"))
+                infotype = "domain"
 
             if info is None:
                 continue
 
-            if len(info.get('detected_urls', [])) > 0:
-                self.info(f"Found VirusTotal URL data for {addr}")
+            stats = (info.get('attributes') or {}).get('last_analysis_stats') or {}
+            try:
+                malicious = int(stats.get('malicious') or 0)
+            except (TypeError, ValueError):
+                malicious = 0
 
-                if eventName in ["IP_ADDRESS"] or eventName.startswith("NETBLOCK_"):
+            if malicious > 0:
+                self.info(f"Found VirusTotal detections for {addr}")
+
+                if eventName == "IP_ADDRESS":
                     evt = "MALICIOUS_IPADDR"
-                    infotype = "ip-address"
-
-                if eventName == "AFFILIATE_IPADDR":
+                elif eventName == "NETBLOCK_OWNER":
+                    evt = "MALICIOUS_NETBLOCK"
+                elif eventName == "NETBLOCK_MEMBER":
+                    # A neighbour on the same subnet, not an address of the target.
+                    evt = "MALICIOUS_SUBNET"
+                elif eventName == "AFFILIATE_IPADDR":
                     evt = "MALICIOUS_AFFILIATE_IPADDR"
-                    infotype = "ip-address"
-
-                if eventName == "INTERNET_NAME":
+                elif eventName == "INTERNET_NAME":
                     evt = "MALICIOUS_INTERNET_NAME"
-                    infotype = "domain"
-
-                if eventName == "AFFILIATE_INTERNET_NAME":
+                elif eventName == "AFFILIATE_INTERNET_NAME":
                     evt = "MALICIOUS_AFFILIATE_INTERNET_NAME"
-                    infotype = "domain"
-
-                if eventName == "CO_HOSTED_SITE":
+                else:
                     evt = "MALICIOUS_COHOST"
-                    infotype = "domain"
 
-                infourl = f"<SFURL>https://www.virustotal.com/en/{infotype}/{addr}/information/</SFURL>"
+                infourl = f"<SFURL>https://www.virustotal.com/gui/{infotype}/{addr}</SFURL>"
 
                 e = SpiderFootEvent(
                     evt, f"VirusTotal [{addr}]\n{infourl}",
@@ -270,21 +286,14 @@ class sfp_virustotal(SpiderFootPlugin):
                 )
                 self.notifyListeners(e)
 
-            domains = list()
+            if eventName != "INTERNET_NAME":
+                continue
 
-            # Treat siblings as affiliates if they are of the original target, otherwise
-            # they are additional hosts within the target.
-            if 'domain_siblings' in info:
-                if eventName in ["IP_ADDRESS", "INTERNET_NAME"]:
-                    for domain in info['domain_siblings']:
-                        domains.append(domain)
+            # Subdomains and siblings (domains sharing the parent) are
+            # additional hosts within the target, or affiliates otherwise.
+            domains = self.related(info, 'subdomains') + self.related(info, 'siblings')
 
-            if 'subdomains' in info:
-                if eventName == "INTERNET_NAME":
-                    for domain in info['subdomains']:
-                        domains.append(domain)
-
-            for domain in set(domains):
+            for domain in sorted(set(domains)):
                 if domain in self.results:
                     continue
 

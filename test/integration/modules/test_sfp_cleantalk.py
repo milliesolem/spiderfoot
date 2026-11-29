@@ -1,4 +1,3 @@
-import pytest
 import unittest
 
 from modules.sfp_cleantalk import sfp_cleantalk
@@ -6,7 +5,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationcleantalk(unittest.TestCase):
 
     def test_handleEvent_event_data_safe_ip_address_not_blocked_should_not_return_event(self):
@@ -45,3 +43,5 @@ class TestModuleIntegrationcleantalk(unittest.TestCase):
         result = module.handleEvent(evt)
 
         self.assertIsNone(result)
+        # The spam_check API needs a key; without one nothing is fetched.
+        self.assertTrue(module.errorState)

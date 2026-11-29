@@ -12,6 +12,7 @@
 # -------------------------------------------------------------------------------
 
 import json
+import re
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -28,13 +29,14 @@ class sfp_ipinfo(SpiderFootPlugin):
             'website': "https://ipinfo.io",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://ipinfo.io/developers"
+                "https://ipinfo.io/developers",
+                "https://ipinfo.io/developers/core-api"
             ],
             'apiKeyInstructions': [
                 "Visit https://ipinfo.io/",
                 "Sign up for a free account",
-                "Navigate to https://ipinfo.io/account",
-                "The API key is listed above 'is your access token'"
+                "Navigate to https://ipinfo.io/account/token",
+                "The access token is listed on that page"
             ],
             'favIcon': "https://ipinfo.io/static/favicon-96x96.png?v3",
             'logo': "https://ipinfo.io/static/deviceicons/android-icon-96x96.png",
@@ -71,9 +73,11 @@ class sfp_ipinfo(SpiderFootPlugin):
     # This is to support the end user in selecting modules based on events
     # produced.
     def producedEvents(self):
-        return ["GEOINFO"]
+        return ["GEOINFO", "PHYSICAL_COORDINATES"]
 
-    # https://ipinfo.io/developers
+    # https://ipinfo.io/developers/core-api: the legacy ipinfo.io/<ip>/json
+    # endpoint "is still maintained with fresh data" and keeps the flat
+    # city/region/country/loc schema parsed below.
     def queryIP(self, ip):
         headers = {
             'Authorization': "Bearer " + self.opts['api_key']
@@ -88,16 +92,29 @@ class sfp_ipinfo(SpiderFootPlugin):
             self.errorState = True
             return None
 
+        if res['code'] in ["401", "403"]:
+            self.error(f"ipinfo.io rejected the access token (HTTP {res['code']}).")
+            self.errorState = True
+            return None
+
         if res['content'] is None:
             self.info("No GeoIP info found for " + ip)
             return None
 
+        if res['code'] != "200":
+            self.debug(f"Unexpected HTTP {res['code']} from ipinfo.io for {ip}")
+            return None
+
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            return None
+
+        return data
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -126,7 +143,12 @@ class sfp_ipinfo(SpiderFootPlugin):
         if data is None:
             return
 
-        if 'country' not in data:
+        # Private and reserved ranges: {"ip": "10.0.0.1", "bogon": true}
+        if data.get('bogon'):
+            self.debug(f"{eventData} is a bogon address")
+            return
+
+        if not data.get('country'):
             return
 
         location = ', '.join([_f for _f in [data.get('city'), data.get('region'), data.get('country')] if _f])
@@ -134,5 +156,11 @@ class sfp_ipinfo(SpiderFootPlugin):
 
         evt = SpiderFootEvent("GEOINFO", location, self.__name__, event)
         self.notifyListeners(evt)
+
+        # "loc": "37.4056,-122.0775"
+        loc = re.match(r'^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$', str(data.get('loc') or ''))
+        if loc:
+            evt = SpiderFootEvent("PHYSICAL_COORDINATES", f"{loc.group(1)}, {loc.group(2)}", self.__name__, event)
+            self.notifyListeners(evt)
 
 # End of sfp_ipinfo class

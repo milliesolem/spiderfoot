@@ -1,0 +1,125 @@
+{
+ "Results": [
+  {
+   "Result": {
+    "IsDB": "True",
+    "Spend": 11390,
+    "Paths": [
+     {
+      "FirstIndexed": 1369440000000,
+      "LastIndexed": 1764115200000,
+      "Domain": "hotelscombined.com",
+      "Url": "",
+      "SubDomain": "blog",
+      "Technologies": [
+       {
+        "Name": "nginx 0.8",
+        "Description": "nginx version 0.8.*",
+        "Link": "https://nginx.org/en/CHANGES-0.8",
+        "Parent": "nginx",
+        "Tag": "Web Server",
+        "FirstDetected": 1369440000000,
+        "LastDetected": 1442793600000,
+        "IsPremium": "No"
+       },
+       {
+        "Name": "WordPress 3.6",
+        "Description": "WordPress version 3.6.*",
+        "Link": "http://codex.wordpress.org/Version_3.6",
+        "Parent": "WordPress",
+        "Tag": "cms",
+        "FirstDetected": 1386201600000,
+        "LastDetected": 1400371200000,
+        "IsPremium": "No"
+       }
+      ]
+     },
+     {
+      "FirstIndexed": 1130457600000,
+      "LastIndexed": 1793145600000,
+      "Domain": "hotelscombined.com",
+      "Url": "",
+      "SubDomain": "",
+      "Technologies": [
+       {
+        "Categories": [
+         "Transactional Email",
+         "Campaign Management",
+         "Marketing Platform"
+        ],
+        "Name": "Sendgrid",
+        "Description": "SendGrid's cloud-based email infrastructure provides businesses with email delivery management.",
+        "Link": "https://sendgrid.com/",
+        "Tag": "mx",
+        "FirstDetected": 1381622400000,
+        "LastDetected": 1738800000000,
+        "IsPremium": "Yes"
+       },
+       {
+        "Name": "101domain Registrar",
+        "Description": "101domain GRS Limited is an international domain registrar that offers a wide range of domain name registration services, web hosting, and online brand protection solutions.",
+        "Link": "http://101domain.com",
+        "Tag": "registrar",
+        "FirstDetected": 1130457600000,
+        "LastDetected": 1793145600000,
+        "IsPremium": "No"
+       }
+      ]
+     },
+     {
+      "FirstIndexed": 1369440000000,
+      "LastIndexed": 1764115200000,
+      "Domain": "hotelscombined.com",
+      "Url": "about",
+      "SubDomain": "blog",
+      "Technologies": [
+       {
+        "Name": "nginx 0.8",
+        "Description": "nginx version 0.8.*",
+        "Link": "https://nginx.org/en/CHANGES-0.8",
+        "Parent": "nginx",
+        "Tag": "Web Server",
+        "FirstDetected": 1369440000000,
+        "LastDetected": 1442793600000,
+        "IsPremium": "No"
+       }
+      ]
+     }
+    ]
+   },
+   "Meta": {
+    "Majestic": 8723,
+    "Vertical": "Travel",
+    "CompanyName": "HotelsCombined",
+    "Telephones": [
+     "+61-28-0146611",
+     "+61-899-040353"
+    ],
+    "Emails": [
+     "hotelier@hotelscombined.com",
+     "rateguarantee@hotelscombined.com",
+     "sales@hotelscombined.com",
+     "partners@example.org"
+    ],
+    "City": "",
+    "State": "",
+    "Postcode": "",
+    "Country": "AU",
+    "Names": [
+     {
+      "Name": "Example Contact",
+      "Type": 10,
+      "Level": "WHOIS",
+      "Email": "domains@hotelscombined.com"
+     }
+    ],
+    "ARank": 18255,
+    "QRank": 18255
+   },
+   "FirstIndexed": 1130457600000,
+   "LastIndexed": 1793145600000,
+   "Lookup": "hotelscombined.com"
+  }
+ ],
+ "Errors": []
+}

@@ -33,8 +33,8 @@ class sfp_slideshare(SpiderFootPlugin):
             ],
             'favIcon': "https://public.slidesharecdn.com/favicon.ico?d8e2a4ed15",
             'logo': "https://public.slidesharecdn.com/images/logo/linkedin-ss/SS_Logo_White_Large.png?6d1f7a78a6",
-            'description': "LinkedIn SlideShare is an American hosting service for professional content including "
-            "presentations, infographics, documents, and videos. "
+            'description': "SlideShare (owned by Scribd since 2020, formerly LinkedIn SlideShare) is a hosting service "
+            "for professional content including presentations, infographics, documents, and videos. "
             "Users can upload files privately or publicly in PowerPoint, Word, PDF, or OpenDocument format.",
         }
     }
@@ -47,9 +47,13 @@ class sfp_slideshare(SpiderFootPlugin):
     optdescs = {
     }
 
+    results = None
+    errorState = False
+
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -64,13 +68,20 @@ class sfp_slideshare(SpiderFootPlugin):
 
     # Extract meta property contents from HTML
     def extractMeta(self, meta_property, html):
-        return re.findall(r'<meta property="' + meta_property + r'"\s+content="(.+)" />', html)
+        return re.findall(r'<meta property="' + re.escape(meta_property) + r'"\s+content="([^"]+)"\s*/?>', html)
+
+    # SlideShare answers non-browser clients with a JavaScript bot challenge page
+    def isChallenge(self, html):
+        return '<title>Client Challenge' in html or '/_fs-ch-' in html
 
     # Handle events sent to this module
     def handleEvent(self, event):
         eventName = event.eventType
         srcModuleName = event.module
         eventData = event.data
+
+        if self.errorState:
+            return
 
         if eventData in self.results:
             return
@@ -91,6 +102,20 @@ class sfp_slideshare(SpiderFootPlugin):
             self.debug(f"Skipping social network profile, {url}, as not a SlideShare profile")
             return
 
+        # sfp_social passes links on with their query string and fragment
+        m = re.match(r'^https?://(?:[a-z]{2,3}\.)?slideshare\.net/([a-zA-Z0-9_\-]+)/?(?:[?#].*)?$', url.strip())
+        if not m:
+            self.debug(f"Skipping {url}, as not a SlideShare profile URL")
+            return
+
+        # Only fetch the profile page itself, once
+        url = f"https://www.slideshare.net/{m.group(1)}"
+        if url.lower() in self.results:
+            self.debug(f"Skipping {url}, already checked.")
+            return
+
+        self.results[url.lower()] = True
+
         res = self.sf.fetchUrl(
             url,
             timeout=self.opts['_fetchtimeout'],
@@ -98,6 +123,16 @@ class sfp_slideshare(SpiderFootPlugin):
         )
 
         if res['content'] is None:
+            return
+
+        if self.isChallenge(res['content']):
+            self.error("SlideShare served a JavaScript client challenge instead of the profile page; "
+                       "it cannot be scraped at the moment.")
+            self.errorState = True
+            return
+
+        if res['code'] != '200':
+            self.debug(f"Unexpected HTTP response code {res['code']} for {url}")
             return
 
         # Check if the profile is valid and extract name

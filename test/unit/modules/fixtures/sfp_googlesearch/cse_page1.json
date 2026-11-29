@@ -1,0 +1,156 @@
+{
+ "kind": "customsearch#search",
+ "url": {
+  "type": "application/json",
+  "template": "https://www.googleapis.com/customsearch/v1?q={searchTerms}&num={count?}&start={startIndex?}&cx={cx?}&key={key?}&alt=json"
+ },
+ "queries": {
+  "request": [
+   {
+    "title": "Google Custom Search - site:spiderfoot.net",
+    "totalResults": "23",
+    "searchTerms": "site:spiderfoot.net",
+    "count": 10,
+    "startIndex": 1,
+    "inputEncoding": "utf8",
+    "outputEncoding": "utf8",
+    "safe": "off",
+    "cx": "013611106330597893267:tfgl3wxdtbp"
+   }
+  ],
+  "nextPage": [
+   {
+    "title": "Google Custom Search - site:spiderfoot.net",
+    "totalResults": "23",
+    "searchTerms": "site:spiderfoot.net",
+    "count": 10,
+    "startIndex": 11,
+    "inputEncoding": "utf8",
+    "outputEncoding": "utf8",
+    "safe": "off",
+    "cx": "013611106330597893267:tfgl3wxdtbp"
+   }
+  ]
+ },
+ "context": {
+  "title": "SpiderFoot"
+ },
+ "searchInformation": {
+  "searchTime": 0.2,
+  "formattedSearchTime": "0.20",
+  "totalResults": "23",
+  "formattedTotalResults": "23"
+ },
+ "items": [
+  {
+   "kind": "customsearch#result",
+   "title": "SpiderFoot page 1",
+   "htmlTitle": "<b>SpiderFoot</b> page 1",
+   "link": "https://www.spiderfoot.net/page-1/",
+   "displayLink": "www.spiderfoot.net",
+   "snippet": "Page 1 of the SpiderFoot\nsite.",
+   "htmlSnippet": "Page 1 of the <b>SpiderFoot</b><br>\nsite.",
+   "formattedUrl": "https://www.spiderfoot.net/page-1/",
+   "htmlFormattedUrl": "https://www.<b>spiderfoot</b>.net/page-1/"
+  },
+  {
+   "kind": "customsearch#result",
+   "title": "SpiderFoot page 2",
+   "htmlTitle": "<b>SpiderFoot</b> page 2",
+   "link": "https://www.spiderfoot.net/page-2/",
+   "displayLink": "www.spiderfoot.net",
+   "snippet": "Page 2 of the SpiderFoot\nsite.",
+   "htmlSnippet": "Page 2 of the <b>SpiderFoot</b><br>\nsite.",
+   "formattedUrl": "https://www.spiderfoot.net/page-2/",
+   "htmlFormattedUrl": "https://www.<b>spiderfoot</b>.net/page-2/"
+  },
+  {
+   "kind": "customsearch#result",
+   "title": "SpiderFoot page 3",
+   "htmlTitle": "<b>SpiderFoot</b> page 3",
+   "link": "https://www.spiderfoot.net/page-3/",
+   "displayLink": "www.spiderfoot.net",
+   "snippet": "Page 3 of the SpiderFoot\nsite.",
+   "htmlSnippet": "Page 3 of the <b>SpiderFoot</b><br>\nsite.",
+   "formattedUrl": "https://www.spiderfoot.net/page-3/",
+   "htmlFormattedUrl": "https://www.<b>spiderfoot</b>.net/page-3/"
+  },
+  {
+   "kind": "customsearch#result",
+   "title": "SpiderFoot page 4",
+   "htmlTitle": "<b>SpiderFoot</b> page 4",
+   "link": "https://www.spiderfoot.net/page-4/",
+   "displayLink": "www.spiderfoot.net",
+   "snippet": "Page 4 of the SpiderFoot\nsite.",
+   "htmlSnippet": "Page 4 of the <b>SpiderFoot</b><br>\nsite.",
+   "formattedUrl": "https://www.spiderfoot.net/page-4/",
+   "htmlFormattedUrl": "https://www.<b>spiderfoot</b>.net/page-4/"
+  },
+  {
+   "kind": "customsearch#result",
+   "title": "SpiderFoot page 5",
+   "htmlTitle": "<b>SpiderFoot</b> page 5",
+   "link": "https://www.spiderfoot.net/page-5/",
+   "displayLink": "www.spiderfoot.net",
+   "snippet": "Page 5 of the SpiderFoot\nsite.",
+   "htmlSnippet": "Page 5 of the <b>SpiderFoot</b><br>\nsite.",
+   "formattedUrl": "https://www.spiderfoot.net/page-5/",
+   "htmlFormattedUrl": "https://www.<b>spiderfoot</b>.net/page-5/"
+  },
+  {
+   "kind": "customsearch#result",
+   "title": "SpiderFoot page 6",
+   "htmlTitle": "<b>SpiderFoot</b> page 6",
+   "link": "https://www.spiderfoot.net/page-6/",
+   "displayLink": "www.spiderfoot.net",
+   "snippet": "Page 6 of the SpiderFoot\nsite.",
+   "htmlSnippet": "Page 6 of the <b>SpiderFoot</b><br>\nsite.",
+   "formattedUrl": "https://www.spiderfoot.net/page-6/",
+   "htmlFormattedUrl": "https://www.<b>spiderfoot</b>.net/page-6/"
+  },
+  {
+   "kind": "customsearch#result",
+   "title": "SpiderFoot page 7",
+   "htmlTitle": "<b>SpiderFoot</b> page 7",
+   "link": "https://www.spiderfoot.net/page-7/",
+   "displayLink": "www.spiderfoot.net",
+   "snippet": "Page 7 of the SpiderFoot\nsite.",
+   "htmlSnippet": "Page 7 of the <b>SpiderFoot</b><br>\nsite.",
+   "formattedUrl": "https://www.spiderfoot.net/page-7/",
+   "htmlFormattedUrl": "https://www.<b>spiderfoot</b>.net/page-7/"
+  },
+  {
+   "kind": "customsearch#result",
+   "title": "SpiderFoot page 8",
+   "htmlTitle": "<b>SpiderFoot</b> page 8",
+   "link": "https://www.spiderfoot.net/page-8/",
+   "displayLink": "www.spiderfoot.net",
+   "snippet": "Page 8 of the SpiderFoot\nsite.",
+   "htmlSnippet": "Page 8 of the <b>SpiderFoot</b><br>\nsite.",
+   "formattedUrl": "https://www.spiderfoot.net/page-8/",
+   "htmlFormattedUrl": "https://www.<b>spiderfoot</b>.net/page-8/"
+  },
+  {
+   "kind": "customsearch#result",
+   "title": "SpiderFoot page 9",
+   "htmlTitle": "<b>SpiderFoot</b> page 9",
+   "link": "https://www.spiderfoot.net/page-9/",
+   "displayLink": "www.spiderfoot.net",
+   "snippet": "Page 9 of the SpiderFoot\nsite.",
+   "htmlSnippet": "Page 9 of the <b>SpiderFoot</b><br>\nsite.",
+   "formattedUrl": "https://www.spiderfoot.net/page-9/",
+   "htmlFormattedUrl": "https://www.<b>spiderfoot</b>.net/page-9/"
+  },
+  {
+   "kind": "customsearch#result",
+   "title": "SpiderFoot page 10",
+   "htmlTitle": "<b>SpiderFoot</b> page 10",
+   "link": "https://www.spiderfoot.net/page-10/",
+   "displayLink": "www.spiderfoot.net",
+   "snippet": "Page 10 of the SpiderFoot\nsite.",
+   "htmlSnippet": "Page 10 of the <b>SpiderFoot</b><br>\nsite.",
+   "formattedUrl": "https://www.spiderfoot.net/page-10/",
+   "htmlFormattedUrl": "https://www.<b>spiderfoot</b>.net/page-10/"
+  }
+ ]
+}

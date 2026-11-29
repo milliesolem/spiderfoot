@@ -1,0 +1,23 @@
+{
+  "query": {
+    "tool": "reverseip_PRO",
+    "host": "example.com"
+  },
+  "response": {
+    "domain_count": "85",
+    "domains": [
+      {
+        "name": "050799.xyz",
+        "last_resolved": "2024-06-19"
+      },
+      {
+        "name": "atlabs.dev",
+        "last_resolved": "2024-09-28"
+      },
+      {
+        "name": "B-Services.be",
+        "last_resolved": "2024-10-01"
+      }
+    ]
+  }
+}

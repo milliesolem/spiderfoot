@@ -1,0 +1,32 @@
+[
+ {
+  "name": ".github",
+  "full_name": "ParrotSec/.github",
+  "html_url": "https://github.com/ParrotSec/.github",
+  "description": "Public profile and community information for ParrotOS",
+  "owner": {
+   "login": "ParrotSec",
+   "type": "Organization"
+  }
+ },
+ {
+  "name": "airgeddon",
+  "full_name": "ParrotSec/airgeddon",
+  "html_url": "https://github.com/ParrotSec/airgeddon",
+  "description": null,
+  "owner": {
+   "login": "ParrotSec",
+   "type": "Organization"
+  }
+ },
+ {
+  "name": "anonsurf",
+  "full_name": "ParrotSec/anonsurf",
+  "html_url": "https://github.com/ParrotSec/anonsurf",
+  "description": "parrot anonymous mode",
+  "owner": {
+   "login": "ParrotSec",
+   "type": "Organization"
+  }
+ }
+]

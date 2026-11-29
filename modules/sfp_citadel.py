@@ -12,9 +12,7 @@
 
 import json
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -29,18 +27,17 @@ class sfp_citadel(SpiderFootPlugin):
         'categories': ["Leaks, Dumps and Breaches"],
         'dataSource': {
             'website': "https://leak-lookup.com/",
-            'model': "FREE_AUTH_UNLIMITED",
+            'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://leak-lookup.com/api",
-                "https://leak-lookup.com/databases"
+                "https://leak-lookup.com/docs/search",
+                "https://leak-lookup.com/breaches"
             ],
             'apiKeyInstructions': [
-                "Visit https://leak-lookup.com",
+                "Visit https://leak-lookup.com/account/register",
                 "Register an account",
                 "Login to your account",
-                "Click on 'Account'",
-                "Click on 'API'",
-                "The API key is listed under 'API Key'"
+                "Visit https://leak-lookup.com/api",
+                "Your free public API key (10 requests per day) is listed there"
             ],
             'favIcon': "https://leak-lookup.com/favicon.png",
             'logo': "https://leak-lookup.com/favicon.png",
@@ -61,9 +58,13 @@ class sfp_citadel(SpiderFootPlugin):
         "timeout": 60
     }
     optdescs = {
-        "api_key": "Leak-Lookup API key. Without this you're limited to the public API.",
+        "api_key": "Leak-Lookup API key. Every account has a free public key, limited to 10 requests per day.",
         "timeout": "Custom timeout due to heavy traffic at times."
     }
+
+    # Errors after which no further query can succeed
+    # https://leak-lookup.com/docs/search#errors
+    FATAL_ERRORS = ["MISSING API KEY", "INVALID API KEY", "INACTIVE API KEY", "REQUEST LIMIT REACHED"]
 
     results = None
     errorState = False
@@ -88,18 +89,12 @@ class sfp_citadel(SpiderFootPlugin):
         return ["EMAILADDR_COMPROMISED"]
 
     # Query email address
-    # https://leak-lookup.com/api
-    def queryEmail(self, email):
-        apikey = self.opts['api_key']
-
-        if not apikey:
-            # Public API key
-            apikey = "3edfb5603418f101926c64ca5dd0e409"
-
+    # https://leak-lookup.com/docs/search
+    def queryEmail(self, email, retry=True):
         params = {
             'query': email.encode('raw_unicode_escape').decode("ascii", errors='replace'),
             'type': 'email_address',
-            'key': apikey
+            'key': self.opts['api_key']
         }
 
         res = self.sf.fetchUrl("https://leak-lookup.com/api/search",
@@ -107,20 +102,32 @@ class sfp_citadel(SpiderFootPlugin):
                                timeout=self.opts['timeout'],
                                useragent=self.opts['_useragent'])
 
-        if res['code'] == "429":
-            time.sleep(10)
-            return self.queryEmail(email)
-
         if res['content'] is None:
             self.debug('No response from Leak-Lookup.com')
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response: {e}")
+            data = None
 
-        return None
+        rate_limited = res['code'] == "429"
+        if isinstance(data, dict) and data.get('error') == 'true':
+            rate_limited = rate_limited or "RATE LIMIT REACHED" in str(data.get('message'))
+
+        # Searches are limited to 5 per minute
+        if rate_limited:
+            if not retry:
+                self.error("Leak-Lookup.com rate limit reached, skipping " + email)
+                return None
+            time.sleep(60)
+            return self.queryEmail(email, retry=False)
+
+        if not isinstance(data, dict):
+            return None
+
+        return data
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -131,6 +138,11 @@ class sfp_citadel(SpiderFootPlugin):
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
         if self.errorState:
+            return
+
+        if not self.opts['api_key']:
+            self.error("You enabled sfp_citadel but did not set an API key!")
+            self.errorState = True
             return
 
         # Don't look up stuff twice
@@ -150,12 +162,11 @@ class sfp_citadel(SpiderFootPlugin):
 
         if error == 'true':
             self.error(f"Error encountered processing {eventData}: {message}")
-            if "MISSING API" in message:
+            if any(fatal in str(message) for fatal in self.FATAL_ERRORS):
                 self.errorState = True
-                return
             return
 
-        if not message:
+        if not message or not isinstance(message, dict):
             return
 
         for site in message:

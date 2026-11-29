@@ -1,0 +1,41 @@
+{
+ "hash": "31c5543c1734d25c7206f5fd591525d0295bec6fe84ff82f946a34fe970a1e66",
+ "display_name": "Alex Morgan",
+ "profile_url": "https://gravatar.com/example",
+ "avatar_url": "https://0.gravatar.com/avatar/33252cd1f33526af53580fcb1736172f06e6716f32afdd1be19ec3096d15dea5",
+ "avatar_alt_text": "",
+ "location": "New York, USA",
+ "description": "I like playing hide and seek.",
+ "job_title": "Landscape Architect",
+ "company": "ACME Corp",
+ "verified_accounts": [
+  {"service_type": "tumblr", "service_label": "Tumblr", "service_icon": "https://gravatar.com/icons/tumblr-alt.svg", "url": "https://example.tumblr.com/", "is_hidden": false}
+ ],
+ "pronunciation": "Al-ex Mor-gan",
+ "pronouns": "She/They",
+ "timezone": "Europe/Bratislava",
+ "languages": [{"code": "en", "name": "English", "is_primary": true, "order": 1}],
+ "first_name": "Alex",
+ "last_name": "Morgan",
+ "is_organization": false,
+ "links": [{"label": "Personal Website", "url": "https://example.com"}],
+ "interests": [{"id": 1, "name": "photography", "slug": "1-photography"}],
+ "payments": {
+  "links": [],
+  "crypto_wallets": [
+   {"label": "ETH", "address": "0x52908400098527886E0F7030069857D2E4169EE7"},
+   {"label": "BTC", "address": "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"},
+   {"label": "DOGE", "address": "DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L"}
+  ]
+ },
+ "contact_info": {
+  "home_phone": "+1-555-555-0100",
+  "work_phone": "+1-555-555-0101",
+  "cell_phone": "+1-555-555-0102",
+  "email": "alex@example.com",
+  "contact_form": "https://example.com/contact-me"
+ },
+ "number_verified_accounts": 1,
+ "last_profile_edit": "2021-10-01T12:00:00Z",
+ "registration_date": "2021-10-01T12:00:00Z"
+}

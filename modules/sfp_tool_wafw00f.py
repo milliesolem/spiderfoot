@@ -13,7 +13,7 @@
 
 import json
 import os.path
-from subprocess import PIPE, Popen, TimeoutExpired
+from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin, SpiderFootHelpers
 
@@ -39,7 +39,7 @@ class sfp_tool_wafw00f(SpiderFootPlugin):
     }
 
     optdescs = {
-        'python_path': "Path to Python 3 interpreter to use for wafw00f. If just 'python3' then it must be in your $PATH.",
+        'python_path': "Path to Python 3 interpreter to use for wafw00f. If just 'python3' then it must be in your $PATH. Leave empty to run the wafw00f executable directly (e.g. a pipx install).",
         'wafw00f_path': "Path to the wafw00f executable file. Must be set."
     }
 
@@ -97,8 +97,9 @@ class sfp_tool_wafw00f(SpiderFootPlugin):
             self.error("Invalid input, refusing to run.")
             return
 
+        # -a: report every WAF that matches, -o- -f json: JSON list on stdout
+        # (wafw00f prefixes a bare host name with https://).
         args = [
-            self.opts['python_path'],
             exe,
             '-a',
             '-o-',
@@ -106,57 +107,76 @@ class sfp_tool_wafw00f(SpiderFootPlugin):
             'json',
             url
         ]
+        if self.opts['python_path']:
+            args.insert(0, self.opts['python_path'])
+
         try:
-            p = Popen(args, stdout=PIPE, stderr=PIPE)
-            stdout, stderr = p.communicate(input=None, timeout=300)
+            p = Popen(args, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)
+        except OSError as e:
+            self.error(f"Unable to run wafw00f: {e}")
+            self.errorState = True
+            return
+
+        try:
+            out, err = p.communicate(input=None, timeout=300)
         except TimeoutExpired:
             p.kill()
-            stdout, stderr = p.communicate()
+            p.communicate()
             self.debug(f"Timed out waiting for wafw00f to finish on {eventData}")
             return
-        except Exception as e:
-            self.error(f"Unable to run wafw00f: {e}")
-            return
+
+        stdout = (out or b'').decode('utf-8', errors='replace')
+        stderr = (err or b'').decode('utf-8', errors='replace')
 
         if p.returncode != 0:
             self.error(f"Unable to read wafw00f output\nstderr: {stderr}\nstdout: {stdout}")
             return
 
-        if not stdout:
+        if not stdout.strip():
             self.debug(f"wafw00f returned no output for {eventData}")
             return
 
         try:
             result_json = json.loads(stdout)
-        except Exception as e:
+        except ValueError as e:
             self.error(f"Could not parse wafw00f output as JSON: {e}\nstdout: {stdout}")
             return
 
-        if not result_json:
-            self.debug(f"wafw00f returned no output for {eventData}")
+        if not isinstance(result_json, list):
+            self.error(f"Unexpected wafw00f output for {eventData}: {stdout}")
+            return
+
+        # With -a, a "detected": false record (firewall and manufacturer
+        # "None") is added whenever the generic check finds nothing.
+        detected = [
+            waf for waf in result_json
+            if isinstance(waf, dict) and waf.get('detected')
+        ]
+
+        if not detected:
+            self.debug(f"wafw00f detected no WAF on {eventData}")
             return
 
         evt = SpiderFootEvent('RAW_RIR_DATA', json.dumps(result_json), self.__name__, event)
         self.notifyListeners(evt)
 
-        for waf in result_json:
-            if not waf:
-                continue
-
+        reported = list()
+        for waf in detected:
             firewall = waf.get('firewall')
-            if not firewall:
-                continue
-            if firewall == 'Generic':
+            if not firewall or firewall in ['Generic', 'None']:
                 continue
 
             manufacturer = waf.get('manufacturer')
-            if not manufacturer:
+            if not manufacturer or manufacturer in ['Unknown', 'None']:
                 continue
 
             software = ' '.join(filter(None, [manufacturer, firewall]))
 
-            if software:
-                evt = SpiderFootEvent('WEBSERVER_TECHNOLOGY', software, self.__name__, event)
-                self.notifyListeners(evt)
+            if software in reported:
+                continue
+            reported.append(software)
+
+            evt = SpiderFootEvent('WEBSERVER_TECHNOLOGY', software, self.__name__, event)
+            self.notifyListeners(evt)
 
 # End of sfp_tool_wafw00f class

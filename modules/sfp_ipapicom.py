@@ -29,11 +29,12 @@ class sfp_ipapicom(SpiderFootPlugin):
             'website': "https://ipapi.com/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://ipapi.com/documentation"
+                "https://docs.apilayer.com/ipapi/docs/api-documentation",
+                "https://docs.apilayer.com/ipapi/docs/getting-started"
             ],
             'apiKeyInstructions': [
                 "Visit https://ipapi.com/",
-                "Register a free account",
+                "Register a free account (100 lookups per month)",
                 "Browse to https://ipapi.com/dashboard",
                 "Your API Key will be listed under Your API Access Key",
             ],
@@ -78,11 +79,21 @@ class sfp_ipapicom(SpiderFootPlugin):
     def producedEvents(self):
         return [
             "GEOINFO",
+            "PHYSICAL_COORDINATES",
             "RAW_RIR_DATA"
         ]
 
+    # https://docs.apilayer.com/ipapi/docs/getting-started (error codes)
+    # Codes after which no further request can succeed with this key.
+    fatal_errors = {
+        101: "invalid or missing API key",
+        102: "inactive or blocked account",
+        104: "monthly request allowance used up",
+        105: "function not included in your subscription",
+    }
+
     def query(self, qry):
-        queryString = f"http://api.ipapi.com/api/{qry}?access_key={self.opts['api_key']}"
+        queryString = f"https://api.ipapi.com/api/{qry}?access_key={self.opts['api_key']}"
 
         res = self.sf.fetchUrl(queryString,
                                timeout=self.opts['_fetchtimeout'],
@@ -90,17 +101,36 @@ class sfp_ipapicom(SpiderFootPlugin):
         time.sleep(1.5)
 
         if res['code'] == "429":
-            self.error("You are being rate-limited by IP-API.com.")
+            self.error("You are being rate-limited by ipapi.com.")
             self.errorState = True
             return None
+
         if res['content'] is None:
             self.info(f"No ipapi.com data found for {qry}")
             return None
+
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response: {e}")
             return None
+
+        if not isinstance(data, dict):
+            self.debug(f"Unexpected response from ipapi.com for {qry}")
+            return None
+
+        # Errors come back as {"success": false, "error": {"code": .., "type": .., "info": ..}}
+        if data.get('success') is False:
+            error = data.get('error') or {}
+            code = error.get('code')
+            if code in self.fatal_errors:
+                self.error(f"ipapi.com error {code} ({error.get('type')}): {self.fatal_errors[code]}.")
+                self.errorState = True
+            else:
+                self.debug(f"ipapi.com could not look up {qry}: {error.get('type')} {error.get('info')}")
+            return None
+
+        return data
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -133,11 +163,11 @@ class sfp_ipapicom(SpiderFootPlugin):
             evt = SpiderFootEvent('GEOINFO', location, self.__name__, event)
             self.notifyListeners(evt)
 
-            if data.get('latitude') and data.get('longitude'):
+            if data.get('latitude') is not None and data.get('longitude') is not None:
                 evt = SpiderFootEvent("PHYSICAL_COORDINATES", f"{data.get('latitude')}, {data.get('longitude')}", self.__name__, event)
                 self.notifyListeners(evt)
 
-            evt = SpiderFootEvent('RAW_RIR_DATA', str(data), self.__name__, event)
+            evt = SpiderFootEvent('RAW_RIR_DATA', json.dumps(data), self.__name__, event)
             self.notifyListeners(evt)
 
 

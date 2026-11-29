@@ -1,0 +1,10 @@
+id 55443
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+example.com. IN MX
+;ANSWER
+example.com. 180 IN MX 0 .
+;AUTHORITY
+;ADDITIONAL

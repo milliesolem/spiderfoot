@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # -------------------------------------------------------------------------------
 # Name:         sfp_botvrij
-# Purpose:      Check if a domain is malicious according to botvrij.eu.
+# Purpose:      Check if a domain or IP address is malicious according to botvrij.eu.
 #
 # Author:       steve@binarypool.com
 #
@@ -17,16 +17,19 @@ class sfp_botvrij(SpiderFootPlugin):
 
     meta = {
         'name': "botvrij.eu",
-        'summary': "Check if a domain is malicious according to botvrij.eu.",
+        'summary': "Check if a domain or IP address is malicious according to botvrij.eu.",
         'flags': [],
         'useCases': ["Investigate", "Passive"],
         'categories': ["Reputation Systems"],
         'dataSource': {
-            'website': "https://botvrij.eu/",
+            'website': "https://www.botvrij.eu/",
             'model': "FREE_NOAUTH_UNLIMITED",
+            'references': [
+                "https://www.botvrij.eu/data/",
+            ],
             'description': "Botvrij.eu provides different sets "
-                " of open source IOCs that you can use in your "
-                " security devices to detect possible malicious activity.\n"
+                "of open source IOCs that you can use in your "
+                "security devices to detect possible malicious activity.\n"
                 "The information contains network info (IPs), file hashes,"
                 " file paths, domain names, URLs.",
         }
@@ -44,6 +47,13 @@ class sfp_botvrij(SpiderFootPlugin):
         'cacheperiod': "Hours to cache list data before re-fetching."
     }
 
+    # botvrij.eu IOC lists ("value # type - source (event id)" per line).
+    # The older /data/blocklist/ CSVs have not been updated since 2021.
+    # ip-dst holds C2/destination addresses, ip-src attacker source addresses.
+    LIST_URL = "https://www.botvrij.eu/data/ioclist.{}"
+    HOST_LISTS = ['domain', 'hostname']
+    IP_LISTS = ['ip-dst', 'ip-src']
+
     results = None
     errorState = False
 
@@ -60,6 +70,8 @@ class sfp_botvrij(SpiderFootPlugin):
             "INTERNET_NAME",
             "AFFILIATE_INTERNET_NAME",
             "CO_HOSTED_SITE",
+            "IP_ADDRESS",
+            "AFFILIATE_IPADDR",
         ]
 
     def producedEvents(self):
@@ -67,75 +79,88 @@ class sfp_botvrij(SpiderFootPlugin):
             "BLACKLISTED_INTERNET_NAME",
             "BLACKLISTED_AFFILIATE_INTERNET_NAME",
             "BLACKLISTED_COHOST",
+            "BLACKLISTED_IPADDR",
+            "BLACKLISTED_AFFILIATE_IPADDR",
             "MALICIOUS_INTERNET_NAME",
             "MALICIOUS_AFFILIATE_INTERNET_NAME",
             "MALICIOUS_COHOST",
+            "MALICIOUS_IPADDR",
+            "MALICIOUS_AFFILIATE_IPADDR",
         ]
 
-    def queryBlacklist(self, target):
-        blacklist = self.retrieveBlacklist()
+    def queryBlacklist(self, target, listTypes):
+        """Look a host name or IP address up in the given botvrij.eu IOC lists.
 
-        if not blacklist:
-            return False
+        Returns:
+            str: URL of the list the target was found in, or None
+        """
+        for listType in listTypes:
+            blacklist = self.retrieveBlacklist(listType)
 
-        if target.lower() in blacklist:
-            self.debug(f"Host name {target} found in botvrij.eu blacklist.")
-            return True
+            if self.errorState:
+                return None
 
-        return False
+            if blacklist and target.lower() in blacklist:
+                self.debug(f"{target} found in botvrij.eu {listType} list.")
+                return self.LIST_URL.format(listType)
 
-    def retrieveBlacklist(self):
-        blacklist = self.sf.cacheGet('botvrij', 24)
+        return None
+
+    def retrieveBlacklist(self, listType):
+        cacheName = f"botvrij_{listType}"
+        blacklist = self.sf.cacheGet(cacheName, self.opts.get('cacheperiod', 18))
 
         if blacklist is not None:
             return self.parseBlacklist(blacklist)
 
+        url = self.LIST_URL.format(listType)
         res = self.sf.fetchUrl(
-            "https://www.botvrij.eu/data/blocklist/blocklist_full.csv",
+            url,
             timeout=self.opts['_fetchtimeout'],
             useragent=self.opts['_useragent'],
         )
 
         if res['code'] != "200":
-            self.error(f"Unexpected HTTP response code {res['code']} from botvrij.eu.")
+            self.error(f"Unexpected HTTP response code {res['code']} from {url}")
             self.errorState = True
             return None
 
         if res['content'] is None:
-            self.error("Received no content from botvrij.eu")
+            self.error(f"Received no content from {url}")
             self.errorState = True
             return None
 
-        self.sf.cachePut("botvrij", res['content'])
+        self.sf.cachePut(cacheName, res['content'])
 
         return self.parseBlacklist(res['content'])
 
     def parseBlacklist(self, blacklist):
-        """Parse plaintext blacklist
+        """Parse a botvrij.eu IOC list
 
         Args:
-            blacklist (str): plaintext blacklist from botvrij.eu
+            blacklist (str): botvrij.eu ioclist.<type> file
 
         Returns:
-            list: list of blacklisted host names
+            set: lower-case listed values (host names or IP addresses)
         """
-        hosts = list()
+        values = set()
 
         if not blacklist:
-            return hosts
+            return values
 
         for line in blacklist.split('\n'):
+            line = line.strip()
             if not line:
                 continue
             if line.startswith('#'):
                 continue
-            host = line.strip().split(",")[0].lower()
+            value = line.split(" #")[0].strip().lower()
             # Note: Validation with sf.validHost() is too slow to use here
-            # if not self.sf.validHost(host, self.opts['_internettlds']):
-            #    continue
-            hosts.append(host)
+            if not value:
+                continue
+            values.add(value)
 
-        return hosts
+        return values
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -153,29 +178,43 @@ class sfp_botvrij(SpiderFootPlugin):
         self.results[eventData] = True
 
         if eventName == "INTERNET_NAME":
+            lists = self.HOST_LISTS
             malicious_type = "MALICIOUS_INTERNET_NAME"
             blacklist_type = "BLACKLISTED_INTERNET_NAME"
         elif eventName == "AFFILIATE_INTERNET_NAME":
             if not self.opts.get('checkaffiliates', False):
                 return
+            lists = self.HOST_LISTS
             malicious_type = "MALICIOUS_AFFILIATE_INTERNET_NAME"
             blacklist_type = "BLACKLISTED_AFFILIATE_INTERNET_NAME"
         elif eventName == "CO_HOSTED_SITE":
             if not self.opts.get('checkcohosts', False):
                 return
+            lists = self.HOST_LISTS
             malicious_type = "MALICIOUS_COHOST"
             blacklist_type = "BLACKLISTED_COHOST"
+        elif eventName == "IP_ADDRESS":
+            lists = self.IP_LISTS
+            malicious_type = "MALICIOUS_IPADDR"
+            blacklist_type = "BLACKLISTED_IPADDR"
+        elif eventName == "AFFILIATE_IPADDR":
+            if not self.opts.get('checkaffiliates', False):
+                return
+            lists = self.IP_LISTS
+            malicious_type = "MALICIOUS_AFFILIATE_IPADDR"
+            blacklist_type = "BLACKLISTED_AFFILIATE_IPADDR"
         else:
             self.debug(f"Unexpected event type {eventName}, skipping")
             return
 
         self.debug(f"Checking maliciousness of {eventData} ({eventName}) with botvrij.eu")
 
-        if not self.queryBlacklist(eventData):
+        url = self.queryBlacklist(eventData, lists)
+
+        if not url:
             return
 
-        url = "https://www.botvrij.eu/data/blocklist/blocklist_full.csv"
-        text = f"botvrij.eu Domain Blocklist [{eventData}]\n<SFURL>{url}</SFURL>"
+        text = f"botvrij.eu IOC List [{eventData}]\n<SFURL>{url}</SFURL>"
 
         evt = SpiderFootEvent(malicious_type, text, self.__name__, event)
         self.notifyListeners(evt)

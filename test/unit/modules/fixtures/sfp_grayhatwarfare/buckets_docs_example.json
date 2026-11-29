@@ -1,0 +1,22 @@
+{
+  "query": {
+    "keywords": "photos",
+    "exact": false,
+    "start": 0,
+    "limit": 1000,
+    "type": "aws",
+    "order": "fileCount",
+    "direction": "asc"
+  },
+  "meta": {
+    "results": 1
+  },
+  "buckets": [
+    {
+      "id": 1,
+      "bucket": "1.photos.s3-us-west-1.amazonaws.com",
+      "fileCount": 0,
+      "type": "aws"
+    }
+  ]
+}

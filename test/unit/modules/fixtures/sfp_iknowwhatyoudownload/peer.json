@@ -1,0 +1,38 @@
+{
+  "ip": "192.0.2.10",
+  "isp": "Example Broadband",
+  "hasPorno": false,
+  "hasChildPorno": false,
+  "staticIP": false,
+  "geoData": {"country": "US", "city": "Example City", "latitude": 40.0, "longitude": -75.0},
+  "contents": [
+    {
+      "category": "Movies",
+      "imdbId": "tt0000001",
+      "name": "Example Movie",
+      "startDate": "2026-11-20T10:15:00.000Z",
+      "endDate": "2026-11-21T08:40:00.000Z",
+      "torrent": {
+        "infohash": "0123456789abcdef0123456789abcdef01234567",
+        "name": "Example.Movie.2026.1080p.WEB",
+        "size": 2147483648,
+        "dateAdded": "2026-11-19T00:00:00.000Z",
+        "alive": true,
+        "imdbId": "tt0000001"
+      },
+      "childPorno": false
+    },
+    {
+      "category": "Software",
+      "name": "Example Tool",
+      "startDate": "2026-11-25T12:00:00.000Z",
+      "torrent": {
+        "infohash": "89abcdef0123456789abcdef0123456789abcdef",
+        "name": "Example.Tool.v2.zip",
+        "size": 10485760,
+        "alive": true
+      },
+      "childPorno": false
+    }
+  ]
+}

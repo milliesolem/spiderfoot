@@ -1,0 +1,89 @@
+{
+ "ip": "185.220.101.1",
+ "business_service_intelligence": {
+  "found": false,
+  "trust_level": ""
+ },
+ "internet_scanner_intelligence": {
+  "classification": "malicious",
+  "first_seen": "2019-05-03",
+  "last_seen": "2026-11-28",
+  "last_seen_timestamp": "2025-01-15T12:30:45Z",
+  "last_seen_malicious": "2026-08-14T18:45:30Z",
+  "last_seen_suspicious": "2026-08-14T19:23:31Z",
+  "last_seen_benign": "2026-08-14T19:24:57Z",
+  "found": true,
+  "actor": "unknown",
+  "spoofable": true,
+  "cves": [
+   "CVE-2020-1234",
+   "CVE-2021-2345"
+  ],
+  "source_workspaces": [
+   "greynoise",
+   "community"
+  ],
+  "tor": true,
+  "vpn": false,
+  "vpn_service": "",
+  "metadata": {
+   "mobile": false,
+   "source_country": "Germany",
+   "source_country_code": "DE",
+   "source_city": "Frankfurt am Main",
+   "region": "Hesse",
+   "organization": "CIA TRIAD SECURITY LLC",
+   "rdns": "",
+   "asn": "AS208294",
+   "asn_subnet": "203.0.113.0/24",
+   "category": "education",
+   "os": "Linux 2.2-3.x",
+   "destination_countries": [
+    "Germany"
+   ],
+   "destination_country_codes": [
+    "Germany"
+   ],
+   "destination_cities": [
+    "Berlin"
+   ],
+   "destination_asns": [
+    "AS1234"
+   ],
+   "single_destination": true,
+   "carrier": "AIS",
+   "datacenter": "us-west-1",
+   "domain": "example.com",
+   "rdns_parent": "example.com",
+   "rdns_validated": true,
+   "latitude": 37.7749,
+   "longitude": -122.4194,
+   "sensor_count": 10,
+   "sensor_hits": 10
+  },
+  "tags": [
+   {
+    "id": "ef0cc90d-d80c-436f-92c5-3d8f8665c9ac",
+    "slug": "mirai",
+    "name": "Mirai",
+    "category": "worm",
+    "intention": "malicious",
+    "description": "This IP address exhibits behavior that indicates it is infected with Mirai or a Mirai-like variant of malware.",
+    "references": [
+     "https://en.wikipedia.org/wiki/Mirai_(malware)"
+    ],
+    "recommend_block": false,
+    "cves": [],
+    "created": "2020-04-07",
+    "updated_at": "2026-02-10T15:59:49Z"
+   }
+  ]
+ },
+ "request_metadata": {
+  "restricted_fields": [
+   "ip",
+   "cve",
+   "destination_cities"
+  ]
+ }
+}

@@ -1,0 +1,43 @@
+{
+  "address": "101.200.81.187",
+  "lookup_results": {
+    "start_time": "2019-03-11T09:30:37.094Z",
+    "detected_by": 1,
+    "sources": [
+      {
+        "provider": "zeustracker.abuse.ch",
+        "assessment": "botnet, zeus",
+        "detect_time": "2019-03-08T09:33:58.303966Z",
+        "update_time": "2019-03-08T09:33:58.560775",
+        "status": 1
+      },
+      {
+        "provider": "webroot.com",
+        "assessment": "trustworthy",
+        "category": "Business and Economy;Computer and Internet Info",
+        "detect_time": "",
+        "update_time": "2020-11-20T16:25:30.772Z",
+        "status": 0
+      },
+      {
+        "provider": "danger.rulez.sk",
+        "assessment": "",
+        "detect_time": "",
+        "update_time": "2019-03-11T09:30:37.094Z",
+        "status": 5
+      },
+      {
+        "provider": "reputation.alienvault.com",
+        "assessment": "",
+        "detect_time": "",
+        "update_time": "",
+        "status": 3
+      }
+    ]
+  },
+  "geo_info": {
+    "country": {"code": "CN", "name": "China"},
+    "city": {"name": "Beijing"},
+    "location": {"latitude": 39.9289, "longitude": 116.3883}
+  }
+}

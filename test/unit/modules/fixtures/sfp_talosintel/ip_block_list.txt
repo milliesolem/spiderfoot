@@ -1,0 +1,7 @@
+# Synthetic sample in the plain-text format of the Talos IP block list:
+# one IPv4 address per line (TEST-NET addresses only).
+192.0.2.10
+198.51.100.7
+203.0.113.99
+
+not-an-ip

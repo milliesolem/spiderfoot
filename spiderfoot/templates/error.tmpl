@@ -1,7 +1,10 @@
 <%include file="HEADER.tmpl"/>
-<div class="alert alert-danger">
-<h4>${message}</h4>
-<br><br>
-Please go back and try again. If you're pretty sure this is a bug, please contact the support mailing list at <a href=mailto:support@spiderfoot.net>support@spiderfoot.net</a>.
+<main class="page error">
+<h1>${message}</h1>
+<p>Go back and try again. If you think this is a bug, report it with the steps that led here.</p>
+<div class="actions">
+<a class="btn" href="${docroot}/">Scans</a>
+<a class="btn quiet" href="${docroot}/newscan">New scan</a>
 </div>
+</main>
 <%include file="FOOTER.tmpl"/>

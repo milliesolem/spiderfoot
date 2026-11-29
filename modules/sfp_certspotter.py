@@ -12,10 +12,9 @@
 
 import base64
 import json
+import textwrap
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -24,20 +23,21 @@ class sfp_certspotter(SpiderFootPlugin):
     meta = {
         'name': "CertSpotter",
         'summary': "Gather information about SSL certificates from SSLMate CertSpotter API.",
-        'flags': ["apikey"],
+        'flags': ["apikey-optional"],
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Crawling and Scanning"],
         'dataSource': {
             'website': "https://sslmate.com/certspotter/",
-            'model': "FREE_AUTH_LIMITED",
+            'model': "FREE_NOAUTH_LIMITED",
             'references': [
                 "https://sslmate.com/help/reference/ct_search_api_v1"
             ],
             'apiKeyInstructions': [
+                "An API key is optional: without one SSLMate allows a small number of queries per hour for personal or evaluation use",
                 "Visit https://sslmate.com/signup?for=ct_search_api",
                 "Register a new account with an email",
-                "Navigate to https://sslmate.com/account/",
-                "The API key is listed under 'API Credentials'",
+                "Navigate to https://sslmate.com/account/api_keys",
+                "Create or copy an API key",
             ],
             "favIcon": "https://sslmate.com/assets/@faafe50b54dfb91476c01374043f217c.png",
             "logo": "https://sslmate.com/assets/@995de4b3fc64525a0c960b570432bcaf.png",
@@ -56,18 +56,20 @@ class sfp_certspotter(SpiderFootPlugin):
 
     # Option descriptions
     optdescs = {
-        'api_key': 'CertSpotter API key.',
+        'api_key': 'Optional CertSpotter API key. Raises the hourly query limit.',
         'verify': "Verify certificate subject alternative names resolve.",
         'max_pages': "Maximum number of pages of results to fetch.",
         'certexpiringdays': 'Number of days in the future a certificate expires to consider it as expiring.'
     }
 
     results = None
+    reported = None
     errorState = False
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.reported = self.tempStorage()
         self.errorState = False
 
         for opt in userOpts.keys():
@@ -87,7 +89,6 @@ class sfp_certspotter(SpiderFootPlugin):
             'CO_HOSTED_SITE_DOMAIN',
             'SSL_CERTIFICATE_ISSUED',
             'SSL_CERTIFICATE_ISSUER',
-            'SSL_CERTIFICATE_MISMATCH',
             'SSL_CERTIFICATE_EXPIRED',
             'SSL_CERTIFICATE_EXPIRING',
             'SSL_CERTIFICATE_RAW',
@@ -96,22 +97,28 @@ class sfp_certspotter(SpiderFootPlugin):
 
     # Query CertSpotter issuances API endpoint
     def queryIssuances(self, domain, after=None):
-        params = {
-            'domain': domain.encode('raw_unicode_escape').decode("ascii", errors='replace'),
-            'include_subdomains': 'true',
-            'match_wildcards': 'true',
-            'after': (after or '')
-        }
+        params = [
+            ('domain', domain.encode('raw_unicode_escape').decode("ascii", errors='replace')),
+            ('include_subdomains', 'true'),
+            ('match_wildcards', 'true'),
+            ('expand', 'dns_names'),
+            ('expand', 'issuer'),
+            ('expand', 'cert_der'),
+        ]
 
-        expand = '&expand='.join(['dns_names', 'issuer', 'cert'])
+        if after:
+            params.append(('after', after))
 
         headers = {
             'Accept': 'application/json',
-            'Authorization': "Basic " + base64.b64encode(f"{self.opts['api_key']}:".encode('utf-8')).decode('utf-8')
         }
 
+        # Unauthenticated queries are allowed at a lower hourly rate.
+        if self.opts['api_key']:
+            headers['Authorization'] = "Basic " + base64.b64encode(f"{self.opts['api_key']}:".encode('utf-8')).decode('utf-8')
+
         res = self.sf.fetchUrl(
-            f"https://api.certspotter.com/v1/issuances?{urllib.parse.urlencode(params)}&expand={expand}",
+            f"https://api.certspotter.com/v1/issuances?{urllib.parse.urlencode(params)}",
             headers=headers,
             timeout=15,
             useragent=self.opts['_useragent'],
@@ -120,26 +127,47 @@ class sfp_certspotter(SpiderFootPlugin):
         # Free plan - 1,000 single-hostname queries / hour; 100 full-domain queries / hour
         time.sleep(1)
 
-        if res['content'] is None:
+        return self.parseApiResponse(res)
+
+    def parseApiResponse(self, res: dict):
+        if not res or res['content'] is None:
             self.debug('No response from CertSpotter API')
             return None
 
-        if res['code'] == '429':
-            self.error("You are being rate-limited by CertSpotter")
-            self.errorState = True
-            return None
-
         if res['code'] != '200':
-            self.error(f"Unexpected HTTP response code {res['code']} from CertSpotter")
+            # Errors are JSON objects: {"code": "rate_limited", "message": "..."}
+            try:
+                err = json.loads(res['content'])
+                message = f"{err.get('code')}: {err.get('message')}"
+            except Exception:
+                message = f"HTTP response code {res['code']}"
+
+            if res['code'] == '429':
+                self.error(f"You are being rate-limited by CertSpotter ({message})")
+            elif res['code'] in ['401', '402', '403']:
+                self.error(f"CertSpotter rejected the API key ({message})")
+            else:
+                self.error(f"Unexpected response from CertSpotter ({message})")
+
             self.errorState = True
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response: {e}")
+            return None
 
-        return None
+        if not isinstance(data, list):
+            self.debug("Unexpected response from CertSpotter: expected a list of issuances")
+            return None
+
+        return data
+
+    @staticmethod
+    def derToPem(der_b64):
+        body = "\n".join(textwrap.wrap(der_b64, 64))
+        return f"-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----\n"
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -151,11 +179,6 @@ class sfp_certspotter(SpiderFootPlugin):
             return
 
         if self.errorState:
-            return
-
-        if self.opts['api_key'] == "":
-            self.error(f"You enabled {self.__class__.__name__} but did not set an API key!")
-            self.errorState = True
             return
 
         self.results[eventData] = True
@@ -184,24 +207,30 @@ class sfp_certspotter(SpiderFootPlugin):
             self.notifyListeners(evt)
 
             for result in data:
+                if not isinstance(result, dict):
+                    continue
+
                 cert_hosts = result.get('dns_names')
 
-                if cert_hosts:
+                if isinstance(cert_hosts, list):
                     for d in cert_hosts:
-                        if d != eventData:
-                            hosts.append(d.replace("*.", ""))
+                        if isinstance(d, str):
+                            hosts.append(d.lower().replace("*.", ""))
 
-                if result.get('cert') is None:
+                # cert_der replaces the deprecated cert.data field.
+                der = result.get('cert_der') or (result.get('cert') or {}).get('data')
+
+                if not der:
                     self.debug('Response data contains no certificate data')
                     continue
 
                 try:
-                    rawcert = "-----BEGIN CERTIFICATE-----\n"
-                    rawcert += result.get('cert').get('data')
-                    rawcert += "\n-----END CERTIFICATE-----\n"
-                    cert = self.sf.parseCert(rawcert, eventData, self.opts['certexpiringdays'])
+                    cert = self.sf.parseCert(self.derToPem(der), eventData, self.opts['certexpiringdays'])
                 except Exception as e:
                     self.info(f"Error parsing certificate: {e}")
+                    continue
+
+                if not cert:
                     continue
 
                 if not cert.get('text'):
@@ -220,7 +249,7 @@ class sfp_certspotter(SpiderFootPlugin):
                     self.notifyListeners(evt)
 
                 for san in set(cert.get('altnames', list())):
-                    hosts.append(san.replace("*.", ""))
+                    hosts.append(san.lower().replace("*.", ""))
 
                 if cert.get('expired'):
                     evt = SpiderFootEvent("SSL_CERTIFICATE_EXPIRED", cert.get('expirystr', 'Unknown'), self.__name__, event)
@@ -233,7 +262,7 @@ class sfp_certspotter(SpiderFootPlugin):
                     continue
 
             # "To retrieve additional issuances, take the id field of the last issuance and pass it to the issuances endpoint in the after parameter"
-            last_id = data[-1].get('id')
+            last_id = data[-1].get('id') if isinstance(data[-1], dict) else None
 
             if last_id is None:
                 break
@@ -248,8 +277,11 @@ class sfp_certspotter(SpiderFootPlugin):
             if self.checkForStop():
                 return
 
-            if domain in self.results:
+            # Names already reported, including the queried domain itself
+            if domain == eventData.lower() or domain in self.results or domain in self.reported:
                 continue
+
+            self.reported[domain] = True
 
             if self.getTarget().matches(domain, includeChildren=True, includeParents=True):
                 evt_type = 'INTERNET_NAME'

@@ -1,0 +1,28 @@
+{
+ "request": "GET https://www.youtube.com/@YouTube (Chrome UA, no cookies) from Hetzner FI",
+ "response_headers": {
+  "status_line": "HTTP/2 302 ",
+  "location": [
+   "https://consent.youtube.com/m?continue=https%3A%2F%2Fwww.youtube.com%2F%40YouTube%3Fcbrd%3D1&gl=FI&m=0&pc=yt&cm=2&hl=fi&src=1"
+  ],
+  "set-cookie": [
+   "SOCS=CAAaBgiA1q3YBg; Domain=.youtube.com; Expires=Wed, 29-Dec-2027 05:56:28 GMT; Path=/; Secure; SameSite=lax",
+   "__Secure-YENID=Cv4BCAYSsAEBt7mkNrL4LigaruJTJWrrEUzgf6A2KfYrTIStR5CJhncYRqPicJsqVEuY8YB3arC_PF0MrWo1tIvBfGDzC97JPIJP7OgC-2DPiIDXVdAED2TVbnn7LYqkrxPzQTmPnpR5diYg9Du1P4ZpXvozYFrbLj4E3ldbN3tqpHbWxCbTWqY-5",
+   "YSC=ygu8LrrmKSM; Domain=.youtube.com; Path=/; Secure; HttpOnly; SameSite=none; Partitioned",
+   "__Secure-YEC=Cgt6Zm5hcjlwbC1ucyiL_a7YBjIsCgJGSRImEiISIAsMDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSosICRIAWLaAgrXAkN2NEJDQVlTc0FFQnQ3bWtOckw0TGlnYXJ1SlRKV3JyRVV6Z2Y2QTJLZllyVElTdFI1Q0pobmNZUnFQaWNKc3FWRXV",
+   "VISITOR_PRIVACY_METADATA=CgJGSRImEiISIAsMDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSosICQ%3D; Domain=.youtube.com; Expires=Wed, 29-Dec-2027 05:56:28 GMT; Path=/; Secure; HttpOnly; SameSite=none; Partitione",
+   "VISITOR_INFO1_LIVE=; Domain=.youtube.com; Expires=Mon, 04-Mar-2024 05:56:28 GMT; Path=/; Secure; HttpOnly; SameSite=none",
+   "VISITOR_INFO1_LIVE=; Domain=.youtube.com; Expires=Mon, 04-Mar-2024 05:56:28 GMT; Path=/; Secure; HttpOnly; SameSite=none; Partitioned"
+  ]
+ },
+ "second_request_with_server_set_SOCS_cookie": "still 302 to consent.youtube.com",
+ "same_for": [
+  "/@GoogleDevelopers",
+  "/@sfzq9x7kq2noexist (non-existent)",
+  "/channel/UCBR8-60-B28hp2BmDPdntcQ",
+  "/c/YouTube",
+  "/user/YouTube",
+  "m.youtube.com/@YouTube (-> www ?app=desktop -> consent)"
+ ],
+ "followed_page_title": "Ennen kuin jatkat YouTubeen"
+}

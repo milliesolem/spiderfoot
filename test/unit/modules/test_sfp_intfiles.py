@@ -1,12 +1,16 @@
-import pytest
+# Fixtures (test/unit/modules/fixtures/sfp_intfiles/):
+#   links_docker.txt - the first six URLs are internal links captured from
+#   https://www.docker.com/ on 2026-11-29 (the host name contains ".doc", which
+#   the old substring check reported as an interesting file); the document and
+#   archive URLs after them are realistic additions in the same URL layout.
 import unittest
 
 from modules.sfp_intfiles import sfp_intfiles
 from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
+from test.unit.modules.harness import ModuleHarness, fixture_text
 
 
-@pytest.mark.usefixtures
 class TestModuleIntfiles(unittest.TestCase):
 
     def test_opts(self):
@@ -99,3 +103,38 @@ class TestModuleIntfiles(unittest.TestCase):
         result = module.handleEvent(evt)
 
         self.assertIsNone(result)
+
+    def test_handleEvent_docker_links_emit_only_document_and_archive_urls(self):
+        links = fixture_text('sfp_intfiles/links_docker.txt').split()
+        with ModuleHarness(sfp_intfiles, self.default_options, target_value='docker.com', target_type='INTERNET_NAME') as h:
+            for link in links:
+                h.run('LINKED_URL_INTERNAL', link)
+
+            self.assertEqual({'INTERESTING_FILE'}, h.types())
+            self.assertEqual([
+                'https://www.docker.com/app/uploads/2025/03/docker-state-of-app-dev-2025.pdf',
+                'https://www.docker.com/app/uploads/2024/06/Docker-Brand-Guidelines.zip',
+                'https://www.docker.com/download.php?file=docker-desktop-onboarding.pptx',
+                'https://www.docker.com/app/uploads/2025/01/subprocessor-list.docx#page=2',
+                'https://www.docker.com/app/uploads/2025/01/subprocessor-list.DOCX?ver=3',
+            ], h.data('INTERESTING_FILE'))
+            self.assertEqual([], h.requests)
+
+    def test_handleEvent_host_name_containing_extension_is_not_a_file(self):
+        with ModuleHarness(sfp_intfiles, self.default_options, target_value='docker.com') as h:
+            self.assertEqual([], h.run('LINKED_URL_INTERNAL', 'https://www.docker.com/resources/'))
+            self.assertEqual([], h.run('LINKED_URL_INTERNAL', 'https://www.zipcar.docker.com/'))
+            self.assertEqual([], h.emitted())
+
+    def test_handleEvent_docx_is_reported_once_not_also_as_doc(self):
+        with ModuleHarness(sfp_intfiles, self.default_options) as h:
+            events = h.run('LINKED_URL_INTERNAL', 'https://spiderfoot.net/files/report.docx')
+            self.assertEqual(['INTERESTING_FILE'], [e.eventType for e in events])
+            self.assertEqual('https://spiderfoot.net/files/report.docx', events[0].data)
+            self.assertEqual('LINKED_URL_INTERNAL', events[0].sourceEvent.eventType)
+
+    def test_handleEvent_respects_configured_extensions(self):
+        with ModuleHarness(sfp_intfiles, self.default_options, opts={'fileexts': ['key']}) as h:
+            h.run('LINKED_URL_INTERNAL', 'https://spiderfoot.net/slides/deck.key')
+            h.run('LINKED_URL_INTERNAL', 'https://spiderfoot.net/files/report.pdf')
+            self.assertEqual(['https://spiderfoot.net/slides/deck.key'], h.data('INTERESTING_FILE'))

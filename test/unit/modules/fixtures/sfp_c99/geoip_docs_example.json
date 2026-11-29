@@ -1,0 +1,12 @@
+{
+ "success": true,
+ "ip": "1.1.1.1",
+ "hostname": "one.one.one.one",
+ "records": {
+  "country_code": "Unknown",
+  "country_name": "Unknown",
+  "isp": "Cloudflare, Inc",
+  "organization": "CLOUDFLARENET",
+  "asn": "AS13335"
+ }
+}

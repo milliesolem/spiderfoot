@@ -14,11 +14,9 @@
 
 import json
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
 
-from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
 
 class sfp_keybase(SpiderFootPlugin):
@@ -34,6 +32,7 @@ class sfp_keybase(SpiderFootPlugin):
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
                 "https://keybase.io/docs/api/1.0/call/user/lookup",
+                "https://keybase.io/docs/api/1.0/user_objects",
             ],
             'favIcon': "https://keybase.io/images/icons/icon-keybase-logo-48.png",
             'logo': "https://keybase.io/images/icons/icon-keybase-logo-48.png",
@@ -51,9 +50,13 @@ class sfp_keybase(SpiderFootPlugin):
     results = None
     errorState = False
 
+    # Only request the parts of the user object that are parsed (documented "fields" filter)
+    fields = "basics,profile,proofs_summary,cryptocurrency_addresses,public_keys"
+
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -75,7 +78,7 @@ class sfp_keybase(SpiderFootPlugin):
             qry (str): username
 
         Returns:
-            str: Search results as JSON string
+            list: user objects ("them"), None on error
         """
         if not selector:
             return None
@@ -84,7 +87,8 @@ class sfp_keybase(SpiderFootPlugin):
             return None
 
         params = {
-            selector: qry.encode('raw_unicode_escape').decode("ascii", errors='replace')
+            selector: qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
+            'fields': self.fields
         }
 
         headers = {
@@ -94,7 +98,7 @@ class sfp_keybase(SpiderFootPlugin):
         res = self.sf.fetchUrl(
             'https://keybase.io/_/api/1.0/user/lookup.json?' + urllib.parse.urlencode(params),
             headers=headers,
-            timeout=15,
+            timeout=self.opts['_fetchtimeout'],
             useragent=self.opts['_useragent']
         )
 
@@ -110,11 +114,19 @@ class sfp_keybase(SpiderFootPlugin):
             self.debug(f"Error processing JSON response: {e}")
             return None
 
+        if not isinstance(content, dict):
+            return None
+
         status = content.get('status')
-        if not status:
+        if not isinstance(status, dict):
             return None
 
         code = status.get('code')
+
+        if code == 100:
+            # INPUT_ERROR: not a syntactically valid Keybase username or domain
+            self.debug(f"Keybase rejected {selector} {qry}: {status.get('desc')}")
+            return None
 
         if code != 0:
             self.error(f"Unexpected JSON response code reply from Keybase: {code}")
@@ -144,17 +156,26 @@ class sfp_keybase(SpiderFootPlugin):
 
         # Extract username if a Keybase link is received
         if eventName == "LINKED_URL_EXTERNAL":
-            linkRegex = r"^https?://keybase.io\/[A-Za-z0-9\-_\.]+"
+            linkRegex = r"^https?://keybase\.io/([A-Za-z0-9_]+)(?:[/?#]|$)"
             links = re.findall(linkRegex, eventData)
 
             if len(links) == 0:
                 self.debug(f"Skipping URL {eventData}, as not a keybase link")
                 return
 
-            userName = links[0].split("/")[3]
+            userName = links[0]
+
+            if userName.lower() in ['docs', 'blog', 'download', 'jobs', 'team', 'login', 'signup']:
+                self.debug(f"Skipping URL {eventData}, as not a keybase profile")
+                return
 
             data = self.query('usernames', userName)
         elif eventName == "USERNAME":
+            # Keybase usernames are 2 to 16 letters, digits and underscores
+            if not re.match(r'^[A-Za-z0-9_]{2,16}$', eventData):
+                self.debug(f"Skipping {eventData}, not a valid Keybase username")
+                return
+
             data = self.query('usernames', eventData)
         elif eventName == "DOMAIN_NAME":
             data = self.query('domain', eventData)
@@ -181,13 +202,13 @@ class sfp_keybase(SpiderFootPlugin):
             # Failsafe to prevent reporting any wrongly received data
             if eventName == "USERNAME":
                 if eventData.lower() != username.lower():
-                    self.error("Username does not match received response, skipping")
+                    self.debug("Username does not match received response, skipping")
                     continue
 
-            # For newly discovereed usernames, create a username event to be used as a source event
+            # For newly discovered usernames, create a username event to be used as a source event
             if eventName in ['LINKED_URL_EXTERNAL', 'DOMAIN_NAME']:
                 if username in self.results:
-                    self.debug(f"Skipping {userName}, already checked.")
+                    self.debug(f"Skipping {username}, already checked.")
                     continue
 
                 source_event = SpiderFootEvent("USERNAME", username, self.__name__, event)
@@ -196,7 +217,7 @@ class sfp_keybase(SpiderFootPlugin):
             else:
                 source_event = event
 
-            evt = SpiderFootEvent("RAW_RIR_DATA", str(user), self.__name__, source_event)
+            evt = SpiderFootEvent("RAW_RIR_DATA", json.dumps(user), self.__name__, source_event)
             self.notifyListeners(evt)
 
             # Profile information about the username
@@ -247,18 +268,22 @@ class sfp_keybase(SpiderFootPlugin):
                         evt = SpiderFootEvent("BITCOIN_ADDRESS", btcAddress, self.__name__, source_event)
                         self.notifyListeners(evt)
 
-            # Extract PGP Keys
-            pgpRegex = r"-----BEGIN\s*PGP\s*(?:PUBLIC?)\s*KEY\s*BLOCK-----(.*?)-----END\s*PGP\s*(?:PUBLIC?)\s*KEY\s*BLOCK-----"
+            # Extract PGP Keys (full ASCII-armoured blocks, as sfp_pgp reports them)
+            publicKeys = user.get('public_keys')
+            bundles = list()
 
-            pgpKeys = re.findall(pgpRegex, str(user))
+            if isinstance(publicKeys, dict):
+                primary = publicKeys.get('primary')
+                if isinstance(primary, dict) and isinstance(primary.get('bundle'), str):
+                    bundles.append(primary.get('bundle'))
 
-            for pgpKey in pgpKeys:
-                if len(pgpKey) < 300:
-                    self.debug(f"PGP key size ({len(pgpKey)} bytes) is likely invalid (smaller than 300 bytes), skipping.")
+                for bundle in publicKeys.get('pgp_public_keys') or list():
+                    if isinstance(bundle, str):
+                        bundles.append(bundle)
+
+            for pgpKey in SpiderFootHelpers.extractPgpKeysFromText("\n".join(bundles)):
+                if "PUBLIC KEY BLOCK" not in pgpKey:
                     continue
-
-                # Remove unescaped \n literals
-                pgpKey = pgpKey.replace("\\n", "\n")
 
                 # Avoid reporting of duplicate keys
                 pgpKeyHash = self.sf.hashstring(pgpKey)

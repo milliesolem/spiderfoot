@@ -10,11 +10,10 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import ipaddress
 import json
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -31,7 +30,7 @@ class sfp_abuseipdb(SpiderFootPlugin):
             'website': "https://www.abuseipdb.com",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://docs.abuseipdb.com/#introduction",
+                "https://docs.abuseipdb.com/#blacklist-endpoint",
                 "https://www.abuseipdb.com/fail2ban.html",
                 "https://www.abuseipdb.com/csf",
                 "https://www.abuseipdb.com/suricata",
@@ -46,7 +45,7 @@ class sfp_abuseipdb(SpiderFootPlugin):
                 "The API Key is listed under 'Keys'"
             ],
             'favIcon': "https://www.abuseipdb.com/favicon.ico",
-            'logo': "https://www.abuseipdb.com/img/abuseipdb.png.pagespeed.ce.CI8T6WsXU7.png",
+            'logo': "https://www.abuseipdb.com/img/abuseipdb.png",
             'description': "AbuseIPDB is a project dedicated to helping combat the spread of hackers,"
             "spammers, and abusive activity on the internet.\n"
             "Our mission is to help make Web safer by providing a central blacklist for"
@@ -57,23 +56,27 @@ class sfp_abuseipdb(SpiderFootPlugin):
 
     opts = {
         'api_key': '',
-        'confidenceminimum': 90,
+        'confidenceminimum': 100,
         'checkaffiliates': True,
         'limit': 10000
     }
 
     optdescs = {
         'api_key': "AbuseIPDB.com API key.",
-        'confidenceminimum': "The minimium AbuseIPDB confidence level to require.",
+        'confidenceminimum': "The minimum AbuseIPDB confidence level to require (25-100). Values below 100 are a subscriber feature; free keys always get 100.",
         'checkaffiliates': "Apply checks to affiliates?",
         'limit': 'Maximum number of results to retrieve.',
     }
 
     results = None
+    blacklist = None
+    errorState = False
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.blacklist = None
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -95,24 +98,39 @@ class sfp_abuseipdb(SpiderFootPlugin):
         ]
 
     def queryBlacklist(self):
+        """Retrieve the AbuseIPDB blacklist, from the in-memory copy, the cache or the API.
+
+        The blacklist endpoint allows only 5 requests a day on the free plan,
+        so the list is cached for 24 hours and parsed once per scan.
+
+        Returns:
+            set: blacklisted IP addresses, normalised
+        """
+        if self.blacklist is not None:
+            return self.blacklist
+
         blacklist = self.sf.cacheGet('abuseipdb', 24)
 
         if blacklist is not None:
-            return self.parseBlacklist(blacklist)
+            self.blacklist = self.parseBlacklist(blacklist)
+            return self.blacklist
 
         headers = {
             'Key': self.opts['api_key'],
             'Accept': "text/plain"
         }
 
-        params = urllib.parse.urlencode({
-            'confidenceMinimum': self.opts['confidenceminimum'],
+        params = {
             'limit': self.opts['limit'],
             'plaintext': '1'
-        })
+        }
+
+        # confidenceMinimum is a subscriber feature; 100 is the API default.
+        if int(self.opts['confidenceminimum']) < 100:
+            params['confidenceMinimum'] = self.opts['confidenceminimum']
 
         res = self.sf.fetchUrl(
-            f"https://api.abuseipdb.com/api/v2/blacklist?{params}",
+            f"https://api.abuseipdb.com/api/v2/blacklist?{urllib.parse.urlencode(params)}",
             timeout=60,  # retrieving 10,000 results (default) or more can sometimes take a while
             useragent=self.opts['_useragent'],
             headers=headers
@@ -125,24 +143,50 @@ class sfp_abuseipdb(SpiderFootPlugin):
             self.errorState = True
             return None
 
-        if res['code'] != "200":
-            self.error(f"Error retrieving search results, code {res['code']}")
+        if res['code'] in ["401", "403"]:
+            self.error(f"AbuseIPDB rejected the API key (HTTP {res['code']}): {self.errorDetail(res['content'])}")
             self.errorState = True
             return None
 
         if res['code'] != "200":
-            self.error("Error retrieving search results from AbuseIPDB")
+            self.error(f"Error retrieving search results, code {res['code']}: {self.errorDetail(res['content'])}")
             self.errorState = True
             return None
 
-        if res['content'] is None:
+        if not res['content']:
             self.error("Received no content from AbuseIPDB")
             self.errorState = True
             return None
 
         self.sf.cachePut("abuseipdb", res['content'])
 
-        return self.parseBlacklist(res['content'])
+        self.blacklist = self.parseBlacklist(res['content'])
+        return self.blacklist
+
+    def errorDetail(self, content):
+        """Extract the error detail from an AbuseIPDB JSON error body.
+
+        Args:
+            content (str): response body
+
+        Returns:
+            str: error detail, or an empty string
+        """
+        if not content:
+            return ""
+
+        try:
+            errors = json.loads(content).get('errors') or []
+            return "; ".join(str(e.get('detail')) for e in errors if isinstance(e, dict))
+        except Exception:
+            return ""
+
+    @staticmethod
+    def normaliseIP(ip):
+        try:
+            return str(ipaddress.ip_address(ip.strip()))
+        except ValueError:
+            return None
 
     def parseBlacklist(self, blacklist):
         """Parse plaintext blacklist
@@ -151,20 +195,20 @@ class sfp_abuseipdb(SpiderFootPlugin):
             blacklist (str): plaintext blacklist from AbuseIPDB
 
         Returns:
-            list: list of blacklisted IP addresses
+            set: blacklisted IP addresses, normalised
         """
-        ips = list()
+        ips = set()
 
         if not blacklist:
             return ips
 
         for ip in blacklist.split('\n'):
             ip = ip.strip()
-            if ip.startswith('#'):
+            if not ip or ip.startswith('#'):
                 continue
-            if not self.sf.validIP(ip) and not self.sf.validIP6(ip):
-                continue
-            ips.append(ip)
+            ip = self.normaliseIP(ip)
+            if ip:
+                ips.add(ip)
 
         return ips
 
@@ -280,6 +324,9 @@ class sfp_abuseipdb(SpiderFootPlugin):
         srcModuleName = event.module
         eventData = event.data
 
+        if self.errorState:
+            return
+
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
         if self.opts["api_key"] == "":
@@ -315,7 +362,7 @@ class sfp_abuseipdb(SpiderFootPlugin):
         if not blacklist:
             return
 
-        if eventData not in blacklist:
+        if self.normaliseIP(eventData) not in blacklist:
             return
 
         self.info(f"Malicious IP address {eventData} found in AbuseIPDB blacklist")

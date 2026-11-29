@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang=en>
+<title>sqlite3.OperationalError: unrecognized token: &#34;&#39;1&#39;&#39;&#34;</title>
+<pre class="traceback">
+Traceback (most recent call last):
+  File "/srv/app/app_views.py", line 11, in &lt;module&gt;
+    index()
+  File "/srv/app/app_views.py", line 7, in index
+    return db.execute("SELECT name FROM users WHERE id = '1''").fetchall()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: unrecognized token: "'1''"
+</pre>
+</html>

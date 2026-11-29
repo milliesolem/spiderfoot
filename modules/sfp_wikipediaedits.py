@@ -12,11 +12,8 @@
 # -------------------------------------------------------------------------------
 
 import datetime
-import re
-import urllib.error
+import json
 import urllib.parse
-import urllib.request
-from html.parser import HTMLParser
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -33,9 +30,9 @@ class sfp_wikipediaedits(SpiderFootPlugin):
             'website': "https://www.wikipedia.org/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://www.mediawiki.org/wiki/API:Tutorial",
-                "https://www.mediawiki.org/wiki/How_to_contribute",
-                "https://www.mediawiki.org/wiki/API:Main_page"
+                "https://www.mediawiki.org/wiki/API:Usercontribs",
+                "https://www.mediawiki.org/wiki/API:Main_page",
+                "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy"
             ],
             'favIcon': "https://www.wikipedia.org/static/favicon/wikipedia.ico",
             'logo': "https://www.wikipedia.org/static/apple-touch/wikipedia.png",
@@ -63,21 +60,37 @@ class sfp_wikipediaedits(SpiderFootPlugin):
             self.opts[opt] = userOpts[opt]
 
     def watchedEvents(self):
-        return ["IP_ADDRESS", "USERNAME"]
+        return ["IP_ADDRESS", "IPV6_ADDRESS", "USERNAME"]
 
     def producedEvents(self):
         return ["WIKIPEDIA_PAGE_EDIT"]
 
     def query(self, qry):
+        """Return links to the edits made by a user or IP address.
+
+        Uses list=usercontribs, newest first. When days_limit is set, ucend
+        stops the listing at that age (feedcontributions' year/month
+        parameters mean "that date and earlier", the opposite of what is
+        wanted here).
+        """
         params = {
-            "action": "feedcontributions",
-            "user": qry.encode('raw_unicode_escape').decode("ascii", errors='replace')
+            "action": "query",
+            "list": "usercontribs",
+            "ucuser": qry,
+            "uclimit": "500",
+            "ucprop": "ids|title|timestamp",
+            "format": "json",
+            "formatversion": "2",
         }
 
-        if self.opts['days_limit'] != "0":
-            dt = datetime.datetime.now() - datetime.timedelta(days=int(self.opts['days_limit']))
-            params["year"] = dt.strftime("%Y")
-            params["month"] = dt.strftime("%m")
+        try:
+            days_limit = int(self.opts['days_limit'])
+        except (TypeError, ValueError):
+            days_limit = 0
+
+        if days_limit > 0:
+            dt = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days_limit)
+            params["ucend"] = dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
         res = self.sf.fetchUrl(
             f"https://en.wikipedia.org/w/api.php?{urllib.parse.urlencode(params)}",
@@ -85,29 +98,44 @@ class sfp_wikipediaedits(SpiderFootPlugin):
             useragent="SpiderFoot"
         )
 
-        if res['code'] in ["404", "403", "500"]:
+        if res['code'] != "200":
             self.debug(f"Unexpected response code {res['code']} from Wikipedia")
             return None
 
         if not res['content']:
             return None
 
-        links = list()
-
         try:
-            parser = HTMLParser()
-
-            for line in res['content'].split("\n"):
-                matches = re.findall("<link>(.*?)</link>", line, re.IGNORECASE)
-                for m in matches:
-                    if "Special:Contributions" in m:
-                        continue
-                    d = parser.unescape(m)
-                    links.append(d)
-            return set(links)
+            data = json.loads(res['content'])
         except Exception as e:
             self.error(f"Error processing response from Wikipedia: {e}")
             return None
+
+        if not isinstance(data, dict):
+            self.debug(f"Unexpected response from Wikipedia for {qry}")
+            return None
+
+        if data.get('error'):
+            error = data['error']
+            self.debug(f"Wikipedia API error for {qry}: {error.get('info') if isinstance(error, dict) else error}")
+            return None
+
+        contribs = (data.get('query') or {}).get('usercontribs')
+        if not contribs:
+            return None
+
+        links = list()
+        for contrib in contribs:
+            title = contrib.get('title')
+            revid = contrib.get('revid')
+            if not title or not revid:
+                continue
+            page = urllib.parse.quote(title.replace(" ", "_"), safe=":/()',!*")
+            link = f"https://en.wikipedia.org/w/index.php?title={page}&diff={revid}"
+            if link not in links:
+                links.append(link)
+
+        return links
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -122,9 +150,14 @@ class sfp_wikipediaedits(SpiderFootPlugin):
 
         self.results[eventData] = True
 
+        # MediaWiki treats '|' as a separator between several users.
+        if "|" in eventData:
+            self.debug(f"Skipping {eventData}, not a valid Wikipedia user name.")
+            return
+
         data = self.query(eventData)
 
-        if data is None:
+        if not data:
             self.debug(f"No results from Wikipedia for {eventData}")
             return
 

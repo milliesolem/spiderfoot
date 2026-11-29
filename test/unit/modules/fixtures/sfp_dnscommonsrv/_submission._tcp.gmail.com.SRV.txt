@@ -1,0 +1,12 @@
+id 3022
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+_submission._tcp.gmail.com. IN SRV
+;ANSWER
+_submission._tcp.gmail.com. 86400 IN SRV 5 0 587 smtp.gmail.com.
+;AUTHORITY
+;ADDITIONAL
+smtp.gmail.com. 122 IN A 173.194.221.108
+smtp.gmail.com. 269 IN AAAA 2a00:1450:4010:c0a::6c

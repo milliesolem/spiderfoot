@@ -1,0 +1,15 @@
+{
+ "messages": [
+  [
+   "error",
+   "notanip is of an unsupported resource type. It should be one of: IP prefix/range/address."
+  ]
+ ],
+ "version": "1.1",
+ "data_call_name": "network-info",
+ "data_call_status": "supported",
+ "status": "error",
+ "status_code": 400,
+ "time": "2026-11-29T06:31:33.765736",
+ "data": {}
+}

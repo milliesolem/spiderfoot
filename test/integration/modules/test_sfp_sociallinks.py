@@ -1,4 +1,3 @@
-import pytest
 import unittest
 
 from modules.sfp_sociallinks import sfp_sociallinks
@@ -6,7 +5,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationsociallinks(unittest.TestCase):
 
     @unittest.skip("todo")

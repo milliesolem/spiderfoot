@@ -1,0 +1,15 @@
+{
+ "data": {
+  "id": "8.8.8.8",
+  "type": "ip_address",
+  "links": {"self": "https://www.virustotal.com/api/v3/ip_addresses/8.8.8.8"},
+  "attributes": {
+   "as_owner": "GOOGLE",
+   "asn": 15169,
+   "country": "US",
+   "network": "8.8.8.0/24",
+   "reputation": 548,
+   "last_analysis_stats": {"harmless": 64, "malicious": 0, "suspicious": 0, "timeout": 0, "undetected": 30}
+  }
+ }
+}

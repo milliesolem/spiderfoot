@@ -1,0 +1,33 @@
+{
+ "Heading": "Mercury",
+ "Type": "D",
+ "AbstractText": "",
+ "AbstractSource": "Wikipedia",
+ "AbstractURL": "https://en.wikipedia.org/wiki/Mercury",
+ "Entity": "",
+ "Redirect": "",
+ "Results": [],
+ "RelatedTopics": [
+  {
+   "FirstURL": "https://duckduckgo.com/Mercury_(planet)",
+   "Text": "Mercury (planet) The first planet from the Sun and the smallest in the Solar System."
+  },
+  {
+   "FirstURL": "https://duckduckgo.com/Mercury_(element)",
+   "Text": "Mercury (element) A chemical element; it has symbol Hg and atomic number 80. It is commonly known as quicksilver."
+  },
+  {
+   "Name": "Computing",
+   "Topics": [
+    {
+     "FirstURL": "https://duckduckgo.com/Mercury_(programming_language)",
+     "Text": "Mercury (programming language) A functional logic programming language made for real-world uses."
+    },
+    {
+     "FirstURL": "https://duckduckgo.com/Mercury_(metadata_search_system)",
+     "Text": "Mercury (metadata search system) A distributed metadata management, data discovery and access system."
+    }
+   ]
+  }
+ ]
+}

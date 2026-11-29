@@ -1,0 +1,6 @@
+{
+    "plan": "unauthenticated",
+    "rate-limit": "10 IP lookups per day",
+    "plan_url": "https://greynoise.io/pricing",
+    "message": "You have hit your current rate limit 10 IP lookups per 	day. Please create a free account or upgrade your plan at https://greynoise.io/pricing."
+}

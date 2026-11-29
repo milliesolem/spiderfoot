@@ -1,0 +1,107 @@
+{
+ "response": {
+  "status": "OK",
+  "head": {
+   "query": "site:spiderfoot.net spiderfoot",
+   "nword": 1,
+   "words": [
+    {
+     "full": "spiderfoot",
+     "stem": "spiderfoot",
+     "plus": 1,
+     "hits": 1200
+    }
+   ],
+   "timer": 0.61,
+   "start": 1,
+   "return": 10,
+   "exact": true,
+   "results": 13,
+   "rankm": 169,
+   "dups": 0,
+   "more|excluded": 0
+  },
+  "results": [
+   {
+    "url": "https://www.spiderfoot.net/page-1/",
+    "title": "SpiderFoot page 1",
+    "desc": "Page 1 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 19.9,
+    "cfs": 5
+   },
+   {
+    "url": "https://www.spiderfoot.net/page-2/",
+    "title": "SpiderFoot page 2",
+    "desc": "Page 2 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 19.8,
+    "cfs": 5
+   },
+   {
+    "url": "https://www.spiderfoot.net/page-3/",
+    "title": "SpiderFoot page 3",
+    "desc": "Page 3 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 19.7,
+    "cfs": 5
+   },
+   {
+    "url": "https://www.spiderfoot.net/page-4/",
+    "title": "SpiderFoot page 4",
+    "desc": "Page 4 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 19.6,
+    "cfs": 5
+   },
+   {
+    "url": "https://www.spiderfoot.net/page-5/",
+    "title": "SpiderFoot page 5",
+    "desc": "Page 5 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 19.5,
+    "cfs": 5
+   },
+   {
+    "url": "https://www.spiderfoot.net/page-6/",
+    "title": "SpiderFoot page 6",
+    "desc": "Page 6 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 19.4,
+    "cfs": 5
+   },
+   {
+    "url": "https://www.spiderfoot.net/page-7/",
+    "title": "SpiderFoot page 7",
+    "desc": "Page 7 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 19.3,
+    "cfs": 5
+   },
+   {
+    "url": "https://www.spiderfoot.net/page-8/",
+    "title": "SpiderFoot page 8",
+    "desc": "Page 8 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 19.2,
+    "cfs": 5
+   },
+   {
+    "url": "https://www.spiderfoot.net/page-9/",
+    "title": "SpiderFoot page 9",
+    "desc": "Page 9 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 19.1,
+    "cfs": 5
+   },
+   {
+    "url": "https://www.spiderfoot.net/page-10/",
+    "title": "SpiderFoot page 10",
+    "desc": "Page 10 of the SpiderFoot site.",
+    "mres": 0,
+    "score": 19.0,
+    "cfs": 5
+   }
+  ]
+ }
+}

@@ -1,0 +1,82 @@
+{
+  "person": {
+    "id": "d54c54ad-40be-4305-8a34-0ab44710b90d",
+    "name": {
+      "fullName": "Alex MacCaw",
+      "givenName": "Alex",
+      "familyName": "MacCaw"
+    },
+    "email": "alex@clearbit.com",
+    "location": "San Francisco, CA, US",
+    "timeZone": "America/Los_Angeles",
+    "utcOffset": -7,
+    "geo": {
+      "city": "San Francisco",
+      "state": "California",
+      "stateCode": "CA",
+      "country": "United States",
+      "countryCode": "US",
+      "lat": 37.7749295,
+      "lng": -122.4194155
+    },
+    "bio": "O'Reilly author, software engineer & traveller. Founder of https://clearbit.com",
+    "site": "http://alexmaccaw.com",
+    "employment": {
+      "domain": "clearbit.com",
+      "name": "Clearbit",
+      "title": "Co-founder, CEO",
+      "role": "leadership",
+      "subRole": "ceo",
+      "seniority": "executive"
+    },
+    "github": {
+      "handle": "maccman"
+    },
+    "twitter": {
+      "handle": "maccaw"
+    },
+    "linkedin": {
+      "handle": "in/alex-maccaw-ab592978"
+    }
+  },
+  "company": {
+    "id": "a114c279-67aa-4faa-beaf-64246a856450",
+    "name": "Clearbit",
+    "legalName": "APIHub Inc",
+    "domain": "clearbit.com",
+    "domainAliases": [
+      "clearbit.co",
+      "clearbit.ca",
+      "salesmarketingstack.com"
+    ],
+    "site": {
+      "phoneNumbers": [
+        "+1 866-241-4820",
+        "+1 415-805-3400"
+      ],
+      "emailAddresses": [
+        "privacy@clearbit.com",
+        "legal@clearbit.com",
+        "support@clearbit.com",
+        "success@clearbit.com"
+      ]
+    },
+    "foundedYear": 2015,
+    "location": "90 Sheridan, San Francisco, CA 94103, USA",
+    "geo": {
+      "streetNumber": "90",
+      "streetName": "Sheridan",
+      "subPremise": null,
+      "streetAddress": "90 Sheridan",
+      "city": "San Francisco",
+      "postalCode": "94103",
+      "state": "California",
+      "stateCode": "CA",
+      "country": "United States",
+      "countryCode": "US",
+      "lat": 37.77219420000001,
+      "lng": -122.4118037
+    },
+    "logo": "https://logo.clearbit.com/clearbit.com"
+  }
+}

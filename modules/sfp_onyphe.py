@@ -11,6 +11,7 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import calendar
 import json
 import time
 from datetime import datetime
@@ -27,18 +28,21 @@ class sfp_onyphe(SpiderFootPlugin):
         "useCases": ["Footprint", "Passive", "Investigate"],
         "categories": ["Reputation Systems"],
         "dataSource": {
-            "website": "https://www.onyphe.io",
+            "website": "https://www.onyphe.com/",
             "model": "FREE_AUTH_LIMITED",
-            "references": ["https://www.onyphe.io/documentation/api"],
+            "references": [
+                "https://search.onyphe.io/docs/general-apis/simple",
+                "https://search.onyphe.io/docs",
+            ],
             "apiKeyInstructions": [
-                "Visit https://www.onyphe.io/login/#register",
+                "Visit https://search.onyphe.io/signup",
                 "Register a free account",
                 "You should receive your API key on your email, or you can get it by yourself following next steps",
-                "Go to your account settings https://www.onyphe.io/auth/account",
+                "Go to your account settings https://search.onyphe.io/profile",
                 "The API key is listed under 'API Key'",
             ],
-            "favIcon": "https://www.onyphe.io/favicon.ico",
-            "logo": "https://www.onyphe.io/img/logo-solo.png",
+            "favIcon": "https://www.onyphe.com/assets/img/logo/favicon-32x32.png",
+            "logo": "https://www.onyphe.com/assets/img/logo/Onyphe-Logo-Official-Dark-Theme.svg",
             "description": "ONYPHE is a search engine for open-source "
             "and cyber threat intelligence data collected by crawling "
             "various sources available on the Internet or by listening "
@@ -76,6 +80,8 @@ class sfp_onyphe(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
+        self.cohostcount = 0
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -98,18 +104,31 @@ class sfp_onyphe(SpiderFootPlugin):
             "RAW_RIR_DATA",
             "INTERNET_NAME",
             "INTERNET_NAME_UNRESOLVED",
+            "DOMAIN_NAME",
+            "CO_HOSTED_SITE",
             "PHYSICAL_COORDINATES",
         ]
 
     def query(self, endpoint, ip, page=1):
+        """Query one category of the ONYPHE Simple API v2 for an IP address.
+
+        Args:
+            endpoint (str): category (geoloc, pastries, threatlist, vulnscan)
+            ip (str): IPv4 or IPv6 address
+            page (int): result page
+
+        Returns:
+            list: one response dict per page fetched
+        """
         retarr = list()
 
         headers = {
             "Content-Type": "application/json",
-            "Authorization": f"apikey {self.opts['api_key']}",
+            "Authorization": f"bearer {self.opts['api_key']}",
         }
+        url = f"https://www.onyphe.io/api/v2/simple/{endpoint}/{ip}?page={page}"
         res = self.sf.fetchUrl(
-            f"https://www.onyphe.io/api/v2/simple/{endpoint}/{ip}?page={page}",
+            url,
             timeout=self.opts["_fetchtimeout"],
             useragent=self.opts["_useragent"],
             headers=headers,
@@ -120,56 +139,62 @@ class sfp_onyphe(SpiderFootPlugin):
             self.errorState = True
             return None
 
-        if res["code"] == 400:
-            self.error("Invalid request or API key on Onyphe")
+        if res["code"] in ["401", "403"]:
+            self.error("Onyphe rejected the API key or the account has no access")
             self.errorState = True
+            return None
+
+        if not res["content"]:
+            self.info(f"No Onyphe {endpoint} data found for {ip}")
             return None
 
         try:
             info = json.loads(res["content"])
-            if "status" in info and info["status"] == "nok":
-                self.error(
-                    f"Unexpected error happened while requesting data from Onyphe. Error message: {info.get('text', '')}"
-                )
-                self.errorState = True
-                return None
-
-            if "results" not in info or info["results"] == []:
-                self.info(f"No Onyphe {endpoint} data found for {ip}")
-                return None
         except Exception as e:
             self.debug(f"{e.__class__} {res['code']} {res['content']}")
             self.error("Error processing JSON response from Onyphe.")
             return None
 
-        # Go through other pages if user has paid plan
-        try:
-            current_page = int(info["page"])
-            if (
-                self.opts["paid_plan"]
-                and info.get("page")
-                and int(info.get("max_page")) > current_page
-            ):
-                page = current_page + 1
-
-                if page > self.opts["max_page"]:
-                    self.error(
-                        "Maximum number of pages from options for Onyphe reached."
-                    )
-                    return [info]
-                retarr.append(info)
-                response = self.query(endpoint, ip, page)
-                if response:
-                    retarr.extend(response)
-            else:
-                retarr.append(info)
-
-        except ValueError:
-            self.error(
-                f"Unexpected value for page in response from Onyphe, url: https://www.onyphe.io/api/v2/simple/{endpoint}/{ip}?page={page}"
-            )
-            self.errorState = True
+        if not isinstance(info, dict):
+            self.error("Unexpected response from Onyphe.")
             return None
+
+        if info.get("status") == "nok":
+            text = info.get("text", "")
+            self.error(f"Unexpected error happened while requesting data from Onyphe. Error message: {text}")
+            # Key problems (HTTP 400 "No API key given", "Invalid API key format")
+            # affect every request; other errors only this category.
+            if res["code"] == "400" or "api key" in str(text).lower():
+                self.errorState = True
+            return None
+
+        if not info.get("results"):
+            self.info(f"No Onyphe {endpoint} data found for {ip}")
+            return None
+
+        retarr.append(info)
+
+        # Go through other pages if user has paid plan
+        if not self.opts["paid_plan"]:
+            return retarr
+
+        try:
+            current_page = int(info.get("page", page))
+            max_page = int(info.get("max_page", current_page))
+        except (TypeError, ValueError):
+            self.error(f"Unexpected value for page in response from Onyphe, url: {url}")
+            return retarr
+
+        if max_page <= current_page:
+            return retarr
+
+        if current_page + 1 > self.opts["max_page"]:
+            self.info("Maximum number of pages from options for Onyphe reached.")
+            return retarr
+
+        response = self.query(endpoint, ip, current_page + 1)
+        if response:
+            retarr.extend(response)
 
         return retarr
 
@@ -195,14 +220,13 @@ class sfp_onyphe(SpiderFootPlugin):
             for subDomain in response["subdomains"]:
                 domains.add(subDomain)
 
-        for domain in domains:
+        for domain in sorted(domains):
             if self.getTarget().matches(domain):
-                if self.opts['verify']:
-                    if self.sf.resolveHost(domain) or self.sf.resolveHost6(domain):
-                        evt = SpiderFootEvent('INTERNET_NAME', domain, self.__name__, event)
-                    else:
-                        evt = SpiderFootEvent('INTERNET_NAME_UNRESOLVED', domain, self.__name__, event)
-                    self.notifyListeners(evt)
+                if self.opts['verify'] and not self.sf.resolveHost(domain) and not self.sf.resolveHost6(domain):
+                    evt = SpiderFootEvent('INTERNET_NAME_UNRESOLVED', domain, self.__name__, event)
+                else:
+                    evt = SpiderFootEvent('INTERNET_NAME', domain, self.__name__, event)
+                self.notifyListeners(evt)
 
                 if self.sf.isDomain(domain, self.opts['_internettlds']):
                     evt = SpiderFootEvent('DOMAIN_NAME', domain, self.__name__, event)
@@ -232,8 +256,19 @@ class sfp_onyphe(SpiderFootPlugin):
             self.debug("Record doesn't have timestamp defined")
             return False
 
-        last_dt = datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%S.%fZ")
-        last_ts = int(time.mktime(last_dt.timetuple()))
+        last_dt = None
+        for fmt in ("%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%SZ"):
+            try:
+                last_dt = datetime.strptime(timestamp, fmt)
+                break
+            except (TypeError, ValueError):
+                continue
+
+        if last_dt is None:
+            self.debug(f"Could not parse record timestamp {timestamp}")
+            return False
+
+        last_ts = calendar.timegm(last_dt.timetuple())
         age_limit_ts = int(time.time()) - (86400 * limit)
 
         if last_ts < age_limit_ts:
@@ -267,6 +302,9 @@ class sfp_onyphe(SpiderFootPlugin):
 
         geoLocDataArr = self.query("geoloc", eventData)
 
+        if self.errorState:
+            return
+
         if geoLocDataArr is not None:
             evt = SpiderFootEvent(
                 "RAW_RIR_DATA", str(geoLocDataArr), self.__name__, event
@@ -278,32 +316,33 @@ class sfp_onyphe(SpiderFootPlugin):
                     return
 
                 for result in geoLocData["results"]:
+                    if not isinstance(result, dict):
+                        continue
+
                     if not self.isFreshEnough(result):
                         continue
+
+                    self.emitDomainData(result, eventData, event)
 
                     location = ", ".join(
                         [
                             _f
                             for _f in [
                                 result.get("city"),
-                                result.get("country"),
+                                result.get("country_name") or result.get("country"),
                             ]
                             if _f
                         ]
                     )
-                    self.info("Found GeoIP for " + eventData + ": " + location)
 
-                    if location in sentData:
-                        self.debug(f"Skipping {location}, already sent")
-                        continue
-
-                    sentData.add(location)
-
-                    evt = SpiderFootEvent("GEOINFO", location, self.__name__, event)
-                    self.notifyListeners(evt)
+                    if location and location not in sentData:
+                        self.info("Found GeoIP for " + eventData + ": " + location)
+                        sentData.add(location)
+                        evt = SpiderFootEvent("GEOINFO", location, self.__name__, event)
+                        self.notifyListeners(evt)
 
                     coordinates = result.get("location")
-                    if coordinates is None:
+                    if not coordinates:
                         continue
 
                     if coordinates in sentData:
@@ -313,9 +352,10 @@ class sfp_onyphe(SpiderFootPlugin):
 
                     self.emitLocationEvent(coordinates, eventData, event)
 
-                    self.emitDomainData(result, eventData, event)
-
         pastriesDataArr = self.query("pastries", eventData)
+
+        if self.errorState:
+            return
 
         if pastriesDataArr is not None:
             evt = SpiderFootEvent(
@@ -328,8 +368,15 @@ class sfp_onyphe(SpiderFootPlugin):
                     return
 
                 for result in pastriesData["results"]:
+                    if not isinstance(result, dict):
+                        continue
+
                     pastry = result.get("content")
                     if pastry is None:
+                        continue
+
+                    # Check age first so a stale copy does not hide a fresh one.
+                    if not self.isFreshEnough(result):
                         continue
 
                     if pastry in sentData:
@@ -337,15 +384,15 @@ class sfp_onyphe(SpiderFootPlugin):
                         continue
                     sentData.add(pastry)
 
-                    if not self.isFreshEnough(result):
-                        continue
-
                     evt = SpiderFootEvent(
                         "LEAKSITE_CONTENT", pastry, self.__name__, event
                     )
                     self.notifyListeners(evt)
 
         threatListDataArr = self.query("threatlist", eventData)
+
+        if self.errorState:
+            return
 
         if threatListDataArr is not None:
             evt = SpiderFootEvent(
@@ -358,9 +405,16 @@ class sfp_onyphe(SpiderFootPlugin):
                     return
 
                 for result in threatListData["results"]:
+                    if not isinstance(result, dict):
+                        continue
+
                     threatList = result.get("threatlist")
 
                     if threatList is None:
+                        continue
+
+                    # Check age first so a stale row does not hide a fresh one.
+                    if not self.isFreshEnough(result):
                         continue
 
                     if threatList in sentData:
@@ -368,18 +422,18 @@ class sfp_onyphe(SpiderFootPlugin):
                         continue
                     sentData.add(threatList)
 
-                    if not self.isFreshEnough(result):
-                        continue
-
                     evt = SpiderFootEvent(
                         "MALICIOUS_IPADDR",
-                        result.get("threatlist"),
+                        f"ONYPHE - {threatList} [{eventData}]",
                         self.__name__,
                         event,
                     )
                     self.notifyListeners(evt)
 
         vulnerabilityDataArr = self.query("vulnscan", eventData)
+
+        if self.errorState:
+            return
 
         if vulnerabilityDataArr is not None:
             evt = SpiderFootEvent(
@@ -392,13 +446,19 @@ class sfp_onyphe(SpiderFootPlugin):
                     return
 
                 for result in vulnerabilityData["results"]:
+                    if not isinstance(result, dict):
+                        continue
+
                     if not self.isFreshEnough(result):
                         continue
 
                     cves = result.get("cve")
 
-                    if cves is None:
+                    if not cves:
                         continue
+
+                    if isinstance(cves, str):
+                        cves = [cves]
 
                     for cve in cves:
                         if not cve:

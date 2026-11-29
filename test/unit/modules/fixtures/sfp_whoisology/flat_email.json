@@ -1,0 +1,8 @@
+{
+  "domains": [
+    {"domain_name": "example.com"},
+    {"domain_name": "Example.NET"},
+    {"domain_name": "example.org"},
+    {"domain_name": "example.com"}
+  ]
+}

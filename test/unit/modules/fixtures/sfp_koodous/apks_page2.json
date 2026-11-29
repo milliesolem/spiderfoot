@@ -1,0 +1,16 @@
+{
+  "next": null,
+  "previous": "https://developer.koodous.com/apks/?search=package%3Acom.samsung&cursor=cj0xJnA9MjAyMi0wMS0xMg%3D%3D",
+  "results": [
+    {
+      "id": "Zx9Cv8Bn7Mm6Ll5K",
+      "url": "https://developer.koodous.com/apks/3333333333333333333333333333333333333333333333333333333333333333/",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "app": "Samsung Notes",
+      "package_name": "com.samsung.android.app.notes",
+      "company": "Samsung Electronics Co., Ltd.",
+      "version": null,
+      "created_at": "2022-01-11T10:00:00.000000+01:00"
+    }
+  ]
+}

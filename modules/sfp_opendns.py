@@ -29,8 +29,8 @@ class sfp_opendns(SpiderFootPlugin):
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
                 "https://www.opendns.com/setupguide/?url=familyshield",
-                "https://support.opendns.com/hc/en-us/categories/204012807-OpenDNS-Knowledge-Base",
-                "https://support.opendns.com/hc/en-us/categories/204012907-OpenDNS-Device-Configuration"
+                "https://www.opendns.com/home-internet-security/",
+                "https://docs.umbrella.com/deployment-umbrella/docs/block-page-ip-addresses",
             ],
             'favIcon': "https://www.google.com/s2/favicons?domain=https://www.opendns.com/",
             'logo': "https://d15ni2z53ptwz9.cloudfront.net/opendns-www/img/logo-opendns.png",
@@ -50,7 +50,10 @@ class sfp_opendns(SpiderFootPlugin):
 
     results = None
 
+    # Block page addresses OpenDNS answers with instead of the real ones
+    # (https://docs.umbrella.com/deployment-umbrella/docs/block-page-ip-addresses).
     checks = {
+        "146.112.61.104": "OpenDNS - Blocked",
         "146.112.61.105": "OpenDNS - Botnet",
         "146.112.61.106": "OpenDNS - Adult",
         "146.112.61.107": "OpenDNS - Malware",
@@ -58,6 +61,14 @@ class sfp_opendns(SpiderFootPlugin):
         "146.112.61.109": "OpenDNS - Blocked",
         "146.112.61.110": "OpenDNS - Malware",
     }
+
+    # Command and control, malware, phishing and security integration blocks.
+    maliciousChecks = [
+        "146.112.61.105",
+        "146.112.61.107",
+        "146.112.61.108",
+        "146.112.61.110",
+    ]
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -87,13 +98,13 @@ class sfp_opendns(SpiderFootPlugin):
         if not qaddr:
             return None
 
-        res = dns.resolver.Resolver()
+        res = dns.resolver.Resolver(configure=False)
         res.nameservers = ["208.67.222.123", "208.67.220.123"]
 
         try:
             return res.resolve(qaddr)
-        except Exception:
-            self.debug(f"Unable to resolve {qaddr}")
+        except Exception as e:
+            self.debug(f"Unable to resolve {qaddr} using OpenDNS FamilyShield: {e}")
 
         return None
 
@@ -121,22 +132,18 @@ class sfp_opendns(SpiderFootPlugin):
             self.debug(f"Unexpected event type {eventName}, skipping")
             return
 
-        res = self.queryAddr(eventData)
+        addrs = self.sf.normalizeDNS(self.queryAddr(eventData))
 
-        if not res:
-            return
-
-        self.debug(f"{eventData} found in OpenDNS Blocklist: {res}")
-
-        for result in res:
-            k = str(result)
+        for k in sorted(set(addrs)):
             if k not in self.checks:
                 continue
+
+            self.debug(f"{eventData} found in OpenDNS Blocklist: {k}")
 
             evt = SpiderFootEvent(blacklist_type, f"{self.checks[k]} [{eventData}]", self.__name__, event)
             self.notifyListeners(evt)
 
-            if k in ['146.112.61.105', '146.112.61.107', '146.112.61.108', '146.112.61.110']:
+            if k in self.maliciousChecks:
                 evt = SpiderFootEvent(malicious_type, f"{self.checks[k]} [{eventData}]", self.__name__, event)
                 self.notifyListeners(evt)
 

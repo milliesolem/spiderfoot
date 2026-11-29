@@ -1,0 +1,28 @@
+{
+ "count": 1,
+ "error": 0,
+ "max_page": 1,
+ "myip": "192.0.2.10",
+ "page": 1,
+ "page_size": 10,
+ "results": [
+  {
+   "@category": "geoloc",
+   "@timestamp": "2026-11-28T09:12:44.000Z",
+   "asn": "AS15169",
+   "city": "Mountain View",
+   "country": "US",
+   "country_name": "United States",
+   "ip": "8.8.8.8",
+   "latitude": "37.4056",
+   "location": "37.4056,-122.0775",
+   "longitude": "-122.0775",
+   "organization": "Google LLC",
+   "subnet": "8.8.8.0/24"
+  }
+ ],
+ "status": "ok",
+ "text": "Success",
+ "took": "0.004",
+ "total": 1
+}

@@ -24,19 +24,17 @@ class sfp_projectdiscovery(SpiderFootPlugin):
         "categories": ["Passive DNS"],
         "dataSource": {
             "website": "https://chaos.projectdiscovery.io",
-            "model": "PRIVATE_ONLY",
+            "model": "FREE_AUTH_LIMITED",
             "references": [
-                "https://chaos.projectdiscovery.io/#/docs",
-                "https://projectdiscovery.io/privacy",
-                "https://projectdiscovery.io/about",
+                "https://docs.projectdiscovery.io/opensource/chaos/overview",
+                "https://docs.projectdiscovery.io/opensource/chaos/running",
+                "https://github.com/projectdiscovery/chaos-client",
             ],
             "apiKeyInstructions": [
-                "Visit https://chaos.projectdiscovery.io/#/",
-                "Click the request access button",
-                "Click the 'Early signup form' link or go to https://forms.gle/GP5nTamxJPfiMaBn9",
-                "Click on 'Developer'",
-                "The API key is listed under 'Your API Key'",
-                "You will receive your API key by email.",
+                "Visit https://cloud.projectdiscovery.io",
+                "Sign up or log in",
+                "Open the API key settings of your ProjectDiscovery Cloud Platform (PDCP) account",
+                "Copy the API key",
             ],
             "logo": "https://projectdiscovery.io/assets/img/logo.png",
             "description": "Projectdiscovery Chaos actively collect and maintain "
@@ -50,7 +48,7 @@ class sfp_projectdiscovery(SpiderFootPlugin):
         "verify": True,
     }
     optdescs = {
-        "api_key": "chaos.projectdiscovery.io API Key.",
+        "api_key": "ProjectDiscovery Cloud Platform (PDCP) API key, used by Chaos.",
         "verify": "Verify that any hostnames found on the target domain still resolve?",
     }
 
@@ -60,6 +58,7 @@ class sfp_projectdiscovery(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -75,22 +74,53 @@ class sfp_projectdiscovery(SpiderFootPlugin):
         res = self.sf.fetchUrl(
             f"https://dns.projectdiscovery.io/dns/{qry}/subdomains",
             timeout=self.opts["_fetchtimeout"],
-            useragent="SpiderFoot",
+            useragent=self.opts["_useragent"],
             headers=headers,
         )
 
+        return self.parseApiResponse(res, qry)
+
+    def parseApiResponse(self, res: dict, qry: str = None):
+        if not res:
+            self.error("No response from Chaos projectdiscovery API.")
+            return None
+
+        # {"error":"unauthorized","message":"get access token here https://cloud.projectdiscovery.io"}
+        if res["code"] in ["400", "401", "403"]:
+            self.error("Chaos projectdiscovery API key rejected or not authorized.")
+            self.errorState = True
+            return None
+
+        # The API is rate-limited to 60 requests / min / ip
+        if res["code"] == "429":
+            self.error("You are being rate-limited by Chaos projectdiscovery API.")
+            self.errorState = True
+            return None
+
+        if res["code"] == "404":
+            self.debug(f"No DNS info found in chaos projectdiscovery API for {qry}")
+            return None
+
         if res["content"] is None:
-            self.info("No DNS info found in chaos projectdiscovery API for " + qry)
+            self.info(f"No DNS info found in chaos projectdiscovery API for {qry}")
+            return None
+
+        if res["code"] != "200":
+            self.error(f"Unexpected HTTP response code {res['code']} from Chaos projectdiscovery API.")
             return None
 
         try:
-            return json.loads(res["content"])
+            data = json.loads(res["content"])
         except json.JSONDecodeError as e:
             self.error(
                 f"Error processing JSON response from Chaos projectdiscovery: {e}"
             )
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            return None
+
+        return data
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -135,8 +165,22 @@ class sfp_projectdiscovery(SpiderFootPlugin):
             if self.checkForStop():
                 return
 
+            # Entries are labels relative to the queried domain; "" is the apex
+            if not isinstance(subdomain, str):
+                continue
+
+            subdomain = subdomain.strip().lower().rstrip(".")
+            if subdomain.startswith("*."):
+                subdomain = subdomain[2:]
+
+            if not subdomain or subdomain == "*":
+                continue
+
             if subdomain in resultsSet:
                 continue
+
+            resultsSet.add(subdomain)
+
             completeSubdomain = f"{subdomain}.{eventData}"
             if self.opts["verify"] and not self.sf.resolveHost(completeSubdomain) and not self.sf.resolveHost6(completeSubdomain):
                 self.debug(f"Host {completeSubdomain} could not be resolved")
@@ -149,7 +193,5 @@ class sfp_projectdiscovery(SpiderFootPlugin):
                     "INTERNET_NAME", completeSubdomain, self.__name__, event
                 )
                 self.notifyListeners(evt)
-
-            resultsSet.add(subdomain)
 
 # End of sfp_projectdiscovery class

@@ -11,6 +11,7 @@
 # -------------------------------------------------------------------------------
 
 import json
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -27,15 +28,15 @@ class sfp_whoisology(SpiderFootPlugin):
             'website': "https://whoisology.com/",
             'model': "COMMERCIAL_ONLY",
             'references': [
+                "https://whoisology.com/pricing",
                 "https://whoisology.com/whois-database-download",
                 "https://whoisology.com/tutorial"
             ],
             'apiKeyInstructions': [
-                "Visit https://whoisology.com/",
-                "Register a free account",
+                "Visit https://whoisology.com/pricing",
+                "Register an account on a plan that includes API credits",
                 "Navigate to https://whoisology.com/account",
-                "Click on API Access",
-                "Pay for Access and receive the API Key"
+                "Click on API Access to view the API Key"
             ],
             'favIcon': "https://whoisology.com/img/w-logo.png",
             'logo': "https://whoisology.com/assets/images/il1.gif",
@@ -64,6 +65,7 @@ class sfp_whoisology(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         # Clear / reset any other class member variables here
         # or you risk them persisting between threads.
@@ -81,35 +83,48 @@ class sfp_whoisology(SpiderFootPlugin):
 
     # Search Whoisology
     def query(self, qry, querytype):
-        url = "https://whoisology.com/api?auth=" + self.opts['api_key'] + "&request=flat"
-        url += "&field=" + querytype + "&value=" + qry + "&level=Registrant|Admin|Tec|Billing|Other"
+        params = urllib.parse.urlencode({
+            'auth': self.opts['api_key'],
+            'request': 'flat',
+            'field': querytype,
+            'value': qry,
+            'level': 'Registrant|Admin|Tec|Billing|Other',
+        })
 
-        res = self.sf.fetchUrl(url, timeout=self.opts['_fetchtimeout'],
+        res = self.sf.fetchUrl(f"https://whoisology.com/api?{params}",
+                               timeout=self.opts['_fetchtimeout'],
                                useragent="SpiderFoot")
 
-        if res['code'] in ["400", "429", "500", "403"]:
+        if res['code'] in ["400", "401", "402", "403", "429", "500"]:
             self.error("Whoisology API key seems to have been rejected or you have exceeded usage limits.")
             self.errorState = True
             return None
 
-        if res['content'] is None:
+        if not res['content']:
             self.info(f"No Whoisology info found for {qry}")
             return None
 
         try:
             info = json.loads(res['content'])
-            if info.get("domains") is None:
-                self.error("Error querying Whoisology: " + info.get("status_reason", "Unknown"))
-                return None
-
-            if len(info.get("domains", [])) == 0:
-                self.debug(f"No data found in Whoisology for {qry}")
-                return None
-
-            return info.get('domains')
         except Exception as e:
             self.error(f"Error processing JSON response from Whoisology: {e}")
             return None
+
+        if not isinstance(info, dict):
+            self.error("Unexpected response from Whoisology.")
+            return None
+
+        domains = info.get("domains")
+
+        if domains is None:
+            self.error("Error querying Whoisology: " + str(info.get("status_reason", "Unknown")))
+            return None
+
+        if not isinstance(domains, list) or len(domains) == 0:
+            self.debug(f"No data found in Whoisology for {qry}")
+            return None
+
+        return domains
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -134,21 +149,35 @@ class sfp_whoisology(SpiderFootPlugin):
         self.results[eventData] = True
 
         rec = self.query(eventData, "email")
+        if not rec:
+            return
+
         myres = list()
-        if rec is not None:
-            for r in rec:
+        for r in rec:
+            if isinstance(r, dict):
                 h = r.get('domain_name')
-                if h:
-                    if h.lower() not in myres:
-                        myres.append(h.lower())
-                    else:
-                        continue
+            else:
+                h = r
 
-                    e = SpiderFootEvent("AFFILIATE_INTERNET_NAME", h, self.__name__, event)
-                    self.notifyListeners(e)
+            if not h or not isinstance(h, str):
+                continue
 
-                    if self.sf.isDomain(h, self.opts['_internettlds']):
-                        evt = SpiderFootEvent('AFFILIATE_DOMAIN_NAME', h, self.__name__, event)
-                        self.notifyListeners(evt)
+            h = h.strip().lower()
+            if not h or h in myres:
+                continue
+            myres.append(h)
+
+            # The target's own domain is not an affiliate (compared with the
+            # target's names: matches() accepts anything for name targets)
+            if h in self.getTarget().getNames():
+                self.debug(f"Skipping {h}, it is the target itself")
+                continue
+
+            e = SpiderFootEvent("AFFILIATE_INTERNET_NAME", h, self.__name__, event)
+            self.notifyListeners(e)
+
+            if self.sf.isDomain(h, self.opts['_internettlds']):
+                evt = SpiderFootEvent('AFFILIATE_DOMAIN_NAME', h, self.__name__, event)
+                self.notifyListeners(evt)
 
 # End of sfp_whoisology class

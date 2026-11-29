@@ -21,30 +21,41 @@ class sfp_threatfox(SpiderFootPlugin):
     meta = {
         'name': "ThreatFox",
         'summary': "Check if an IP address is malicious according to ThreatFox.",
-        'flags': [],
+        'flags': ["apikey"],
         'useCases': ["Investigate", "Passive"],
         'categories': ["Reputation Systems"],
         'dataSource': {
-            'model': "FREE_NOAUTH_UNLIMITED",
+            'model': "FREE_AUTH_UNLIMITED",
             'references': [
                 "https://threatfox.abuse.ch/api/",
+                "https://abuse.ch/terms-of-use/",
+            ],
+            'apiKeyInstructions': [
+                "Visit https://auth.abuse.ch/",
+                "Log in with X, Google, LinkedIn, GitHub or an e-mail sign-in link",
+                "On your profile page, generate a new key in the API Keys section; this is your Auth-Key",
+                "The same Auth-Key works for all abuse.ch APIs (ThreatFox, URLhaus, MalwareBazaar)",
             ],
             'website': "https://threatfox.abuse.ch",
             'favIcon': 'https://threatfox.abuse.ch/favicon.ico',
             'logo': "https://threatfox.abuse.ch/images/threatfox_logo.png",
-            'description': "ThreatFox is a free platform from abuse.ch with the goal of sharing"
-            "indicators of compromise (IOCs) associated with malware with the infosec community,"
+            'description': "ThreatFox is a free platform from abuse.ch with the goal of sharing "
+            "indicators of compromise (IOCs) associated with malware with the infosec community, "
             "AV vendors and threat intelligence providers.",
         }
     }
 
     opts = {
+        'api_key': '',
         'checkaffiliates': True
     }
 
     optdescs = {
+        'api_key': "abuse.ch Auth-Key (free, from https://auth.abuse.ch/). Required by the ThreatFox API.",
         'checkaffiliates': "Apply checks to affiliates?"
     }
+
+    API_URL = "https://threatfox-api.abuse.ch/api/v1/"
 
     results = None
     errorState = False
@@ -52,6 +63,7 @@ class sfp_threatfox(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -77,19 +89,22 @@ class sfp_threatfox(SpiderFootPlugin):
             qry (str): IP address
 
         Returns:
-            str: API response data as JSON
+            list: IOC records whose IOC is the IP address (alone or as ip:port)
         """
         params = {
             'query': 'search_ioc',
-            'search_term': qry
+            'search_term': qry,
+            # The default is a wildcard search, where 1.2.3.4 also finds 1.2.3.45:80.
+            'exact_match': True
         }
 
         headers = {
             "Accept": "application/json",
+            "Auth-Key": self.opts['api_key'],
         }
 
         res = self.sf.fetchUrl(
-            "https://threatfox-api.abuse.ch/api/v1/",
+            self.API_URL,
             useragent=self.opts['_useragent'],
             timeout=self.opts['_fetchtimeout'],
             headers=headers,
@@ -98,11 +113,13 @@ class sfp_threatfox(SpiderFootPlugin):
 
         time.sleep(1)
 
-        if res['content'] is None:
-            return None
-
         if res['code'] == "429":
             self.error("You are being rate-limited by ThreatFox.")
+            self.errorState = True
+            return None
+
+        if res['code'] in ["401", "403"]:
+            self.error("ThreatFox rejected the Auth-Key; get a valid one from https://auth.abuse.ch/.")
             self.errorState = True
             return None
 
@@ -111,10 +128,18 @@ class sfp_threatfox(SpiderFootPlugin):
             self.errorState = True
             return None
 
+        if not res['content']:
+            self.debug(f"No response from ThreatFox for: {qry}")
+            return None
+
         try:
             json_result = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response from ThreatFox: {e}")
+            return None
+
+        if not isinstance(json_result, dict):
+            self.debug("Unexpected response from ThreatFox")
             return None
 
         query_status = json_result.get('query_status')
@@ -123,17 +148,34 @@ class sfp_threatfox(SpiderFootPlugin):
             self.debug(f"No results from ThreatFox for: {qry}")
             return None
 
+        if query_status == 'unknown_auth_key':
+            self.error("ThreatFox rejected the Auth-Key; get a valid one from https://auth.abuse.ch/.")
+            self.errorState = True
+            return None
+
         if query_status != 'ok':
             self.debug(f"ThreatFox query failed: {query_status}")
             return None
 
         data = json_result.get('data')
 
-        if not data:
+        if not data or not isinstance(data, list):
             self.debug(f"No results from ThreatFox for: {qry}")
             return None
 
-        return data
+        matches = list()
+        for ioc in data:
+            if not isinstance(ioc, dict):
+                continue
+            value = str(ioc.get('ioc') or '')
+            if value == qry or value.startswith(f"{qry}:"):
+                matches.append(ioc)
+
+        if not matches:
+            self.debug(f"No exact IOC matches from ThreatFox for: {qry}")
+            return None
+
+        return matches
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -143,6 +185,11 @@ class sfp_threatfox(SpiderFootPlugin):
             return
 
         self.debug(f"Received event, {eventName}, from {event.module}")
+
+        if not self.opts.get('api_key'):
+            self.error(f"You enabled {self.__class__.__name__} but did not set an API key!")
+            self.errorState = True
+            return
 
         if eventData in self.results:
             self.debug(f"Skipping {eventData}, already checked.")

@@ -11,6 +11,7 @@
 # -------------------------------------------------------------------------------
 
 import json
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -27,15 +28,14 @@ class sfp_whoxy(SpiderFootPlugin):
             'website': "https://www.whoxy.com/",
             'model': "COMMERCIAL_ONLY",
             'references': [
-                "https://www.whoxy.com/#api",
+                "https://www.whoxy.com/reverse-whois/",
                 "https://www.whoxy.com/whois-history/",
                 "https://www.whoxy.com/free-whois-api/"
             ],
             'apiKeyInstructions': [
-                "Visit https://www.whoxy.com/pricing.php",
-                "Select a plan and register an account",
-                "Pay for the plan",
-                "The API key will be presented upon payment"
+                "Visit https://www.whoxy.com/reverse-whois/",
+                "Sign up for a free account and buy Reverse Whois API credits (pay as you go)",
+                "The API key is listed under Account Manager > API Settings"
             ],
             'favIcon': "https://www.whoxy.com/favicon.ico",
             'logo': "https://www.whoxy.com/images/logo.png",
@@ -48,12 +48,14 @@ class sfp_whoxy(SpiderFootPlugin):
 
     # Default options
     opts = {
-        "api_key": ""
+        "api_key": "",
+        "maxpages": 10
     }
 
     # Option descriptions
     optdescs = {
         "api_key": "Whoxy.com API key.",
+        "maxpages": "Maximum number of result batches (up to 100 domains each, one API credit each) to fetch per e-mail address.",
     }
 
     # Be sure to completely clear any class variables in setup()
@@ -65,6 +67,7 @@ class sfp_whoxy(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         # Clear / reset any other class member variables here
         # or you risk them persisting between threads.
@@ -80,49 +83,85 @@ class sfp_whoxy(SpiderFootPlugin):
     def producedEvents(self):
         return ['AFFILIATE_INTERNET_NAME', 'AFFILIATE_DOMAIN_NAME']
 
-    # Search Whoxy
-    def query(self, qry, querytype, page=1, accum=None):
-        info = None
+    # Fetch one batch of Whoxy reverse whois results
+    # https://www.whoxy.com/reverse-whois/
+    def queryPage(self, qry, querytype, search_after=None):
+        params = {
+            'key': self.opts['api_key'],
+            'reverse': 'whois',
+            querytype: qry,
+        }
 
-        url = "https://api.whoxy.com/?key=" + self.opts['api_key'] + "&reverse=whois"
-        url += "&" + querytype + "=" + qry + "&page=" + str(page)
+        if search_after:
+            params['search_after'] = search_after
 
-        res = self.sf.fetchUrl(url, timeout=self.opts['_fetchtimeout'],
-                               useragent="SpiderFoot")
+        res = self.sf.fetchUrl(
+            "https://api.whoxy.com/?" + urllib.parse.urlencode(params),
+            timeout=self.opts['_fetchtimeout'],
+            useragent="SpiderFoot"
+        )
 
-        if res['code'] in ["400", "429", "500", "403"]:
+        if res['code'] in ["400", "401", "402", "403", "429", "500"]:
             self.error("Whoxy API key seems to have been rejected or you have exceeded usage limits.")
             self.errorState = True
             return None
 
-        if res['content'] is None:
-            self.info("No Whoxy info found for " + qry)
+        if not res['content']:
+            self.info(f"No Whoxy info found for {qry}")
             return None
 
         try:
             info = json.loads(res['content'])
+        except Exception as e:
+            self.error(f"Error processing JSON response from Whoxy: {e}")
+            return None
 
-            if info.get("status", 0) == 0:
-                self.error("Error querying Whoxy: " + info.get("status_reason", "Unknown"))
-                self.errorState = True
+        if not isinstance(info, dict):
+            self.error("Unexpected response from Whoxy.")
+            return None
+
+        if str(info.get("status", 0)) != "1":
+            reason = str(info.get('status_reason', 'Unknown'))
+
+            # An invalid or expired cursor only ends this search; the docs say
+            # to restart without search_after, which would repeat paid batches.
+            if search_after and 'cursor' in reason.lower():
+                self.info(f"Whoxy stopped paginating {qry}: {reason}")
                 return None
 
-            if info.get("total_pages", 1) > 1:
-                if info.get("current_page") < info.get("total_pages"):
-                    if accum:
-                        accum.extend(info.get('search_result'))
-                    else:
-                        accum = info.get('search_result')
-                    return self.query(qry, querytype, page + 1, accum)
-
-                # We are at the last page
-                accum.extend(info.get('search_result', []))
-                return accum
-
-            return info.get('search_result', [])
-        except Exception as e:
-            self.error("Error processing JSON response from Whoxy: " + str(e))
+            self.error(f"Error querying Whoxy: {reason}")
+            self.errorState = True
             return None
+
+        return info
+
+    # Search Whoxy, following the search_after cursor between batches
+    def query(self, qry, querytype):
+        accum = list()
+        search_after = None
+
+        for page in range(1, int(self.opts['maxpages']) + 1):
+            info = self.queryPage(qry, querytype, search_after)
+
+            if info is None:
+                break
+
+            results = info.get('search_result') or []
+            if not isinstance(results, list):
+                break
+
+            accum.extend(results)
+
+            search_after = info.get('search_after')
+            if not results or not search_after:
+                break
+
+            if self.checkForStop():
+                break
+
+            self.debug(f"Fetching Whoxy batch {page + 1} for {qry}")
+
+        return accum
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -148,20 +187,30 @@ class sfp_whoxy(SpiderFootPlugin):
 
         rec = self.query(eventData, "email")
         myres = list()
-        if rec is not None:
-            for r in rec:
-                h = r.get('domain_name')
-                if h:
-                    if h.lower() not in myres:
-                        myres.append(h.lower())
-                    else:
-                        continue
+        for r in rec:
+            if not isinstance(r, dict):
+                continue
 
-                    e = SpiderFootEvent("AFFILIATE_INTERNET_NAME", h, self.__name__, event)
-                    self.notifyListeners(e)
+            h = r.get('domain_name')
+            if not h or not isinstance(h, str):
+                continue
 
-                    if self.sf.isDomain(h, self.opts['_internettlds']):
-                        evt = SpiderFootEvent('AFFILIATE_DOMAIN_NAME', h, self.__name__, event)
-                        self.notifyListeners(evt)
+            h = h.strip().lower()
+            if not h or h in myres:
+                continue
+            myres.append(h)
+
+            # The target's own domain is not an affiliate (compared with the
+            # target's names: matches() accepts anything for name targets)
+            if h in self.getTarget().getNames():
+                self.debug(f"Skipping {h}, it is the target itself")
+                continue
+
+            e = SpiderFootEvent("AFFILIATE_INTERNET_NAME", h, self.__name__, event)
+            self.notifyListeners(e)
+
+            if self.sf.isDomain(h, self.opts['_internettlds']):
+                evt = SpiderFootEvent('AFFILIATE_DOMAIN_NAME', h, self.__name__, event)
+                self.notifyListeners(evt)
 
 # End of sfp_whoxy class

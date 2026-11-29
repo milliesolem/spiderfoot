@@ -1,0 +1,3 @@
+# staging config
+smtp_host=mail.spiderfoot.net
+admin_contact=ops@spiderfoot.net

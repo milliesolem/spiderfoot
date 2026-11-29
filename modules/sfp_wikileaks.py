@@ -11,8 +11,11 @@
 # -------------------------------------------------------------------------------
 
 import datetime
+import html
+import re
+import urllib.parse
 
-from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
+from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
 
 class sfp_wikileaks(SpiderFootPlugin):
@@ -40,14 +43,16 @@ class sfp_wikileaks(SpiderFootPlugin):
 
     # Default options
     opts = {
-        'daysback': 365,
-        'external': True
+        'daysback': 0,
+        'external': True,
+        'max_pages': 10
     }
 
     # Option descriptions
     optdescs = {
         'daysback': "How many days back to consider a leak valid for capturing. 0 = unlimited.",
-        'external': "Include external leak sources such as Associated Twitter accounts, Snowden + Hammond Documents, Cryptome Documents, ICWatch, This Day in WikiLeaks Blog and WikiLeaks Press, WL Central."
+        'external': "Include external leak sources such as Associated Twitter accounts, Snowden + Hammond Documents, Cryptome Documents, ICWatch, This Day in WikiLeaks Blog and WikiLeaks Press, WL Central.",
+        'max_pages': "Maximum number of result pages (20 results each) to fetch per search term."
     }
 
     results = None
@@ -69,6 +74,77 @@ class sfp_wikileaks(SpiderFootPlugin):
     def producedEvents(self):
         return ["LEAKSITE_CONTENT", "LEAKSITE_URL"]
 
+    @staticmethod
+    def cleanText(text):
+        return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", text))).strip()
+
+    def parseResults(self, content):
+        """Parse one search.wikileaks.org results page.
+
+        Returns ([(url, title, leak, excerpt)], has_next_page).
+        """
+        results = list()
+
+        for block in content.split('<div class="result">')[1:]:
+            link = re.search(r'<h4>\s*<a href="([^"]+)"[^>]*>(.*?)</a>\s*</h4>', block, re.S)
+            if not link:
+                continue
+
+            url = html.unescape(link.group(1)).strip()
+            if not url.lower().startswith(("http://", "https://")):
+                continue
+
+            excerpt = re.search(r'<div class="excerpt">(.*?)</div>', block, re.S)
+            leak = re.search(r'<div class="leak-label">\s*<div>(.*?)</div>', block, re.S)
+
+            results.append((
+                url,
+                self.cleanText(link.group(2)),
+                self.cleanText(leak.group(1)) if leak else "",
+                self.cleanText(excerpt.group(1)) if excerpt else ""
+            ))
+
+        # The "next" pager item loses its link (class="next disabled") on the last page.
+        has_next = re.search(r'<li class="next"><a href="', content) is not None
+
+        return results, has_next
+
+    def query(self, qry, page):
+        params = {
+            'query': f'"{qry}"',
+            'released_date_start': self.maxDate(),
+            'include_external_sources': "True" if self.opts['external'] else "",
+            'new_search': "True",
+            'order_by': "most_relevant",
+        }
+
+        if page > 1:
+            params['page'] = str(page)
+
+        res = self.sf.fetchUrl(
+            "https://search.wikileaks.org/?" + urllib.parse.urlencode(params),
+            timeout=self.opts['_fetchtimeout'],
+            useragent=self.opts['_useragent']
+        )
+
+        if res['code'] != "200" or not res['content']:
+            self.error(f"Unable to fetch Wikileaks content (HTTP {res['code']}).")
+            return None
+
+        return res['content']
+
+    def maxDate(self):
+        try:
+            daysback = int(self.opts['daysback'] or 0)
+        except (TypeError, ValueError):
+            daysback = 0
+
+        if daysback <= 0:
+            return ""
+
+        newDate = datetime.datetime.now() - datetime.timedelta(days=daysback)
+        return newDate.strftime("%Y-%m-%d")
+
     # Handle events sent to this module
     def handleEvent(self, event):
         eventName = event.eventType
@@ -83,87 +159,36 @@ class sfp_wikileaks(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        if self.opts['external']:
-            external = "True"
-        else:
-            external = ""
+        page = 1
+        while page <= int(self.opts['max_pages']):
+            if self.checkForStop():
+                return
 
-        if self.opts['daysback'] is not None and self.opts['daysback'] != 0:
-            newDate = datetime.datetime.now() - datetime.timedelta(days=int(self.opts['daysback']))
-            maxDate = newDate.strftime("%Y-%m-%d")
-        else:
-            maxDate = ""
+            content = self.query(eventData, page)
+            if not content:
+                return
 
-        qdata = eventData.replace(" ", "+")
-        wlurl = "query=%22" + qdata + "%22" + "&released_date_start=" + maxDate + "&include_external_sources=" + external + "&new_search=True&order_by=most_relevant#results"
+            results, has_next = self.parseResults(content)
 
-        res = self.sf.fetchUrl(
-            "https://search.wikileaks.org/?" + wlurl
-        )
-        if res['content'] is None:
-            self.error("Unable to fetch Wikileaks content.")
-            return
-
-        links = dict()
-        p = SpiderFootHelpers.extractLinksFromHtml(wlurl, res['content'], "wikileaks.org")
-        if p:
-            links.update(p)
-
-        p = SpiderFootHelpers.extractLinksFromHtml(wlurl, res['content'], "cryptome.org")
-        if p:
-            links.update(p)
-
-        keepGoing = True
-        page = 0
-        while keepGoing:
-            if not res['content']:
-                break
-
-            if "page=" not in res['content']:
-                keepGoing = False
-
-            for link in links:
-                # We can safely skip search.wikileaks.org and others.
-                if "search.wikileaks.org/" in link:
+            for url, title, leak, excerpt in results:
+                if url in self.results:
                     continue
 
-                if "wikileaks.org/" not in link and "cryptome.org/" not in link:
-                    continue
+                self.results[url] = True
 
-                self.debug(f"Found a link: {link}")
+                self.debug(f"Found a link: {url}")
 
-                if self.checkForStop():
-                    return
+                evt = SpiderFootEvent("LEAKSITE_URL", url, self.__name__, event)
+                self.notifyListeners(evt)
 
-                # Wikileaks leak links will have a nested folder structure link
-                if link.count('/') >= 4:
-                    if not link.endswith(".js") and not link.endswith(".css"):
-                        evt = SpiderFootEvent("LEAKSITE_URL", link, self.__name__, event)
-                        self.notifyListeners(evt)
+                if excerpt:
+                    text = "\n".join(x for x in [title, leak, excerpt] if x)
+                    evt2 = SpiderFootEvent("LEAKSITE_CONTENT", text, self.__name__, evt)
+                    self.notifyListeners(evt2)
 
-            # Fail-safe to prevent infinite looping
-            if page > 50:
-                break
+            if not results or not has_next:
+                return
 
-            if keepGoing:
-                page += 1
-                wlurl = "https://search.wikileaks.org/?query=%22" + qdata + "%22" + \
-                        "&released_date_start=" + maxDate + "&include_external_sources=" + \
-                        external + "&new_search=True&order_by=most_relevant&page=" + \
-                        str(page) + "#results"
-                res = self.sf.fetchUrl(wlurl)
-                if not res:
-                    break
-                if not res['content']:
-                    break
-
-                links = dict()
-                p = SpiderFootHelpers.extractLinksFromHtml(wlurl, res['content'], "wikileaks.org")
-                if p:
-                    links.update(p)
-
-                p = SpiderFootHelpers.extractLinksFromHtml(wlurl, res['content'], "cryptome.org")
-                if p:
-                    links.update(p)
+            page += 1
 
 # End of sfp_wikileaks class

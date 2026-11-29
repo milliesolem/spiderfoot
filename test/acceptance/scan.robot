@@ -65,8 +65,8 @@ Scan info Graph tab should render
 
 Scan info Settings tab should render
     Scan info page should render tabs
-    Page Should Contain                  Meta Information
-    Page Should Contain                  Global Settings
+    Page Should Contain                  Meta information
+    Page Should Contain                  Global settings
 
 Scan info Log tab should render
     Scan info page should render tabs
@@ -106,7 +106,7 @@ Scroll To Element
 Main navigation pages should render correctly
     Open browser                         ${URL}       ${BROWSER}
     Click Element                        id:nav-link-newscan
-    Wait Until Page Contains             New Scan    timeout=5s
+    Wait Until Page Contains             New scan    timeout=5s
     New scan page should render
     Click Element                        id:nav-link-scans
     Wait Until Page Contains             Started     timeout=5s
@@ -118,7 +118,7 @@ Main navigation pages should render correctly
 Scan info page should render correctly
     Create a module scan                 test scan info       spiderfoot.net           sfp_countryname
     Wait Until Page Contains             Browse               timeout=5s
-    Wait Until Element Contains          scanstatusbadge      FINISHED                 timeout=10s
+    Wait Until Element Contains          scanstatusbadge      Finished                 timeout=10s
     Click Element                        id:btn-status
     Scan info Summary tab should render
     Click Element                        id:btn-browse
@@ -138,22 +138,22 @@ Scan list page should list scans
 A sfp_dnsresolve scan should resolve INTERNET_NAME to IP_ADDRESS
     Create a module scan                 dns resolve          spiderfoot.net           sfp_dnsresolve
     Wait Until Page Contains             Browse               timeout=5s
-    Wait Until Element Contains          scanstatusbadge      FINISHED                 timeout=10s
+    Wait Until Element Contains          scanstatusbadge      Finished                 timeout=10s
     Click Element                        id:btn-browse
     Scan info Browse tab should render
-    Page Should Contain                  Domain Name
-    Page Should Contain                  Internet Name
-    Page Should Contain                  IP Address
+    Page Should Contain                  Domain name
+    Page Should Contain                  Internet name
+    Page Should Contain                  IP address
 
 A sfp_dnsresolve scan should reverse resolve IP_ADDRESS to INTERNET_NAME
     Create a module scan                 reverse resolve      1.1.1.1                  sfp_dnsresolve
     Wait Until Page Contains             Browse               timeout=5s
-    Wait Until Element Contains          scanstatusbadge      FINISHED                 timeout=10s
+    Wait Until Element Contains          scanstatusbadge      Finished                 timeout=10s
     Click Element                        id:btn-browse
     Scan info Browse tab should render
-    Page Should Contain                  Domain Name
-    Page Should Contain                  Internet Name
-    Page Should Contain                  IP Address
+    Page Should Contain                  Domain name
+    Page Should Contain                  Internet name
+    Page Should Contain                  IP address
 
 #A passive scan with unresolvable target internet name should fail
 #    Create a use case scan               shouldnotresolve.doesnotexist.local  passive

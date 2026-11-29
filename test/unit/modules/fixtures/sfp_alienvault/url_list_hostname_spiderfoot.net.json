@@ -1,0 +1,46 @@
+{
+ "url_list": [
+  {
+   "url": "http://spiderfoot.net",
+   "date": "2026-08-09T10:07:07",
+   "domain": "spiderfoot.net",
+   "hostname": "spiderfoot.net",
+   "result": {
+    "urlworker": {
+     "ip": "216.150.16.1",
+     "http_code": 200
+    },
+    "safebrowsing": {
+     "matches": []
+    }
+   },
+   "httpcode": 200,
+   "gsb": [],
+   "encoded": "http%3A//spiderfoot.net"
+  },
+  {
+   "url": "https://spiderfoot.net",
+   "date": "2026-05-27T10:54:50",
+   "domain": "spiderfoot.net",
+   "hostname": "spiderfoot.net",
+   "result": {
+    "urlworker": {
+     "ip": "216.150.16.193",
+     "http_code": 200
+    },
+    "safebrowsing": {
+     "matches": []
+    }
+   },
+   "httpcode": 200,
+   "gsb": [],
+   "encoded": "https%3A//spiderfoot.net"
+  }
+ ],
+ "page_num": 1,
+ "limit": 5,
+ "paged": true,
+ "has_next": false,
+ "full_size": 2,
+ "actual_size": 2
+}

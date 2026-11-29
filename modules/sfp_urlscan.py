@@ -11,9 +11,8 @@
 # -------------------------------------------------------------------------------
 
 import json
-import urllib.error
+import time
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -30,7 +29,8 @@ class sfp_urlscan(SpiderFootPlugin):
             'website': "https://urlscan.io/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://urlscan.io/about-api/"
+                "https://docs.urlscan.io/pages/api-intro",
+                "https://urlscan.io/docs/search/"
             ],
             'favIcon': "https://urlscan.io/img/urlscan_256.png",
             'logo': "https://urlscan.io/img/urlscan_256.png",
@@ -72,15 +72,31 @@ class sfp_urlscan(SpiderFootPlugin):
                 'DOMAIN_NAME', 'INTERNET_NAME', 'INTERNET_NAME_UNRESOLVED',
                 'BGP_AS_MEMBER', 'WEBSERVER_BANNER']
 
-    # https://urlscan.io/about-api/
+    # https://docs.urlscan.io/pages/api-intro
+    # Search without an API key is allowed with a per-IP quota (30/minute at
+    # the time of writing, reported in the x-rate-limit-* response headers).
     def query(self, qry):
         params = {
             'q': 'domain:' + qry.encode('raw_unicode_escape').decode("ascii", errors='replace')
         }
+        url = 'https://urlscan.io/api/v1/search/?' + urllib.parse.urlencode(params)
 
-        res = self.sf.fetchUrl('https://urlscan.io/api/v1/search/?' + urllib.parse.urlencode(params),
+        res = self.sf.fetchUrl(url,
                                timeout=self.opts['_fetchtimeout'],
                                useragent=self.opts['_useragent'])
+
+        if res and res['code'] == "429":
+            wait = self.retryAfter(res.get('headers'))
+            if wait is not None:
+                self.debug(f"Rate-limited by URLScan.io, retrying in {wait}s")
+                time.sleep(wait)
+                res = self.sf.fetchUrl(url,
+                                       timeout=self.opts['_fetchtimeout'],
+                                       useragent=self.opts['_useragent'])
+
+        if not res:
+            self.error("No response from URLScan.io.")
+            return None
 
         if res['code'] == "429":
             self.error("You are being rate-limited by URLScan.io.")
@@ -91,12 +107,41 @@ class sfp_urlscan(SpiderFootPlugin):
             self.info("No results info found for " + qry)
             return None
 
+        if res['code'] != "200":
+            self.error(f"Unexpected HTTP response code {res['code']} from URLScan.io.")
+            return None
+
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            return None
+
+        return data
+
+    @staticmethod
+    def retryAfter(headers):
+        """Seconds until the URLScan.io quota resets, capped at 60.
+
+        Args:
+            headers (dict): lower-cased response headers
+
+        Returns:
+            int: seconds to wait, or None when the header is missing or invalid
+        """
+        if not headers:
+            return None
+        value = headers.get('x-rate-limit-reset-after') or headers.get('retry-after')
+        try:
+            wait = int(float(value))
+        except (TypeError, ValueError):
+            return None
+        if wait < 0 or wait > 60:
+            return None
+        return wait
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -125,7 +170,7 @@ class sfp_urlscan(SpiderFootPlugin):
         if not results:
             return
 
-        evt = SpiderFootEvent('RAW_RIR_DATA', str(results), self.__name__, event)
+        evt = SpiderFootEvent('RAW_RIR_DATA', json.dumps(results), self.__name__, event)
         self.notifyListeners(evt)
 
         urls = list()
@@ -135,9 +180,12 @@ class sfp_urlscan(SpiderFootPlugin):
         servers = list()
 
         for res in results:
+            if not isinstance(res, dict):
+                continue
+
             page = res.get('page')
 
-            if not page:
+            if not isinstance(page, dict):
                 continue
 
             domain = page.get('domain')
@@ -168,10 +216,13 @@ class sfp_urlscan(SpiderFootPlugin):
 
             task = res.get('task')
 
-            if not task:
+            if not isinstance(task, dict):
                 continue
 
             url = task.get('url')
+
+            if not url:
+                continue
 
             if self.getTarget().matches(self.sf.urlFQDN(url), includeParents=True):
                 urls.append(url)
@@ -207,4 +258,4 @@ class sfp_urlscan(SpiderFootPlugin):
             evt = SpiderFootEvent('WEBSERVER_BANNER', server, self.__name__, event)
             self.notifyListeners(evt)
 
-# End of sfp_ipinfo class
+# End of sfp_urlscan class

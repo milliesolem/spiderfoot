@@ -1,0 +1,100 @@
+{
+ "url_list": [
+  {
+   "url": "http://www.spiderfoot.net",
+   "date": "2026-10-18T07:17:40",
+   "domain": "spiderfoot.net",
+   "hostname": "www.spiderfoot.net",
+   "result": {
+    "urlworker": {
+     "ip": "216.150.16.193",
+     "http_code": 200
+    },
+    "safebrowsing": {
+     "matches": []
+    }
+   },
+   "httpcode": 200,
+   "gsb": [],
+   "encoded": "http%3A//www.spiderfoot.net"
+  },
+  {
+   "url": "http://spiderfoot.net",
+   "date": "2026-08-09T10:07:07",
+   "domain": "spiderfoot.net",
+   "hostname": "spiderfoot.net",
+   "result": {
+    "urlworker": {
+     "ip": "216.150.16.1",
+     "http_code": 200
+    },
+    "safebrowsing": {
+     "matches": []
+    }
+   },
+   "httpcode": 200,
+   "gsb": [],
+   "encoded": "http%3A//spiderfoot.net"
+  },
+  {
+   "url": "https://www.spiderfoot.net",
+   "date": "2026-07-17T05:47:33",
+   "domain": "spiderfoot.net",
+   "hostname": "www.spiderfoot.net",
+   "result": {
+    "urlworker": {
+     "ip": "216.150.1.193",
+     "http_code": 200
+    },
+    "safebrowsing": {
+     "matches": []
+    }
+   },
+   "httpcode": 200,
+   "gsb": [],
+   "encoded": "https%3A//www.spiderfoot.net"
+  },
+  {
+   "url": "https://sf-edf258d.hx.spiderfoot.net/",
+   "date": "2026-06-29T04:31:57",
+   "domain": "spiderfoot.net",
+   "hostname": "sf-edf258d.hx.spiderfoot.net",
+   "result": {
+    "urlworker": {
+     "ip": "134.209.128.174",
+     "http_code": 200
+    },
+    "safebrowsing": {
+     "matches": []
+    }
+   },
+   "httpcode": 200,
+   "gsb": [],
+   "encoded": "https%3A//sf-edf258d.hx.spiderfoot.net/"
+  },
+  {
+   "url": "https://spiderfoot.net",
+   "date": "2026-05-27T10:54:50",
+   "domain": "spiderfoot.net",
+   "hostname": "spiderfoot.net",
+   "result": {
+    "urlworker": {
+     "ip": "216.150.16.193",
+     "http_code": 200
+    },
+    "safebrowsing": {
+     "matches": []
+    }
+   },
+   "httpcode": 200,
+   "gsb": [],
+   "encoded": "https%3A//spiderfoot.net"
+  }
+ ],
+ "page_num": 1,
+ "limit": 5,
+ "paged": true,
+ "has_next": true,
+ "full_size": 12,
+ "actual_size": 12
+}

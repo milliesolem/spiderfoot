@@ -1,0 +1,343 @@
+{
+ "license": [
+  "Copyright (C) 2015-2026 Micah Hoffman",
+  "This work is licensed under the Creative Commons Attribution-ShareAlike",
+  "4.0 International License. To view a copy of this license, visit",
+  "http://creativecommons.org/licenses/by-sa/4.0/ or send a letter to",
+  "Creative Commons, PO Box 1866, Mountain View, CA 94042, USA."
+ ],
+ "authors": [
+  "3xp0rt",
+  "AlexisPradoOficial",
+  "funnyzak",
+  "jschibberges",
+  "mbiesiad",
+  "Micah Hoffman",
+  "mtedholm",
+  "NovaCode37",
+  "Owen Ross"
+ ],
+ "categories": [
+  "archived",
+  "art",
+  "blog",
+  "business",
+  "coding",
+  "dating",
+  "finance",
+  "gaming",
+  "health",
+  "hobby",
+  "images",
+  "misc",
+  "music",
+  "news",
+  "political",
+  "search",
+  "shopping",
+  "social",
+  "tech",
+  "video",
+  "xx NSFW xx"
+ ],
+ "sites": [
+  {
+   "name": "7cup",
+   "uri_check": "https://www.7cups.com/@{account}",
+   "e_code": 200,
+   "e_string": "Profile - 7 Cups",
+   "m_string": "Oops! The content you're attempting to access could not be found.",
+   "m_code": 404,
+   "known": [
+    "john",
+    "jbob"
+   ],
+   "cat": "social",
+   "valid": false
+  },
+  {
+   "name": "Blogspot",
+   "uri_check": "https://{account}.blogspot.com/?hl=en-US",
+   "strip_bad_char": ".",
+   "e_code": 200,
+   "e_string": "_WidgetManager._Init",
+   "m_string": ">Blog not found<",
+   "m_code": 404,
+   "known": [
+    "kaikore",
+    "kalenderimlek"
+   ],
+   "cat": "blog"
+  },
+  {
+   "name": "COLOURlovers",
+   "uri_check": "https://www.colourlovers.com/ajax/check-username-availability",
+   "uri_pretty": "https://www.colourlovers.com/lover/{account}",
+   "post_body": "userName={account}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
+   },
+   "e_code": 200,
+   "e_string": "\"_status\":\"unavailable\"",
+   "m_string": "\"_status\":\"available\"",
+   "m_code": 200,
+   "known": [
+    "timanttimaarit",
+    "tsoloweyko"
+   ],
+   "cat": "hobby",
+   "protection": [
+    "cloudflare"
+   ]
+  },
+  {
+   "name": "Discord (User)",
+   "uri_check": "https://discord.com/api/v9/unique-username/username-attempt-unauthed",
+   "post_body": "{\"username\":\"{account}\"}",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "e_code": 200,
+   "e_string": "\"taken\":true",
+   "m_string": "\"taken\":false",
+   "m_code": 200,
+   "known": [
+    "test",
+    "web"
+   ],
+   "cat": "social"
+  },
+  {
+   "name": "Game Jolt",
+   "uri_check": "https://gamejolt.com/site-api/web/profile/@{account}/",
+   "uri_pretty": "https://gamejolt.com/@{account}",
+   "e_code": 200,
+   "e_string": "created_on",
+   "m_string": "null,",
+   "m_code": 404,
+   "known": [
+    "nilllzz",
+    "KorbloxTeams"
+   ],
+   "cat": "gaming"
+  },
+  {
+   "name": "GitHub (User)",
+   "uri_check": "https://api.github.com/users/{account}",
+   "uri_pretty": "https://github.com/{account}",
+   "headers": {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:147.0) Gecko/20100101 Firefox/147.0"
+   },
+   "e_code": 200,
+   "e_string": "\"id\":",
+   "m_string": "\"status\": \"404\"",
+   "m_code": 404,
+   "known": [
+    "test",
+    "WebBreacher"
+   ],
+   "cat": "coding",
+   "protection": [
+    "user-agent"
+   ]
+  },
+  {
+   "name": "GNOME (GitLab)",
+   "uri_check": "https://gitlab.gnome.org/api/v4/users?username={account}",
+   "uri_pretty": "https://gitlab.gnome.org/{account}",
+   "headers": {
+    "User-Agent": "curl/8.4.0"
+   },
+   "e_code": 200,
+   "e_string": "\"username\":",
+   "m_string": "[]",
+   "m_code": 200,
+   "known": [
+    "ebassi",
+    "0xMRTT"
+   ],
+   "cat": "coding",
+   "protection": [
+    "user-agent"
+   ]
+  },
+  {
+   "name": "Hashnode",
+   "uri_check": "https://gql.hashnode.com/",
+   "uri_pretty": "https://hashnode.com/@{account}",
+   "post_body": "{\"operationName\":\"UserBadge\",\"query\":\"query UserBadge($username:String!){user(username:$username){id}}\",\"variables\":{\"username\":\"{account}\"}}",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "e_code": 200,
+   "e_string": "\"id\":",
+   "m_string": "\"user\":null",
+   "m_code": 200,
+   "known": [
+    "33win1net",
+    "goober99"
+   ],
+   "cat": "tech"
+  },
+  {
+   "name": "HudsonRock",
+   "uri_check": "https://cavalier.hudsonrock.com/api/json/v2/osint-tools/search-by-username?username={account}",
+   "e_code": 200,
+   "e_string": "This username is associated with a computer that was infected by an info-stealer",
+   "m_string": "This username is not associated with a computer infected by an info-stealer",
+   "m_code": 200,
+   "known": [
+    "testadmin",
+    "testadmin1"
+   ],
+   "cat": "tech"
+  },
+  {
+   "name": "igromania",
+   "uri_check": "https://forum.igromania.ru/member.php?username={account}",
+   "e_code": 200,
+   "e_string": "Форум Игромании - Просмотр профиля:",
+   "m_string": "Пользователь не зарегистрирован и не имеет профиля для просмотра.",
+   "m_code": 200,
+   "known": [
+    "bob",
+    "blue"
+   ],
+   "cat": "social",
+   "protection": [
+    "captcha"
+   ]
+  },
+  {
+   "name": "Kwork",
+   "uri_check": "https://kwork.ru/user_kworks/{account}",
+   "uri_pretty": "https://kwork.ru/user/{account}",
+   "post_body": "{\"username\":\"{account}\",\"offset\":0,\"limit\":10}",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "e_code": 200,
+   "e_string": "\"success\":true",
+   "m_string": "\"success\":false",
+   "m_code": 200,
+   "known": [
+    "ilkarkarakurt",
+    "sergeymeshiy"
+   ],
+   "cat": "social"
+  },
+  {
+   "name": "MobileGTA.net",
+   "uri_check": "https://www.mobilegta.net/en/user/{account}",
+   "e_code": 200,
+   "e_string": "userpage_user",
+   "m_string": "<h1>404 Not Found",
+   "m_code": 200,
+   "known": [
+    "daniel",
+    "franco"
+   ],
+   "cat": "gaming"
+  },
+  {
+   "name": "omg.lol",
+   "uri_check": "https://api.omg.lol/address/{account}/info",
+   "uri_pretty": "https://{account}.omg.lol",
+   "strip_bad_char": "@.",
+   "e_code": 200,
+   "e_string": "\"success\": true",
+   "m_string": "\"success\": false",
+   "m_code": 200,
+   "known": [
+    "cwa",
+    "adam"
+   ],
+   "cat": "social"
+  },
+  {
+   "name": "osu!",
+   "uri_check": "https://osu.ppy.sh/users/{account}",
+   "e_code": 302,
+   "e_string": "",
+   "m_string": "User not found! ;_;",
+   "m_code": 404,
+   "known": [
+    "stretches",
+    "spiken8"
+   ],
+   "cat": "gaming"
+  },
+  {
+   "name": "Showup.tv",
+   "uri_check": "https://showup.tv/profile/{account}",
+   "headers": {
+    "Cookie": "accept_rules=true;"
+   },
+   "e_code": 200,
+   "e_string": "O mnie",
+   "m_string": "<title>Darmowe",
+   "m_code": 404,
+   "known": [
+    "LunaVee",
+    "Jane_Frou"
+   ],
+   "cat": "xx NSFW xx"
+  },
+  {
+   "name": "Steemit",
+   "uri_check": "https://signup.steemit.com/api/check_username",
+   "uri_pretty": "https://steemit.com/@{account}",
+   "post_body": "{\"username\":\"{account}\"}",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "e_code": 200,
+   "e_string": "\"type\":\"error_api_username_used\"",
+   "m_string": "\"success\":true",
+   "m_code": 200,
+   "known": [
+    "petlover",
+    "zalat"
+   ],
+   "cat": "social"
+  },
+  {
+   "name": "twoplustwo",
+   "uri_check": "https://forumserver.twoplustwo.com/ajax.php?do=usersearch",
+   "uri_pretty": "https://forumserver.twoplustwo.com/search.php",
+   "post_body": "securitytoken=guest&do=usersearch&fragment={account}",
+   "headers": {
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "e_code": 200,
+   "e_string": "userid=",
+   "m_string": "",
+   "m_code": 404,
+   "known": [
+    "redsox",
+    "adam"
+   ],
+   "cat": "hobby"
+  },
+  {
+   "name": "VirusTotal",
+   "uri_check": "https://www.virustotal.com/ui/users/{account}",
+   "uri_pretty": "https://www.virustotal.com/gui/user/{account}",
+   "headers": {
+    "Accept-Language": "en-US",
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0",
+    "X-Tool": "vt-ui-main",
+    "X-VT-Anti-Abuse-Header": "MTAxOTFwMDcxOTEtWkc5dWRDQmlaU0JsZG2scy5xNzE4Mjc1NDI0LjUzMw=="
+   },
+   "e_code": 200,
+   "e_string": "\"data\"",
+   "m_string": "\"code\": \"NotFoundError\"",
+   "m_code": 404,
+   "known": [
+    "cyber",
+    "cybersecstu"
+   ],
+   "cat": "misc"
+  }
+ ]
+}

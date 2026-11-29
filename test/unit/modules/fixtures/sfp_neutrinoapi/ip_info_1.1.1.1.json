@@ -1,0 +1,28 @@
+{
+  "city": "Brisbane",
+  "continent-code": "OC",
+  "country": "Australia",
+  "country-code": "AU",
+  "country-code3": "AUS",
+  "currency-code": "AUD",
+  "host-domain": "",
+  "hostname": "",
+  "ip": "1.1.1.1",
+  "is-bogon": false,
+  "is-v4-mapped": false,
+  "is-v6": false,
+  "language-code": "en",
+  "latitude": -27.46754,
+  "longitude": 153.02809,
+  "region": "Queensland",
+  "region-code": "QLD",
+  "timezone": {
+    "abbr": "AEST",
+    "date": "2026-08-16",
+    "id": "Australia/Brisbane",
+    "name": "Australian Eastern Standard Time",
+    "offset": "+10:00",
+    "time": "18:18:09.747499522"
+  },
+  "valid": true
+}

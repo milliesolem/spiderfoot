@@ -1,4 +1,3 @@
-import pytest
 import unittest
 
 from modules.sfp_greensnow import sfp_greensnow
@@ -6,7 +5,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationgreensnow(unittest.TestCase):
 
     @unittest.skip("todo")

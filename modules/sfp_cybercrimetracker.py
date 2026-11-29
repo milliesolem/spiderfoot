@@ -10,7 +10,9 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+import re
+
+from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
 
 class sfp_cybercrimetracker(SpiderFootPlugin):
@@ -49,13 +51,19 @@ class sfp_cybercrimetracker(SpiderFootPlugin):
         'cacheperiod': "Hours to cache list data before re-fetching."
     }
 
+    SCHEME = re.compile(r'^[a-z][a-z0-9+.-]*://', re.IGNORECASE)
+
     results = None
     errorState = False
+    blacklist = None
+    ignoredHosts = None
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
         self.errorState = False
+        self.blacklist = None
+        self.ignoredHosts = set()
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -96,14 +104,19 @@ class sfp_cybercrimetracker(SpiderFootPlugin):
         return False
 
     def retrieveBlacklist(self):
-        blacklist = self.sf.cacheGet('cybercrime-tracker', 24)
+        # Parsed once per scan rather than once per event.
+        if self.blacklist is not None:
+            return self.blacklist
+
+        blacklist = self.sf.cacheGet('cybercrime-tracker', self.opts.get('cacheperiod', 18))
 
         if blacklist is not None:
-            return self.parseBlacklist(blacklist)
+            self.blacklist = self.parseBlacklist(blacklist)
+            return self.blacklist
 
         res = self.sf.fetchUrl(
             "https://cybercrime-tracker.net/all.php",
-            timeout=10,
+            timeout=self.opts['_fetchtimeout'],
             useragent=self.opts['_useragent'],
         )
 
@@ -117,9 +130,15 @@ class sfp_cybercrimetracker(SpiderFootPlugin):
             self.errorState = True
             return None
 
-        self.sf.cachePut("cybercrime-tracker", res['content'])
+        content = res['content']
+        # fetchUrl hands back bytes when the body is not valid UTF-8.
+        if isinstance(content, bytes):
+            content = content.decode('utf-8', errors='replace')
 
-        return self.parseBlacklist(res['content'])
+        self.sf.cachePut("cybercrime-tracker", content)
+
+        self.blacklist = self.parseBlacklist(content)
+        return self.blacklist
 
     def parseBlacklist(self, blacklist):
         """Parse plaintext blacklist
@@ -127,29 +146,71 @@ class sfp_cybercrimetracker(SpiderFootPlugin):
         Args:
             blacklist (str): plaintext blacklist from CyberCrime-Tracker.net
 
+        Every entry is the URL of a C&C panel. A panel on a multi-tenant host
+        (sites.google.com, github.com, ...) is one tenant's page and says
+        nothing about the host, so those hosts are left out and kept in
+        self.ignoredHosts.
+
         Returns:
-            list: list of blacklisted IP addresses and host names
+            set: blacklisted IP addresses and host names (lower case, IDNs also as punycode)
         """
-        hosts = list()
+        hosts = set()
+        shared = self.ignoredHosts = set()
 
         if not blacklist:
             return hosts
 
         for line in blacklist.split('\n'):
+            line = line.strip()
             if not line:
                 continue
             if line.startswith('#'):
                 continue
 
+            # Entries are "host[:port]/path", occasionally with a scheme.
             # Note: URL parsing and validation with sf.validHost() is too slow to use here
-            host = line.split("/")[0]
+            # Only a leading scheme is dropped; "://" inside the path or query
+            # string ("gate.php?u=http://...") must not move the host.
+            line = self.SCHEME.sub('', line)
+            host = line.split("/")[0].split(':')[0]
             if not host:
                 continue
             if "." not in host:
                 continue
-            hosts.append(host.split(':')[0])
+            if SpiderFootHelpers.isMultiTenantHost(host):
+                shared.add(host.lower())
+                continue
+            hosts.update(self.hostForms(host))
+
+        if shared:
+            self.debug(f"Ignoring {len(shared)} multi-tenant host(s) in the CyberCrime-Tracker.net list: "
+                       f"{', '.join(sorted(shared))}")
 
         return hosts
+
+    def hostForms(self, host):
+        """Return the spellings a listed host name can be looked up by.
+
+        The feed serves some internationalised host names as UTF-8 that was
+        decoded as Latin-1/cp1252 and encoded again ("Ñ€Ñ„" for "рф"). Undo
+        that, and add the punycode form so "xn--" targets match too.
+        """
+        if host.isascii():
+            return [host.lower()]
+
+        try:
+            host = bytes(ord(c) if ord(c) < 256 else c.encode('cp1252')[0] for c in host).decode('utf-8')
+        except (UnicodeError, ValueError):
+            pass
+
+        host = host.lower()
+        forms = [host]
+        try:
+            forms.append(host.encode('idna').decode('ascii'))
+        except UnicodeError:
+            pass
+
+        return forms
 
     def handleEvent(self, event):
         eventName = event.eventType

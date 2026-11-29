@@ -1,0 +1,17 @@
+# Mixed feed assembled for sfp_customfeed tests
+# hosts from the OpenPhish community feed, 2026-11-29
+asteriod-v7.github.io
+ads-6mgu.vercel.app
+
+# IPs from the VX Vault URL list, 2026-11-29
+2.27.61.69
+85.215.159.4  # served stub.txt on port 11029
+2620:0007:6003:0000:0000:0000:0000:0141  # a Tor exit (Onionoo, 2026-11-29), written out in full
+
+; a netblock and ASNs
+95.85.244.0/24 ; PhishStats hosting range
+AS208885
+57509
+
+# a domain covers its sub-domains
+kokorostore.it

@@ -9,6 +9,7 @@
 # Copyright:    (c) Steve Micallef 2013
 # License:      MIT
 # -----------------------------------------------------------------
+import logging
 import socket
 import time
 import queue
@@ -21,11 +22,117 @@ import dns.resolver
 
 from sflib import SpiderFoot
 from spiderfoot import SpiderFootDb, SpiderFootEvent, SpiderFootPlugin, SpiderFootTarget, SpiderFootHelpers, SpiderFootThreadPool, SpiderFootCorrelator, logger
+from spiderfoot.db import SpiderFootScannerLock
 
 
 def startSpiderFootScanner(loggingQueue, *args, **kwargs):
     logger.logWorkerSetup(loggingQueue)
     return SpiderFootScanner(*args, **kwargs)
+
+
+# Statuses meaning a stop was requested (sfwebui.stopscan writes ABORT-REQUESTED
+# from another process). While a scan starts up, it never moves on from them.
+STOP_REQUESTED = ("ABORT-REQUESTED", "ABORTING")
+
+# Statuses of a scan that has not ended and is not stopping yet. The scanner
+# honours a stop requested in any of them.
+STOPPABLE = ("CREATED", "INITIALIZING", "STARTING", "STARTED", "RUNNING")
+
+# Statuses of a scan that has not ended: it may still have a scanner process.
+ACTIVE = STOPPABLE + STOP_REQUESTED
+
+
+def requestScanStop(dbh: SpiderFootDb, scanId: str) -> bool:
+    """Ask a scan to stop: set it to ABORT-REQUESTED, only while it can still be stopped.
+
+    Used by sfwebui.stopscan and the MCP scan runner, from outside the scanner.
+    One conditional UPDATE, so a scan that ended (or started stopping) since the
+    caller last read its status keeps that status instead of being left
+    "stopping" for good.
+
+    Args:
+        dbh (SpiderFootDb): database handle
+        scanId (str): scan instance ID
+
+    Returns:
+        bool: the stop was requested; False when the scan is not in a STOPPABLE status (or does not exist)
+
+    Raises:
+        IOError: database I/O failed
+
+    # noqa: DAR402 IOError (raised by SpiderFootDb.scanInstanceSet)
+    """
+    return dbh.scanInstanceSet(scanId, status="ABORT-REQUESTED", whenStatusIn=STOPPABLE)
+
+
+def sweepOrphanedScans(dbh: SpiderFootDb, scanIds: list = None, log: logging.Logger = None) -> list:
+    """End the active scans whose scanner process is proven dead.
+
+    A scan stays CREATED ... RUNNING, or ABORT-REQUESTED, for good once its
+    scanner dies without writing a final status (server restart, kill -9).
+    Each scanner holds a SpiderFootScannerLock from before its scan exists
+    until its final status is written; a scan is ended here only when that
+    lock can be taken, which proves the scanner gone. A scan whose liveness
+    is unknown (no lock file: an older scan, another machine) is never touched.
+
+    A proven-dead scan becomes ABORTED when a stop had been requested, else
+    ERROR-FAILED, with its end time set, through a conditional update; the
+    server log and the scan's own log get one line each.
+
+    Args:
+        dbh (SpiderFootDb): database handle
+        scanIds (list): only these scans (default: every active scan, and
+            leftover lock files of scans that have ended are removed)
+        log (logging.Logger): server log (default: this module's)
+
+    Returns:
+        list: (scan ID, status it had, status it has now) for each scan ended
+    """
+    log = log or logging.getLogger(f"spiderfoot.{__name__}")
+    database = dbh.path
+
+    if scanIds is None:
+        scans = dbh.scanInstancesWithStatus(ACTIVE)
+    else:
+        scans = []
+        for scanId in dict.fromkeys(scanIds):
+            row = dbh.scanInstanceGet(scanId) if isinstance(scanId, str) else None
+            if row and row[5] in ACTIVE:
+                scans.append([scanId, row[5]])
+
+    ended = []
+    for scanId, status in scans:
+        verdict, record = SpiderFootScannerLock.probe(database, scanId)
+        if verdict != SpiderFootScannerLock.DEAD:
+            continue
+
+        now = time.time() * 1000
+        if dbh.scanInstanceSet(scanId, ended=now, status="ABORTED", whenStatusIn=STOP_REQUESTED):
+            newStatus = "ABORTED"
+        elif dbh.scanInstanceSet(scanId, ended=now, status="ERROR-FAILED", whenStatusIn=STOPPABLE):
+            newStatus = "ERROR-FAILED"
+        else:
+            # it ended meanwhile, or was deleted
+            continue
+
+        record = record or {}
+        scanner = f"pid {record.get('pid', '?')} on {record.get('host') or 'this machine'}"
+        message = (f"Scan [{scanId}] was {status}, but its scanner process ({scanner}) is gone: "
+                   f"marked {newStatus}.")
+        log.warning(message)
+        with suppress(Exception):
+            dbh.scanLogEvent(scanId, "ERROR" if newStatus == "ERROR-FAILED" else "STATUS", message, "SpiderFoot")
+        SpiderFootScannerLock.discard(database, scanId)
+        ended.append((scanId, status, newStatus))
+
+    if scanIds is None:
+        # lock files of scans that ended or were deleted, whose scanner is gone
+        active = {scanId for scanId, _ in dbh.scanInstancesWithStatus(ACTIVE)}
+        for scanId in SpiderFootScannerLock.lockedScanIds(database):
+            if scanId not in active:
+                SpiderFootScannerLock.discard(database, scanId)
+
+    return ended
 
 
 class SpiderFootScanner():
@@ -48,6 +155,8 @@ class SpiderFootScanner():
     __moduleInstances = dict()
     __modconfig = dict()
     __scanName = None
+    __lock = None
+    __created = False
 
     def __init__(self, scanName: str, scanId: str, targetValue: str, targetType: str, moduleList: list, globalOpts: dict, start: bool = True) -> None:
         """Initialize SpiderFootScanner object.
@@ -65,6 +174,8 @@ class SpiderFootScanner():
             TypeError: arg type was invalid
             ValueError: arg value was invalid
 
+        # noqa: DAR401 BaseException (a set-up failure is re-raised once the scan is ended)
+
         Todo:
              Eventually change this to be able to control multiple scan instances
         """
@@ -75,6 +186,10 @@ class SpiderFootScanner():
 
         self.__config = deepcopy(globalOpts)
         self.__dbh = SpiderFootDb(self.__config)
+        # per scanner: the class-level dicts were shared, so a second scanner in
+        # one process (tests, the MCP runner) started with the first one's modules
+        self.__moduleInstances = dict()
+        self.__modconfig = dict()
 
         if not isinstance(scanName, str):
             raise TypeError(f"scanName is {type(scanName)}; expected str()")
@@ -118,7 +233,49 @@ class SpiderFootScanner():
             self.__scanId = SpiderFootHelpers.genScanInstanceId()
 
         self.__sf.scanId = self.__scanId
+
+        # Proof of life for this scan's scanner, held from before the scan
+        # exists until its final status is written (sweepOrphanedScans).
+        self.__lock = SpiderFootScannerLock.claim(self.__dbh.path, self.__scanId)
+        try:
+            self.__prepare()
+        except BaseException as e:
+            # __prepare() sets ERROR-FAILED for the failures it expects; any
+            # other one would leave the scan CREATED for good
+            self.__setUpFailed(e)
+            self.__releaseLock()
+            raise
+
+        if start:
+            self.__startScan()
+
+    def __setUpFailed(self, e: BaseException) -> None:
+        """End the scan this scanner created when setting it up failed without saying so.
+
+        Args:
+            e (BaseException): what went wrong
+        """
+        if not self.__created:
+            # never another scanner's scan with the same ID
+            return
+        status = "ABORTED" if isinstance(e, KeyboardInterrupt) else "ERROR-FAILED"
+        # if this fails too, the lock file stays behind and the orphan sweep ends the scan
+        with suppress(Exception):
+            if self.__dbh.scanInstanceSet(self.__scanId, ended=time.time() * 1000, status=status, whenStatusIn=ACTIVE):
+                self.__status = status
+                if status == "ABORTED":
+                    self.__sf.status(f"Scan [{self.__scanId}] aborted.")
+                else:
+                    self.__sf.status(f"Scan [{self.__scanId}] failed: {e.__class__.__name__}: {e}")
+
+    def __prepare(self) -> None:
+        """Create the scan in the database and set up what it runs with.
+
+        Raises:
+            ValueError: the target, the proxy settings or the TLD list were unusable (the scan is ERROR-FAILED)
+        """
         self.__dbh.scanInstanceCreate(self.__scanId, self.__scanName, self.__targetValue)
+        self.__created = True
 
         # Create our target
         try:
@@ -160,7 +317,14 @@ class SpiderFootScanner():
                 self.__setStatus("ERROR-FAILED", None, time.time() * 1000)
                 raise ValueError(f"Proxy type is set ({proxy_type}) but proxy address value is blank")
 
-            proxy_port = int(self.__config.get('_socks3port') or 0)
+            try:
+                proxy_port = int(str(self.__config.get('_socks3port') or 0).strip())
+            except ValueError:
+                proxy_port = -1
+            if not 0 <= proxy_port <= 65535:
+                self.__sf.status(f"Scan [{self.__scanId}] failed: Invalid proxy port: {self.__config.get('_socks3port')}")
+                self.__setStatus("ERROR-FAILED", None, time.time() * 1000)
+                raise ValueError(f"Invalid proxy port: {self.__config.get('_socks3port')}")
 
             if not proxy_port:
                 if proxy_type in ['4', '5']:
@@ -179,7 +343,8 @@ class SpiderFootScanner():
             else:
                 proxy = f"{proxy_proto}{proxy_host}:{proxy_port}"
 
-            self.__sf.debug(f"Using proxy: {proxy}")
+            # the URL holds _socks4user and _socks5pwd
+            self.__sf.debug(f"Using proxy: {self.__sf._proxyForLog(proxy)}")
             self.__sf.socksProxy = proxy
         else:
             self.__sf.socksProxy = None
@@ -208,15 +373,35 @@ class SpiderFootScanner():
 
         self.__config['_internettlds'] = tld_data.splitlines()
 
-        self.__setStatus("INITIALIZING", time.time() * 1000, None)
+        # A stop requested while the scan was being created is kept, and
+        # __startScan() then aborts before loading any module.
+        self.__advanceStatus("INITIALIZING", time.time() * 1000)
 
         self.__sharedThreadPool = SpiderFootThreadPool(threads=self.__config.get("_maxthreads", 3), name='sharedThreadPool')
 
         # Used when module threading is enabled
         self.eventQueue = None
 
-        if start:
-            self.__startScan()
+    def __releaseLock(self) -> None:
+        """Give up the proof of life, once this scanner is done with its scan.
+
+        The lock file goes only when the scan has a final status (or is gone).
+        When that status could not be written (a database error), the file
+        stays behind with nobody holding its lock: proof that the scanner is
+        gone, so sweepOrphanedScans ends the scan instead of it staying
+        active, with its liveness unknown, for good.
+        """
+        lock, self.__lock = self.__lock, None
+        if lock is None:
+            return
+        ended = True
+        if self.__created:
+            try:
+                row = self.__dbh.scanInstanceGet(self.__scanId)
+                ended = not row or row[5] not in ACTIVE
+            except Exception:  # noqa: BLE001 - keep the proof when in doubt
+                ended = False
+        lock.release(remove=ended)
 
     @property
     def scanId(self) -> str:
@@ -257,8 +442,80 @@ class SpiderFootScanner():
         self.__status = status
         self.__dbh.scanInstanceSet(self.__scanId, started, ended, status)
 
+    def __stopRequested(self) -> bool:
+        """Re-read the scan status: has a stop been requested?
+
+        Returns:
+            bool: the scan is ABORT-REQUESTED or ABORTING
+        """
+        scanstatus = self.__dbh.scanInstanceGet(self.__scanId)
+        return bool(scanstatus) and scanstatus[5] in STOP_REQUESTED
+
+    def __endStatus(self) -> str:
+        """Write the final status of a scan whose modules have all finished.
+
+        FINISHED, unless a stop was requested meanwhile: sfwebui.stopscan (or
+        the MCP runner) writes ABORT-REQUESTED from another process at any
+        time, and an unconditional write used to replace it with FINISHED.
+        Both writes are one conditional UPDATE, so a stop is never lost.
+
+        Returns:
+            str: the scan's final status: FINISHED or ABORTED (or its current
+            status, None when it was deleted, should neither apply)
+
+        Raises:
+            IOError: database I/O failed
+
+        # noqa: DAR402 IOError (raised by SpiderFootDb.scanInstanceSet)
+        """
+        ended = time.time() * 1000
+        for status, condition in (("FINISHED", {'whenStatusNotIn': STOP_REQUESTED}),
+                                  ("ABORTED", {'whenStatusIn': STOP_REQUESTED})):
+            if self.__dbh.scanInstanceSet(self.__scanId, ended=ended, status=status, **condition):
+                self.__status = status
+                return status
+
+        scanstatus = self.__dbh.scanInstanceGet(self.__scanId)
+        if not scanstatus:
+            return None
+        self.__status = scanstatus[5]
+        return self.__status
+
+    def __advanceStatus(self, status: str, started: float = None) -> bool:
+        """Move a starting scan on to its next status, unless a stop was requested.
+
+        The web UI writes ABORT-REQUESTED from another process. Reading the
+        status and then writing the next one could overwrite a request made in
+        between, and the scan would run on, so this is one conditional UPDATE.
+
+        Args:
+            status (str): INITIALIZING, STARTING or RUNNING
+            started (float): timestamp at start of scan
+
+        Returns:
+            bool: the status was set; False when a stop was requested (or the scan was deleted)
+
+        Raises:
+            IOError: database I/O failed
+
+        # noqa: DAR402 IOError (raised by SpiderFootDb.scanInstanceSet)
+        """
+        if self.__dbh.scanInstanceSet(self.__scanId, started=started, status=status, whenStatusNotIn=STOP_REQUESTED):
+            self.__status = status
+            return True
+
+        scanstatus = self.__dbh.scanInstanceGet(self.__scanId)
+        if scanstatus:
+            self.__status = scanstatus[5]
+        return False
+
     def __startScan(self) -> None:
         """Start running a scan.
+
+        A stop requested while the scan starts up (sfwebui.stopscan, or SIGTERM
+        to the MCP runner) is honoured before any module is started: the status
+        is re-read before each module loads and moving on to RUNNING is
+        conditional, so the scan goes straight to ABORTED.
 
         Raises:
             AssertionError: Never actually raised.
@@ -266,7 +523,8 @@ class SpiderFootScanner():
         failed = True
 
         try:
-            self.__setStatus("STARTING", time.time() * 1000, None)
+            if not self.__advanceStatus("STARTING", time.time() * 1000):
+                raise AssertionError("ABORT-REQUESTED")
             self.__sf.status(f"Scan [{self.__scanId}] for '{self.__target.targetValue}' initiated.")
 
             self.eventQueue = queue.Queue()
@@ -276,6 +534,10 @@ class SpiderFootScanner():
             # moduleList = list of modules the user wants to run
             self.__sf.debug(f"Loading {len(self.__moduleList)} modules ...")
             for modName in self.__moduleList:
+                # Loading modules can take a while: stop at once when asked to.
+                if self.__stopRequested():
+                    raise AssertionError("ABORT-REQUESTED")
+
                 if not modName:
                     continue
 
@@ -368,8 +630,9 @@ class SpiderFootScanner():
             # sort modules by priority
             self.__moduleInstances = OrderedDict(sorted(self.__moduleInstances.items(), key=lambda m: m[-1]._priority))
 
-            # Now we are ready to roll..
-            self.__setStatus("RUNNING")
+            # Now we are ready to roll, unless a stop was requested meanwhile.
+            if not self.__advanceStatus("RUNNING"):
+                raise AssertionError("ABORT-REQUESTED")
 
             # Create a pseudo module for the root event to originate from
             psMod = SpiderFootPlugin()
@@ -396,10 +659,9 @@ class SpiderFootScanner():
             # waiting for inputs, and process them until my status is set to
             # FINISHED.
 
-            # Check in case the user requested to stop the scan between modules
-            # initializing
-            scanstatus = self.__dbh.scanInstanceGet(self.__scanId)
-            if scanstatus and scanstatus[5] == "ABORT-REQUESTED":
+            # Check in case the user requested to stop the scan since it
+            # became RUNNING, before any module thread starts.
+            if self.__stopRequested():
                 raise AssertionError("ABORT-REQUESTED")
 
             # start threads
@@ -419,11 +681,26 @@ class SpiderFootScanner():
             self.__setStatus("ERROR-FAILED", None, time.time() * 1000)
 
         finally:
-            if not failed:
-                self.__setStatus("FINISHED", None, time.time() * 1000)
-                self.runCorrelations()
-                self.__sf.status(f"Scan [{self.__scanId}] completed.")
-            self.__dbh.close()
+            # waitForThreads() shuts the pool down. When the scan ended before
+            # its modules started, the idle workers (not daemon threads) would
+            # otherwise keep the scanner process alive for good.
+            if not self.__sharedThreadPool.stop:
+                self.__sharedThreadPool.shutdown(wait=False)
+            try:
+                if not failed:
+                    # a stop accepted after waitForThreads() last looked wins over finishing
+                    if self.__endStatus() == "FINISHED":
+                        self.runCorrelations()
+                        self.__sf.status(f"Scan [{self.__scanId}] completed.")
+                    else:
+                        self.__sf.status(f"Scan [{self.__scanId}] aborted.")
+            finally:
+                # nothing is left to prove alive (it reads the final status, so
+                # before the database handle is closed)
+                try:
+                    self.__releaseLock()
+                finally:
+                    self.__dbh.close()
 
     def runCorrelations(self) -> None:
         """Run correlation rules."""
@@ -460,10 +737,8 @@ class SpiderFootScanner():
                 log_status = counter % 10 == 0
                 counter += 1
 
-                if log_status:
-                    scanstatus = self.__dbh.scanInstanceGet(self.__scanId)
-                    if scanstatus and scanstatus[5] == "ABORT-REQUESTED":
-                        raise AssertionError("ABORT-REQUESTED")
+                if log_status and self.__stopRequested():
+                    raise AssertionError("ABORT-REQUESTED")
 
                 try:
                     sfEvent = self.eventQueue.get_nowait()
@@ -475,6 +750,11 @@ class SpiderFootScanner():
                         # but are we really?
                         if self.threadsFinished(log_status):
                             if final_passes < 1:
+                                # The status is read only every tenth pass
+                                # above: a stop that landed since then aborts
+                                # the scan rather than letting it finish.
+                                if self.__stopRequested():
+                                    raise AssertionError("ABORT-REQUESTED")
                                 break
                             # Trigger module.finished()
                             for mod in self.__moduleInstances.values():

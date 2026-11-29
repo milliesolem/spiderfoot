@@ -1,0 +1,16 @@
+Starting Nmap 7.95 ( https://nmap.org ) at 2026-11-29 07:52 UTC
+Nmap scan report for 192.0.2.30
+Host is up (0.0011s latency).
+Not shown: 999 closed tcp ports (reset)
+PORT   STATE SERVICE
+23/tcp open  telnet
+MAC Address: 52:54:00:00:00:1E (QEMU virtual NIC)
+No exact OS matches for host (If you know what OS is running on it, see https://nmap.org/submit/ ).
+TCP/IP fingerprint:
+OS:SCAN(V=7.95%E=4%D=11/29%OT=23%CT=1%CU=33071%PV=N%DS=1%DC=D%G=Y%M=525400%TM=
+OS:692A9F31%P=x86_64-pc-linux-gnu)SEQ(SP=101%GCD=1%ISR=10A%TI=Z%CI=Z%II=I%TS=A)
+
+Network Distance: 1 hop
+
+OS detection performed. Please report any incorrect results at https://nmap.org/submit/ .
+Nmap done: 1 IP address (1 host up) scanned in 9.87 seconds

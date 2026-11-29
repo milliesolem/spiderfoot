@@ -1,0 +1,46 @@
+{
+ "query": "\"Jane Example\" site:linkedin.com",
+ "results": [
+  {
+   "template": "default.html",
+   "title": "Jane Example - SpiderFoot | LinkedIn",
+   "content": "Engineer at SpiderFoot.",
+   "img_src": "",
+   "iframe_src": "",
+   "audio_src": "",
+   "thumbnail": "",
+   "publishedDate": null,
+   "pubdate": "",
+   "length": null,
+   "views": "",
+   "author": "",
+   "metadata": "",
+   "priority": "",
+   "engines": [
+    "duckduckgo"
+   ],
+   "open_group": false,
+   "close_group": false,
+   "positions": [
+    1
+   ],
+   "score": 1.0,
+   "category": "general",
+   "url": "https://www.linkedin.com/in/jane-example-0a1b2c",
+   "engine": "duckduckgo",
+   "parsed_url": [
+    "https",
+    "www.linkedin.com",
+    "/in/jane-example-0a1b2c",
+    "",
+    "",
+    ""
+   ]
+  }
+ ],
+ "answers": [],
+ "corrections": [],
+ "infoboxes": [],
+ "suggestions": [],
+ "unresponsive_engines": []
+}

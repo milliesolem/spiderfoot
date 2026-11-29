@@ -1,0 +1,8 @@
+{
+  "success": false,
+  "error": {
+    "code": 211,
+    "type": "non_numeric_phone_number_provided",
+    "info": "Please specify a numeric phone number. [Example: 14158586273]"
+  }
+}

@@ -1,0 +1,11 @@
+id 28229
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+example.com. IN NS
+;ANSWER
+example.com. 12384 IN NS hera.ns.cloudflare.com.
+example.com. 12384 IN NS elliott.ns.cloudflare.com.
+;AUTHORITY
+;ADDITIONAL

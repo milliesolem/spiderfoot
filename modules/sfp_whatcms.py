@@ -12,9 +12,7 @@
 
 import json
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -32,7 +30,8 @@ class sfp_whatcms(SpiderFootPlugin):
             'model': "FREE_AUTH_LIMITED",
             'references': [
                 "https://whatcms.org/API",
-                "https://whatcms.org/Documentation"
+                "https://whatcms.org/Documentation",
+                "https://whatcms.org/Subscriptions?cmd=PlanOptions"
             ],
             'apiKeyInstructions': [
                 "Visit https://whatcms.org/API",
@@ -85,31 +84,15 @@ class sfp_whatcms(SpiderFootPlugin):
     def producedEvents(self):
         return ['RAW_RIR_DATA', 'WEBSERVER_TECHNOLOGY']
 
-    # Query WhatCMS API for the CMS used by the specified URL
-    # https://whatcms.org/Documentation
-    def queryCmsDetect(self, qry):
-        params = {
-            'url': qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
-            'key': self.opts['api_key']
-        }
-
-        res = self.sf.fetchUrl('https://whatcms.org/APIEndpoint/Detect?' + urllib.parse.urlencode(params),
-                               timeout=self.opts['timeout'],
-                               useragent=self.opts['_useragent'])
-
-        time.sleep(self.opts['delay'])
-
-        return self.parseApiResponse(res)
-
     # Query WhatCMS API for the web technology used by the specified URL
     # https://whatcms.org/Documentation
     def queryCmsTechnology(self, qry):
         params = {
-            'url': qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
-            'key': self.opts['api_key']
+            'key': self.opts['api_key'],
+            'url': qry.encode('raw_unicode_escape').decode("ascii", errors='replace')
         }
 
-        res = self.sf.fetchUrl('https://whatcms.org/APIEndpoint/Technology?' + urllib.parse.urlencode(params),
+        res = self.sf.fetchUrl('https://whatcms.org/API/Tech?' + urllib.parse.urlencode(params),
                                timeout=self.opts['timeout'],
                                useragent=self.opts['_useragent'])
 
@@ -118,13 +101,14 @@ class sfp_whatcms(SpiderFootPlugin):
         return self.parseApiResponse(res)
 
     # Parse API response
+    # https://whatcms.org/Documentation#toc-result-codes
     def parseApiResponse(self, res: dict):
         if not res:
             self.error("No response from WhatCMS.org.")
             return None
 
         if res['code'] != '200':
-            self.error('Unexpected reply from WhatCMS.org: ' + res['code'])
+            self.error(f"Unexpected reply from WhatCMS.org: {res['code']}")
             self.errorState = True
             return None
 
@@ -138,59 +122,33 @@ class sfp_whatcms(SpiderFootPlugin):
             self.debug(f"Error processing JSON response: {e}")
             return None
 
+        if not isinstance(data, dict):
+            self.debug('Unexpected response from WhatCMS.org')
+            return None
+
         result = data.get('result')
-        if result is None:
+        if not isinstance(result, dict):
             self.error('API error: no results')
             return None
 
         code = str(result.get('code'))
+        msg = result.get('msg') or 'Unknown error'
 
-        if code == '0':
-            self.error('API error: Server failure')
-            self.errorState = True
+        if code == '200':
+            return data
+
+        # Per-URL outcomes: nothing detected or the URL could not be checked
+        # (203/204 are the theme endpoint's "not WordPress"/"theme not found")
+        if code in ['111', '113', '201', '202', '203', '204']:
+            self.debug(f"WhatCMS.org: {msg} (code {code})")
             return None
 
-        if code == '101':
-            self.error('API error: Invalid API Key')
-            self.errorState = True
-            return None
-
-        if code == '102':
-            self.error('API error: Unauthenticated request. Invalid API key?')
-            self.errorState = True
-            return None
-
-        if code == '111':
-            self.error('API error: Invalid URL')
-            self.errorState = True
-            return None
-
-        if code == '120':
-            self.error('API error: Too many requests')
-            self.errorState = True
-            return None
-
-        if code == '121':
-            self.error('API error: You have exceeded your monthly request quota')
-            self.errorState = True
-            return None
-
-        if code == '123':
-            self.error('API error: Account disabled per violation of Terms and Conditions')
-            self.errorState = True
-            return None
-
-        if code == '201':
-            self.error('API error: CMS or Host not found')
-            self.errorState = True
-            return None
-
-        if code != '200':
-            self.error('Unexpected status code from WhatCMS.org: ' + code)
-            self.errorState = True
-            return None
-
-        return data
+        # Key, quota, rate limit and account errors are fatal for the scan:
+        # 0 server failure, 100-102 key errors, 120/124 rate limited,
+        # 121/125 monthly quota exceeded, 123 account disabled
+        self.error(f"WhatCMS.org API error: {msg} (code {code})")
+        self.errorState = True
+        return None
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -221,19 +179,25 @@ class sfp_whatcms(SpiderFootPlugin):
 
         results = data.get('results')
 
-        if results is None:
+        if not results or not isinstance(results, list):
             self.debug('No web technology found for ' + eventData)
             return
 
         evt = SpiderFootEvent('RAW_RIR_DATA', str(results), self.__name__, event)
         self.notifyListeners(evt)
 
+        techs = list()
         for result in results:
-            if result.get('name'):
-                software = ' '.join([_f for _f in [result.get('name'), result.get('version')] if _f])
-                evt = SpiderFootEvent('WEBSERVER_TECHNOLOGY', software, self.__name__, event)
-                self.notifyListeners(evt)
-            else:
+            if not isinstance(result, dict) or not result.get('name'):
                 self.debug('No web technology found for ' + eventData)
+                continue
+
+            software = ' '.join([str(_f) for _f in [result.get('name'), result.get('version')] if _f])
+            if software in techs:
+                continue
+            techs.append(software)
+
+            evt = SpiderFootEvent('WEBSERVER_TECHNOLOGY', software, self.__name__, event)
+            self.notifyListeners(evt)
 
 # End of sfp_whatcms class

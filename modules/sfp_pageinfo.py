@@ -13,19 +13,26 @@
 # -------------------------------------------------------------------------------
 
 import re
+from urllib.parse import urlparse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
 # Indentify pages that use Javascript libs, handle passwords, have forms,
 # permit file uploads and more to come.
 regexps = dict({
-    'URL_JAVASCRIPT': list(['text/javascript', '<script ']),
-    'URL_FORM': list(['<form ', 'method=[PG]', '<input ']),
-    'URL_PASSWORD': list(['<input.*type=[\"\']*password']),
+    'URL_JAVASCRIPT': list(['text/javascript', r'<script[\s>]']),
+    'URL_FORM': list([r'<form[\s>]', 'method=[PG]', r'<input\s']),
+    'URL_PASSWORD': list([r'<input[^<>]*type=[\"\']*password']),
     'URL_UPLOAD': list(['type=[\"\']*file']),
     'URL_JAVA_APPLET': list(['<applet ']),
     'URL_FLASH': list([r'\.swf[ \'\"]'])
 })
+
+# src attribute of every <script> tag, non-greedy so that minified pages
+# with many tags on one line yield every script, not just the last one.
+# The tag body may not contain "<", which keeps the scan linear on content
+# full of unterminated "<script" strings.
+SCRIPT_SRC_RX = re.compile(r"<script\b[^<>]*?\ssrc\s*=\s*[\'\"]?([^\'\"\s>]+)", re.IGNORECASE)
 
 
 class sfp_pageinfo(SpiderFootPlugin):
@@ -79,18 +86,27 @@ class sfp_pageinfo(SpiderFootPlugin):
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
+        if not eventSource:
+            self.debug("Web content without a source URL, skipping.")
+            return
+
         # We aren't interested in describing pages that are not hosted on
         # our base domain.
         if not self.getTarget().matches(self.sf.urlFQDN(eventSource)):
-            self.debug("Not gathering page info for external site " + eventSource)
+            self.debug(f"Not gathering page info for external site {eventSource}")
             return
 
+        try:
+            path = urlparse(eventSource).path.lower()
+        except ValueError:
+            path = eventSource.lower()
+
         # Ignore javascript and CSS
-        if ".css?" in eventSource or eventSource.endswith(".css"):
+        if path.endswith(".css"):
             self.debug("Not attempting to match CSS content.")
             return
 
-        if ".js?" in eventSource or eventSource.endswith(".js"):
+        if path.endswith((".js", ".mjs")):
             self.debug("Not attempting to match JS content.")
             return
 
@@ -121,18 +137,25 @@ class sfp_pageinfo(SpiderFootPlugin):
             self.notifyListeners(evt)
 
         # Check for externally referenced Javascript pages
-        pat = re.compile("<script.*src=[\'\"]?([^\'\">]*)", re.IGNORECASE)
-        matches = re.findall(pat, eventData)
-        if len(matches) > 0:
-            for match in matches:
-                if '://' not in match:
-                    continue
-                if not self.sf.urlFQDN(match):
-                    continue
-                if self.getTarget().matches(self.sf.urlFQDN(match)):
-                    continue
-                self.debug(f"Externally hosted JavaScript found at: {match}")
-                evt = SpiderFootEvent("PROVIDER_JAVASCRIPT", match, self.__name__, event)
-                self.notifyListeners(evt)
+        seen = set()
+        for match in SCRIPT_SRC_RX.findall(eventData):
+            match = match.replace('&amp;', '&')
+            # Protocol-relative URL (//cdn.example.com/lib.js)
+            if match.startswith('//'):
+                scheme = urlparse(eventSource).scheme or 'https'
+                match = f"{scheme}:{match}"
+            if '://' not in match:
+                continue
+            if match in seen:
+                continue
+            seen.add(match)
+            fqdn = self.sf.urlFQDN(match)
+            if not fqdn:
+                continue
+            if self.getTarget().matches(fqdn):
+                continue
+            self.debug(f"Externally hosted JavaScript found at: {match}")
+            evt = SpiderFootEvent("PROVIDER_JAVASCRIPT", match, self.__name__, event)
+            self.notifyListeners(evt)
 
 # End of sfp_pageinfo class

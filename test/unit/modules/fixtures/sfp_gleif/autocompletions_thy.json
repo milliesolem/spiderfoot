@@ -1,0 +1,76 @@
+{
+  "data": [
+    {
+      "type": "autocompletions",
+      "attributes": {
+        "value": "Türk Hava Yolları Anonim Ortaklığı",
+        "highlighting": "<b>Türk</b> <b>Hava</b> <b>Yolları</b> Anonim Ortaklığı"
+      },
+      "relationships": {
+        "lei-records": {
+          "data": {
+            "type": "lei-records",
+            "id": "789000EV8M3BL7ZPFB03"
+          },
+          "links": {
+            "related": "https://api.gleif.org/api/v1/lei-records/789000EV8M3BL7ZPFB03"
+          }
+        }
+      }
+    },
+    {
+      "type": "autocompletions",
+      "attributes": {
+        "value": "TÜRK HAVA YOLLARI ANONİM ORTAKLIĞI PERSONELİ SOSYAL YARDIM VAKFI",
+        "highlighting": "<b>TÜRK</b> <b>HAVA</b> <b>YOLLARI</b> ANONİM ORTAKLIĞI PERSONELİ SOSYAL YARDIM VAKFI"
+      },
+      "relationships": {
+        "lei-records": {
+          "data": {
+            "type": "lei-records",
+            "id": "78900056V11WOET6LL79"
+          },
+          "links": {
+            "related": "https://api.gleif.org/api/v1/lei-records/78900056V11WOET6LL79"
+          }
+        }
+      }
+    },
+    {
+      "type": "autocompletions",
+      "attributes": {
+        "value": "Türk Hava Yolları Genel Yönetim Binası, Yeşilköy Mahallesi, Havaalanı Caddesi No: 3 / 1, Bakırköy, İstanbul",
+        "highlighting": "<b>Türk</b> <b>Hava</b> <b>Yolları</b> Genel Yönetim Binası, Yeşilköy Mahallesi, Havaalanı Caddesi No: 3 / 1, Bakırköy, İstanbul"
+      },
+      "relationships": {
+        "lei-records": {
+          "data": {
+            "type": "lei-records",
+            "id": "789000EV8M3BL7ZPFB03"
+          },
+          "links": {
+            "related": "https://api.gleif.org/api/v1/lei-records/789000EV8M3BL7ZPFB03"
+          }
+        }
+      }
+    },
+    {
+      "type": "autocompletions",
+      "attributes": {
+        "value": "Türk Hava Yolları Genel Yönetim Binası, Yeşilköy Mahallesi, Havaalanı Caddesi No: 3/1, Bakırköy, İstanbul",
+        "highlighting": "<b>Türk</b> <b>Hava</b> <b>Yolları</b> Genel Yönetim Binası, Yeşilköy Mahallesi, Havaalanı Caddesi No: 3/1, Bakırköy, İstanbul"
+      },
+      "relationships": {
+        "lei-records": {
+          "data": {
+            "type": "lei-records",
+            "id": "789000EV8M3BL7ZPFB03"
+          },
+          "links": {
+            "related": "https://api.gleif.org/api/v1/lei-records/789000EV8M3BL7ZPFB03"
+          }
+        }
+      }
+    }
+  ]
+}

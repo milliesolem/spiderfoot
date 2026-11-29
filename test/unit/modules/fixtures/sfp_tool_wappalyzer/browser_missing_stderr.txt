@@ -1,0 +1,14 @@
+
+	wappalyzer
+
+Traceback (most recent call last):
+  File "/root/.local/bin/wappalyzer", line 8, in <module>
+    sys.exit(main())
+             ^^^^^^
+playwright._impl._errors.Error: BrowserType.launch_persistent_context: Executable doesn't exist at /root/.cache/ms-playwright/chromium-1187/chrome-linux/chrome
+╔════════════════════════════════════════════════════════════╗
+║ Looks like Playwright was just installed or updated.       ║
+║ Please run the following command to download new browsers: ║
+║                                                            ║
+║     playwright install                                     ║
+╚════════════════════════════════════════════════════════════╝

@@ -1,0 +1,25 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Trimmed excerpt of https://publicsuffix.org/list/public_suffix_list.dat (2026-11-29)
+// ===BEGIN ICANN DOMAINS===
+
+arpa
+in-addr.arpa
+biz
+*.ck
+!www.ck
+com
+de
+info
+io
+net
+org
+tr
+com.tr
+uk
+co.uk
+ws
+
+// ===END ICANN DOMAINS===

@@ -11,6 +11,7 @@
 # -------------------------------------------------------------------------------
 
 import json
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -27,9 +28,8 @@ class sfp_duckduckgo(SpiderFootPlugin):
             'website': "https://duckduckgo.com/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://api.duckduckgo.com/api",
-                "https://help.duckduckgo.com/company/partnerships/",
-                "https://help.duckduckgo.com/duckduckgo-help-pages/"
+                "https://duckduckgo.com/duckduckgo-help-pages/",
+                "https://api.duckduckgo.com/?q=duckduckgo&format=json"
             ],
             'favIcon': "https://duckduckgo.com/favicon.ico",
             'logo': "https://duckduckgo.com/assets/icons/meta/DDG-icon_256x256.png",
@@ -85,12 +85,22 @@ class sfp_duckduckgo(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        url = "https://api.duckduckgo.com/?q=" + eventData + "&format=json&pretty=1"
+        params = urllib.parse.urlencode({
+            'q': eventData,
+            'format': 'json',
+            'no_html': '1',
+        })
+        url = f"https://api.duckduckgo.com/?{params}"
         res = self.sf.fetchUrl(url, timeout=self.opts['_fetchtimeout'],
                                useragent="SpiderFoot")
 
-        if res['content'] is None:
+        if not res['content']:
             self.error(f"Unable to fetch {url}")
+            return
+
+        # The Instant Answer API currently answers with HTTP 202 and a JSON body.
+        if res['code'] not in ['200', '202']:
+            self.debug(f"Unexpected HTTP response code {res['code']} from DuckDuckGo for {eventData}")
             return
 
         try:
@@ -99,7 +109,11 @@ class sfp_duckduckgo(SpiderFootPlugin):
             self.error(f"Error processing JSON response from DuckDuckGo: {e}")
             return
 
-        if not ret['Heading']:
+        if not isinstance(ret, dict):
+            self.debug(f"Unexpected response from DuckDuckGo for {eventData}")
+            return
+
+        if not ret.get('Heading'):
             self.debug(f"No DuckDuckGo information for {eventData}")
             return
 
@@ -114,13 +128,24 @@ class sfp_duckduckgo(SpiderFootPlugin):
             self.notifyListeners(evt)
 
         related_topics = ret.get('RelatedTopics')
-        if related_topics:
+        if related_topics and isinstance(related_topics, list):
             event_type = "DESCRIPTION_CATEGORY"
 
             if "AFFILIATE" in eventName:
                 event_type = "AFFILIATE_" + event_type
 
+            # Disambiguation answers group topics as {"Name": ..., "Topics": [...]}
+            topics = list()
             for topic in related_topics:
+                if not isinstance(topic, dict):
+                    continue
+                if isinstance(topic.get('Topics'), list):
+                    topics.extend(topic.get('Topics'))
+                else:
+                    topics.append(topic)
+
+            reported = set()
+            for topic in topics:
                 if not isinstance(topic, dict):
                     self.debug("No category text found from DuckDuckGo.")
                     continue
@@ -130,6 +155,10 @@ class sfp_duckduckgo(SpiderFootPlugin):
                 if not category:
                     self.debug("No category text found from DuckDuckGo.")
                     continue
+
+                if category in reported:
+                    continue
+                reported.add(category)
 
                 evt = SpiderFootEvent(event_type, category, self.__name__, event)
                 self.notifyListeners(evt)

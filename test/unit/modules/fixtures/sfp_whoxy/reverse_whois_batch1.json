@@ -1,0 +1,60 @@
+{
+  "status": 1,
+  "api_query": "reverse_whois",
+  "search_identifier": {
+    "email": "domain@example.com"
+  },
+  "total_results": 2997,
+  "total_pages": 30,
+  "current_page": 1,
+  "current_results": 100,
+  "search_after": "1419408000000_2037489",
+  "api_execution_time": 0.25,
+  "search_result": [
+    {
+      "num": 1,
+      "domain_name": "freewaremission.com",
+      "query_time": "2012-11-18 08:00:00",
+      "create_date": "2008-08-06",
+      "update_date": "2012-06-04",
+      "expiry_date": "2013-08-06",
+      "domain_registrar": {
+        "registrar_name": "GODADDY.COM, LLC"
+      },
+      "name_servers": [
+        "ns1.webhostinghub.com",
+        "ns2.webhostinghub.com"
+      ]
+    },
+    {
+      "num": 2,
+      "domain_name": "LAKEEXPO.COM",
+      "query_time": "2012-11-18 08:00:00",
+      "create_date": "2006-02-02",
+      "update_date": "2012-03-27",
+      "expiry_date": "2014-10-14",
+      "domain_registrar": {
+        "registrar_name": "GODADDY.COM, LLC"
+      },
+      "name_servers": [
+        "ns1.townnews.com",
+        "ns2.townnews.com"
+      ]
+    },
+    {
+      "num": 3,
+      "domain_name": "jsblogstop.com",
+      "query_time": "2012-11-19 08:00:00",
+      "create_date": "2010-12-31",
+      "update_date": "2011-12-19",
+      "expiry_date": "2012-12-31",
+      "domain_registrar": {
+        "registrar_name": "GODADDY.COM, LLC"
+      },
+      "name_servers": [
+        "ns63.domaincontrol.com",
+        "ns64.domaincontrol.com"
+      ]
+    }
+  ]
+}

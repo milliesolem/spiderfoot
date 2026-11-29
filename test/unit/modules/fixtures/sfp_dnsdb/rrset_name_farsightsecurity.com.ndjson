@@ -1,0 +1,9 @@
+{"cond":"begin"}
+{"obj":{"count":51,"time_first":1372688083,"time_last":1374023864,"rrname":"farsightsecurity.com.","rrtype":"NS","bailiwick":"farsightsecurity.com.","rdata":["ns.lah1.vix.com.","ns1.isc-sns.net.","ns2.isc-sns.com.","ns3.isc-sns.info."]}}
+{"obj":{"count":495241,"time_first":1374096380,"time_last":1468324876,"rrname":"farsightsecurity.com.","rrtype":"NS","bailiwick":"farsightsecurity.com.","rdata":["ns5.dnsmadeeasy.com.","ns6.dnsmadeeasy.com.","ns7.dnsmadeeasy.com."]}}
+{}
+{"obj":{"count":9429,"time_first":1427897872,"time_last":1468333042,"rrname":"farsightsecurity.com.","rrtype":"A","bailiwick":"farsightsecurity.com.","rdata":["104.244.13.104"]}}
+{"obj":{"count":5307,"time_first":1427897876,"time_last":1468333042,"rrname":"farsightsecurity.com.","rrtype":"AAAA","bailiwick":"farsightsecurity.com.","rdata":["2620:11c:f004::104"]}}
+{"obj":{"count":19304,"time_first":1374098929,"time_last":1468333042,"rrname":"farsightsecurity.com.","rrtype":"MX","bailiwick":"farsightsecurity.com.","rdata":["10 hq.fsi.io."]}}
+{"obj":{"count":1696,"zone_time_first":1374250920,"zone_time_last":1521734545,"rrname":"farsightsecurity.com.","rrtype":"DS","bailiwick":"com.","rdata":["60454 5 2 3672C35CFA8FF14C9C223B84277BD645C0AF54BAD5790375FE797161E4801479"]}}
+{"cond":"succeeded"}

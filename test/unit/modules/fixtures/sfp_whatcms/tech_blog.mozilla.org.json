@@ -1,0 +1,53 @@
+{
+    "request": "https://whatcms.org/API/Tech?key=YOUR-API-KEY&url=blog.mozilla.org",
+    "result": {
+        "code": 200,
+        "msg": "Success"
+    },
+    "last_checked": 1795928920,
+    "results": [
+        {
+            "name": "WordPress",
+            "id": 1,
+            "version": "5.7.2",
+            "categories": [
+                "Blog",
+                "CMS"
+            ],
+            "url": "https://whatcms.org/c/WordPress"
+        },
+        {
+            "name": "PHP",
+            "id": 1656,
+            "categories": [
+                "Programming Language"
+            ],
+            "url": "https://whatcms.org/c/PHP"
+        },
+        {
+            "name": "MySQL",
+            "id": 1595,
+            "categories": [
+                "Database"
+            ],
+            "url": "https://whatcms.org/c/MySQL"
+        },
+        {
+            "name": "Nginx",
+            "id": 1611,
+            "categories": [
+                "Web Server"
+            ],
+            "url": "https://whatcms.org/c/Nginx"
+        }
+    ],
+    "meta": {
+        "social": [
+            {
+                "network": "twitter",
+                "url": "https://twitter.com/firefox",
+                "profile": "firefox"
+            }
+        ]
+    }
+}

@@ -1,11 +1,18 @@
-#!/bin/bash
-# Run acceptance tests
+#!/usr/bin/env bash
+# Run the Robot Framework acceptance suite (scan.robot).
 #
-# Must be run with ./test/acceptance as current working directory.
+# Requires the SpiderFoot web server on the default port:
+#   uv run python ./sf.py -l 127.0.0.1:5001
 #
-# Requires SpiderFoot web server to be running on default port.
+# Run from anywhere; extra arguments go to robot, e.g.
+#   ./test/acceptance/run --variable BROWSER:Firefox
 #
-# Requires robotframework:
-#   cd test/acceptance; pip3 install -r requirements.txt
+# robotframework and its Selenium library come from requirements.txt, which
+# uv layers over the project environment for this run only. Set UV if uv is
+# not on your PATH.
+set -euo pipefail
 
-time robot --outputdir results scan.robot
+UV="${UV:-uv}"
+cd "$(dirname "$0")"
+
+time "$UV" run --with-requirements requirements.txt robot --outputdir results "$@" scan.robot

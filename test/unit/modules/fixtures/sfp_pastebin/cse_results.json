@@ -1,0 +1,11 @@
+{
+  "kind": "customsearch#search",
+  "queries": {"request": [{"title": "Google Custom Search - site:pastebin.com \"spiderfoot.net\"", "totalResults": "4", "count": 4, "startIndex": 1}]},
+  "searchInformation": {"searchTime": 0.21, "formattedSearchTime": "0.21", "totalResults": "4", "formattedTotalResults": "4"},
+  "items": [
+    {"kind": "customsearch#result", "title": "config dump - Pastebin.com", "link": "https://pastebin.com/Ab3dE6gH", "displayLink": "pastebin.com"},
+    {"kind": "customsearch#result", "title": "notes - Pastebin.com", "link": "https://pastebin.com/raw/Zz9yX8wV", "displayLink": "pastebin.com"},
+    {"kind": "customsearch#result", "title": "Pastebin.com - spiderfoot's Pastebin", "link": "https://pastebin.com/u/spiderfoot", "displayLink": "pastebin.com"},
+    {"kind": "customsearch#result", "title": "lookalike", "link": "https://notpastebin.com/Qq1wE2rT", "displayLink": "notpastebin.com"}
+  ]
+}

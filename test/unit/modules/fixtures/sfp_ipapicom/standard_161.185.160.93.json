@@ -1,0 +1,27 @@
+{
+  "ip": "161.185.160.93",
+  "type": "ipv4",
+  "continent_code": "NA",
+  "continent_name": "North America",
+  "country_code": "US",
+  "country_name": "United States",
+  "region_code": "NY",
+  "region_name": "New York",
+  "city": "Bath Beach",
+  "zip": "11201",
+  "latitude": 40.69459915161133,
+  "longitude": -73.99063873291016,
+  "location": {
+    "geoname_id": 5108111,
+    "capital": "Washington D.C.",
+    "languages": [{"code": "en", "name": "English", "native": "English"}],
+    "calling_code": "1",
+    "is_eu": false
+  },
+  "connection": {
+    "asn": 22252,
+    "isp": "The City of New York",
+    "sld": "nyc",
+    "tld": "gov"
+  }
+}

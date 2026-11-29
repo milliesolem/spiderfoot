@@ -1,0 +1,32 @@
+[
+  {
+    "status": "Found",
+    "reason": "",
+    "username": "nodejs",
+    "site_name": "Github",
+    "category": "Dev",
+    "url": "https://github.com/nodejs",
+    "extra": {
+      "name": "Node.js",
+      "website": "https://nodejs.org",
+      "followers": "16963",
+      "twitter": "nodejs",
+      "public_repos": "233",
+      "created_at": "2014-11-25T17:10:50Z",
+      "links": "https://nodejs.org, https://bsky.app/profile/nodejs.org, https://twitter.com/nodejs"
+    },
+    "media": {
+      "avatar": "https://avatars.githubusercontent.com/u/9950313?v=4"
+    }
+  },
+  {
+    "status": "Not Found",
+    "reason": "",
+    "username": "nodejs",
+    "site_name": "Keybase",
+    "category": "Social",
+    "url": "https://keybase.io/nodejs",
+    "extra": {},
+    "media": {}
+  }
+]

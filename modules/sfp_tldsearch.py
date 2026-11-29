@@ -11,11 +11,7 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-import random
 import threading
-import time
-
-import dns.resolver
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -48,12 +44,13 @@ class sfp_tldsearch(SpiderFootPlugin):
     results = None
 
     # Track TLD search results between threads
-    tldResults = dict()
+    tldResults = None
     lock = None
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.tldResults = dict()
         self.__dataSource__ = "DNS"
         self.lock = threading.Lock()
 
@@ -71,13 +68,6 @@ class sfp_tldsearch(SpiderFootPlugin):
         return ["SIMILARDOMAIN"]
 
     def tryTld(self, target, tld):
-        resolver = dns.resolver.Resolver()
-        resolver.timeout = 1
-        resolver.lifetime = 1
-        resolver.search = list()
-        if self.opts.get('_dnsserver', "") != "":
-            resolver.nameservers = [self.opts['_dnsserver']]
-
         if self.opts['skipwildcards'] and self.sf.checkDnsWildcard(tld):
             return
 
@@ -94,30 +84,22 @@ class sfp_tldsearch(SpiderFootPlugin):
 
     def tryTldWrapper(self, tldList, sourceEvent):
         self.tldResults = dict()
-        running = True
-        t = []
 
         # Spawn threads for scanning
-        self.info(f"Spawning threads to check TLDs: {tldList}")
-        for i, pair in enumerate(tldList):
-            (domain, tld) = pair
-            tn = 'thread_sfp_tldsearch_' + str(random.SystemRandom().randint(0, 999999999))
-            t.append(threading.Thread(name=tn, target=self.tryTld, args=(domain, tld,)))
-            t[i].start()
+        self.info(f"Spawning threads to check {len(tldList)} TLDs")
+        threads = []
+        for domain, tld in tldList:
+            t = threading.Thread(name=f"sfp_tldsearch_{domain}", target=self.tryTld, args=(domain, tld,))
+            t.start()
+            threads.append(t)
 
-        # Block until all threads are finished
-        while running:
-            found = False
-            for rt in threading.enumerate():
-                if rt.name.startswith("thread_sfp_tldsearch_"):
-                    found = True
+        # Block until this batch's threads are finished. Joining our own
+        # threads (rather than polling threading.enumerate() by name) keeps
+        # concurrent scans from waiting on each other.
+        for t in threads:
+            t.join()
 
-            if not found:
-                running = False
-
-            time.sleep(0.1)
-
-        for res in self.tldResults:
+        for res in [domain for domain, _tld in tldList if domain in self.tldResults]:
             if self.getTarget().matches(res, includeParents=True, includeChildren=True):
                 continue
             if self.tldResults[res] and res not in self.results:
@@ -189,11 +171,13 @@ class sfp_tldsearch(SpiderFootPlugin):
             if self.checkForStop():
                 return
 
-            if len(targetList) <= self.opts['_maxthreads']:
-                targetList.append([tryDomain, tld])
-            else:
+            # Flush a full batch first so that no TLD is dropped at the
+            # batch boundary.
+            if len(targetList) >= self.opts['_maxthreads']:
                 self.tryTldWrapper(targetList, event)
                 targetList = list()
+
+            targetList.append([tryDomain, tld])
 
         # Scan whatever may be left over.
         if len(targetList) > 0:

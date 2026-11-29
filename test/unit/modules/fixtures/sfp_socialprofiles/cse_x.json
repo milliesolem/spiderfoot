@@ -1,0 +1,45 @@
+{
+ "kind": "customsearch#search",
+ "queries": {
+  "request": [
+   {
+    "title": "Google Custom Search - \"Jane Example\" site:x.com",
+    "totalResults": "2",
+    "searchTerms": "\"Jane Example\" site:x.com",
+    "count": 2,
+    "startIndex": 1,
+    "cx": "013611106330597893267:tfgl3wxdtbp"
+   }
+  ]
+ },
+ "searchInformation": {
+  "searchTime": 0.2,
+  "formattedSearchTime": "0.20",
+  "totalResults": "2",
+  "formattedTotalResults": "2"
+ },
+ "items": [
+  {
+   "kind": "customsearch#result",
+   "title": "Jane Example (@janeexample) / X",
+   "htmlTitle": "Jane Example (@janeexample) / X",
+   "link": "https://x.com/janeexample",
+   "displayLink": "x.com",
+   "snippet": "Jane Example (@janeexample) / X",
+   "htmlSnippet": "Jane Example (@janeexample) / X",
+   "formattedUrl": "https://x.com/janeexample",
+   "htmlFormattedUrl": "https://x.com/janeexample"
+  },
+  {
+   "kind": "customsearch#result",
+   "title": "Search results / X",
+   "htmlTitle": "Search results / X",
+   "link": "https://x.com/search",
+   "displayLink": "x.com",
+   "snippet": "Search results / X",
+   "htmlSnippet": "Search results / X",
+   "formattedUrl": "https://x.com/search",
+   "htmlFormattedUrl": "https://x.com/search"
+  }
+ ]
+}

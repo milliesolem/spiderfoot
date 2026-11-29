@@ -1,0 +1,6 @@
+{
+  "error": {
+    "type": "queued",
+    "message": "Lookup queued. Try this request again in a few minutes."
+  }
+}

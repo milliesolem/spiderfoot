@@ -1,0 +1,17 @@
+{
+  "disclaimer": null,
+  "domain": "spiderfoot-unregistered-example.com",
+  "domain_id": null,
+  "status": "available",
+  "available?": true,
+  "registered?": false,
+  "created_on": null,
+  "updated_on": null,
+  "expires_on": null,
+  "registrar": null,
+  "registrant_contacts": [],
+  "admin_contacts": [],
+  "technical_contacts": [],
+  "nameservers": [],
+  "raw": "No match for \"SPIDERFOOT-UNREGISTERED-EXAMPLE.COM\".\r\n"
+}

@@ -1,0 +1,23 @@
+{
+ "domain": "uber.com",
+ "subdomains": [
+  "restaurants",
+  "testcdn",
+  "approvalservice",
+  "zoom-logs",
+  "eastwood",
+  "meh",
+  "webview",
+  "kiosk-api",
+  "utmbeta-staging",
+  "getmatched-staging",
+  "logs",
+  "dca1.cfe",
+  "cn-staging",
+  "frontends-primary",
+  "eng",
+  "guest",
+  "kiosk-home-staging"
+ ],
+ "count": 17
+}

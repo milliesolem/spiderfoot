@@ -1,0 +1,25 @@
+{
+  "job_id": "6a1f0c2e8b3d4a5e6f708192",
+  "environment_id": 160,
+  "environment_description": "Windows 10 64 bit",
+  "size": 68,
+  "type": "EICAR virus test files",
+  "type_short": ["text"],
+  "target_url": null,
+  "state": "SUCCESS",
+  "submit_name": "invoice.exe",
+  "md5": "44d88612fea8a8f36de82e1278abb02f",
+  "sha1": "3395856ce81f2b7382dee72602f798b642f14140",
+  "sha256": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
+  "verdict": "malicious",
+  "threat_score": 100,
+  "domains": ["cdn.spiderfoot.net", "SPIDERFOOT.NET", "evil.example.org"],
+  "hosts": ["203.0.113.10"],
+  "compromised_hosts": [],
+  "submissions": [
+    {"submission_id": "6a1f0c2e8b3d4a5e6f708190", "filename": "invoice.exe", "url": "https://dl.spiderfoot.net/files/invoice.exe", "created_at": "2026-11-20T10:13:55+00:00"},
+    {"submission_id": "6a1f0c2e8b3d4a5e6f708191", "filename": "invoice.exe", "url": "https://attacker.example.org/invoice.exe", "created_at": "2026-11-20T10:13:58+00:00"},
+    {"submission_id": "6a1f0c2e8b3d4a5e6f708194", "filename": "invoice.exe", "url": null, "created_at": "2026-11-20T10:14:00+00:00"}
+  ],
+  "tags": ["eicar"]
+}

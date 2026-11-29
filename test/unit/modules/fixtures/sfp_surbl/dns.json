@@ -1,0 +1,29 @@
+{
+  "_source": "sf.resolveHost() answers captured 2026-11-29 from the system resolver; test.surbl.org and 127.0.0.2 are the permanent test points (TXT: \"wild.surbl.org permanent test point\"). 'documented' entries keep the captured shape with bitmask values from https://www.surbl.org/lists.",
+  "captured": {
+    "test.surbl.org.multi.surbl.org": [
+      "127.0.0.254",
+      "test.surbl.org.multi.surbl.org"
+    ],
+    "2.0.0.127.multi.surbl.org": [
+      "127.0.0.254",
+      "2.0.0.127.multi.surbl.org"
+    ],
+    "example.com.multi.surbl.org": [],
+    "1.0.0.127.multi.surbl.org": []
+  },
+  "documented": {
+    "phish.example.net.multi.surbl.org": [
+      "127.0.0.80",
+      "phish.example.net.multi.surbl.org"
+    ],
+    "mailinator.example.net.multi.surbl.org": [
+      "127.0.0.4",
+      "mailinator.example.net.multi.surbl.org"
+    ],
+    "blocked.example.net.multi.surbl.org": [
+      "127.0.0.1",
+      "blocked.example.net.multi.surbl.org"
+    ]
+  }
+}

@@ -10,9 +10,8 @@
 # -------------------------------------------------------------------------------
 
 import json
-import urllib.error
+import time
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -29,17 +28,17 @@ class sfp_hunter(SpiderFootPlugin):
             'website': "https://hunter.io/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://hunter.io/api"
+                "https://hunter.io/api-documentation/v2#domain-search"
             ],
             'apiKeyInstructions': [
                 "Visit https://hunter.io/",
                 "Sign up for a free account",
-                "Click on 'Account Settings'",
-                "Click on 'API'",
-                "The API key is listed under 'Your API Key'"
+                "Navigate to https://hunter.io/api-keys",
+                "The API key is listed under 'API keys'"
             ],
-            'favIcon': "https://hunter.io/assets/head/favicon-d5796c45076e78aa5cf22dd53c5a4a54155062224bac758a412f3a849f38690b.ico",
-            'logo': "https://hunter.io/assets/head/touch-icon-iphone-fd9330e31552eeaa12b177489943de997551bfd991c4c44e8c3d572e78aea5f3.png",
+            # hunter.io serves content-hashed icon paths that change on each release.
+            'favIcon': "https://www.google.com/s2/favicons?domain=https://hunter.io/",
+            'logo': "https://www.google.com/s2/favicons?domain=https://hunter.io/&sz=128",
             'description': "Hunter lets you find email addresses in seconds and connect with the people that matter for your business.\n"
             "The Domain Search lists all the people working in a company with their name "
             "and email address found on the web. With 100+ million email addresses indexed, "
@@ -82,30 +81,84 @@ class sfp_hunter(SpiderFootPlugin):
     def producedEvents(self):
         return ["EMAILADDR", "EMAILADDR_GENERIC", "RAW_RIR_DATA"]
 
-    def query(self, qry, offset=0, limit=10):
+    # https://hunter.io/api-documentation/v2#domain-search
+    def query(self, qry, offset=0, limit=10, failcount=0):
         params = {
             "domain": qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
-            "api_key": self.opts['api_key'],
             "offset": str(offset),
             "limit": str(limit)
         }
 
         url = f"https://api.hunter.io/v2/domain-search?{urllib.parse.urlencode(params)}"
 
-        res = self.sf.fetchUrl(url, timeout=self.opts['_fetchtimeout'], useragent="SpiderFoot")
+        res = self.sf.fetchUrl(
+            url,
+            timeout=self.opts['_fetchtimeout'],
+            useragent="SpiderFoot",
+            headers={'X-API-KEY': self.opts['api_key']}
+        )
 
-        if res['code'] == "404":
+        if not res:
+            self.error("No response from hunter.io")
+            return None
+
+        # 403 is the per-second rate limit; 429 is the plan's usage limit.
+        if res['code'] == "403" and failcount < 2:
+            time.sleep(2)
+            return self.query(qry, offset, limit, failcount + 1)
+
+        return self.parseApiResponse(res)
+
+    def parseApiResponse(self, res: dict):
+        if not res:
+            return None
+
+        error_id = None
+        try:
+            errors = json.loads(res['content']).get('errors')
+            if errors:
+                error_id = errors[0].get('id')
+        except Exception:
+            pass
+
+        if res['code'] in ["404", "451"]:
+            return None
+
+        if res['code'] == "400":
+            if error_id == "pagination_error":
+                # Free plans may not page past the first 10 addresses.
+                self.debug("hunter.io refused to page further on this plan.")
+            else:
+                self.error(f"hunter.io rejected the request: {error_id}")
+            return None
+
+        if res['code'] == "401":
+            self.error("Invalid hunter.io API key.")
+            self.errorState = True
+            return None
+
+        if res['code'] in ["403", "429"]:
+            self.error("hunter.io rate or usage limit reached.")
+            self.errorState = True
+            return None
+
+        if res['code'] != "200":
+            self.error(f"Unexpected reply from hunter.io: {res['code']}")
             return None
 
         if not res['content']:
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.error(f"Error processing JSON response from hunter.io: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict) or not isinstance(data.get('data'), dict):
+            return None
+
+        return data
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -129,23 +182,29 @@ class sfp_hunter(SpiderFootPlugin):
             self.errorState = True
             return
 
-        data = self.query(eventData, 0, 10)
-        if not data:
-            return
+        limit = 10
+        offset = 0
+        maxgoal = None
 
-        if "data" not in data:
-            return
+        while True:
+            if self.checkForStop():
+                return
 
-        # Check if we have more results on further pages
-        if "meta" in data:
-            maxgoal = data['meta'].get('results', 10)
-        else:
-            maxgoal = 10
+            data = self.query(eventData, offset, limit)
+            if not data:
+                return
 
-        rescount = len(data['data'].get('emails', list()))
+            if maxgoal is None:
+                # Check if we have more results on further pages
+                meta = data.get('meta')
+                maxgoal = meta.get('results', limit) if isinstance(meta, dict) else limit
 
-        while rescount <= maxgoal:
-            for email in data['data'].get('emails', list()):
+            emails = data['data'].get('emails') or list()
+
+            for email in emails:
+                if not isinstance(email, dict):
+                    continue
+
                 # Notify other modules of what you've found
                 em = email.get('value')
                 if not em:
@@ -158,22 +217,16 @@ class sfp_hunter(SpiderFootPlugin):
                 e = SpiderFootEvent(evttype, em, self.__name__, event)
                 self.notifyListeners(e)
 
-                if 'first_name' in email and 'last_name' in email:
-                    if email['first_name'] is not None and email['last_name'] is not None:
-                        n = email['first_name'] + " " + email['last_name']
-                        e = SpiderFootEvent("RAW_RIR_DATA", "Possible full name: " + n,
-                                            self.__name__, event)
-                        self.notifyListeners(e)
+                if email.get('first_name') and email.get('last_name'):
+                    n = email['first_name'] + " " + email['last_name']
+                    e = SpiderFootEvent("RAW_RIR_DATA", "Possible full name: " + n,
+                                        self.__name__, event)
+                    self.notifyListeners(e)
 
-            if rescount >= maxgoal:
-                return
+            offset += len(emails)
 
-            data = self.query(eventData, rescount, 10)
-            if data is None:
+            # Stop when every result was fetched or a page came back short.
+            if len(emails) < limit or not isinstance(maxgoal, int) or offset >= maxgoal:
                 return
-            if "data" not in data:
-                return
-
-            rescount += len(data['data'].get('emails', list()))
 
 # End of sfp_hunter class

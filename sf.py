@@ -27,11 +27,12 @@ import cherrypy_cors
 from cherrypy.lib import auth_digest
 
 from sflib import SpiderFoot
-from sfscan import startSpiderFootScanner
+from sfscan import ACTIVE, startSpiderFootScanner, sweepOrphanedScans
 from sfwebui import SpiderFootWebUi
 from spiderfoot import SpiderFootHelpers
 from spiderfoot import SpiderFootDb
 from spiderfoot import SpiderFootCorrelator
+from spiderfoot.config import default_config, global_option_descriptions, saved_settings
 from spiderfoot.logger import logListenerSetup, logWorkerSetup
 from spiderfoot import __version__
 
@@ -48,46 +49,11 @@ def main() -> None:
         'cors_origins': [],
     }
 
-    # 'Global' configuration options
+    # 'Global' configuration options (spiderfoot/config.py)
     # These can be overriden on a per-module basis, and some will
     # be overridden from saved configuration settings stored in the DB.
-    sfConfig = {
-        '_debug': False,  # Debug
-        '_maxthreads': 3,  # Number of modules to run concurrently
-        '__logging': True,  # Logging in general
-        '__outputfilter': None,  # Event types to filter from modules' output
-        '_useragent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:62.0) Gecko/20100101 Firefox/62.0',  # User-Agent to use for HTTP requests
-        '_dnsserver': '',  # Override the default resolver
-        '_fetchtimeout': 5,  # number of seconds before giving up on a fetch
-        '_internettlds': 'https://publicsuffix.org/list/effective_tld_names.dat',
-        '_internettlds_cache': 72,
-        '_genericusers': ",".join(SpiderFootHelpers.usernamesFromWordlists(['generic-usernames'])),
-        '__database': f"{SpiderFootHelpers.dataPath()}/spiderfoot.db",
-        '__modules__': None,  # List of modules. Will be set after start-up.
-        '__correlationrules__': None,  # List of correlation rules. Will be set after start-up.
-        '_socks1type': '',
-        '_socks2addr': '',
-        '_socks3port': '',
-        '_socks4user': '',
-        '_socks5pwd': '',
-    }
-
-    sfOptdescs = {
-        '_debug': "Enable debugging?",
-        '_maxthreads': "Max number of modules to run concurrently",
-        '_useragent': "User-Agent string to use for HTTP requests. Prefix with an '@' to randomly select the User Agent from a file containing user agent strings for each request, e.g. @C:\\useragents.txt or @/home/bob/useragents.txt. Or supply a URL to load the list from there.",
-        '_dnsserver': "Override the default resolver with another DNS server. For example, 8.8.8.8 is Google's open DNS server.",
-        '_fetchtimeout': "Number of seconds before giving up on a HTTP request.",
-        '_internettlds': "List of Internet TLDs.",
-        '_internettlds_cache': "Hours to cache the Internet TLD list. This can safely be quite a long time given that the list doesn't change too often.",
-        '_genericusers': "List of usernames that if found as usernames or as part of e-mail addresses, should be treated differently to non-generics.",
-        '_socks1type': "SOCKS Server Type. Can be '4', '5', 'HTTP' or 'TOR'",
-        '_socks2addr': 'SOCKS Server IP Address.',
-        '_socks3port': 'SOCKS Server TCP Port. Usually 1080 for 4/5, 8080 for HTTP and 9050 for TOR.',
-        '_socks4user': 'SOCKS Username. Valid only for SOCKS4 and SOCKS5 servers.',
-        '_socks5pwd': "SOCKS Password. Valid only for SOCKS5 servers.",
-        '_modulesenabled': "Modules enabled for the scan."  # This is a hack to get a description for an option not actually available.
-    }
+    sfConfig = default_config()
+    sfOptdescs = global_option_descriptions()
 
     # Legacy way to run the server
     args = None
@@ -273,6 +239,10 @@ def start_scan(sfConfig: dict, sfModules: dict, args, loggingQueue) -> None:
         log.error("-D can only be used when using the csv output format.")
         sys.exit(-1)
 
+    if args.D and (len(args.D) != 1 or args.D in '"\r\n'):
+        log.error("-D must be a single character other than a quote or a line break.")
+        sys.exit(-1)
+
     target = args.s
     # Usernames and names - quoted on the commandline - won't have quotes,
     # so add them.
@@ -384,7 +354,7 @@ def start_scan(sfConfig: dict, sfModules: dict, args, loggingQueue) -> None:
     if sfConfig['__logging']:
         log.info(f"Modules enabled ({len(modlist)}): {','.join(modlist)}")
 
-    cfg = sf.configUnserialize(dbh.configGet(), sfConfig)
+    cfg = sf.configUnserialize(saved_settings(dbh.configGet()), sfConfig)
 
     # Debug mode is a variable that gets stored to the DB, so re-apply it
     if args.debug:
@@ -447,8 +417,16 @@ def start_scan(sfConfig: dict, sfModules: dict, args, loggingQueue) -> None:
             p.join(timeout=timeout)
             if (p.is_alive()):
                 log.error(f"Timeout reached ({timeout}s) waiting for scan {scanId} post-processing to complete.")
+                # The scanner (a daemon process) would die with us anyway. Once
+                # it has, a scan it left stopping (a stop from the web UI) is
+                # ended now instead of at the next web UI start.
+                p.terminate()
+                p.join(10)
+                sweepOrphanedScans(dbh, [scanId], log=log)
                 sys.exit(-1)
 
+            # a stop request ("ABORT-REQUESTED") has become ABORTED by now
+            info = dbh.scanInstanceGet(scanId) or info
             if sfConfig['__logging']:
                 log.info(f"Scan completed with status {info[5]}")
             if args.o == "json":
@@ -595,12 +573,10 @@ def handle_abort(signal, frame) -> None:
     """
     log = logging.getLogger(f"spiderfoot.{__name__}")
 
-    global dbh
-    global scanId
-
     if scanId and dbh:
         log.info(f"Aborting scan [{scanId}] ...")
-        dbh.scanInstanceSet(scanId, None, None, "ABORTED")
+        # only a scan that has not ended: one that finished keeps FINISHED
+        dbh.scanInstanceSet(scanId, ended=time.time() * 1000, status="ABORTED", whenStatusIn=ACTIVE)
     sys.exit(-1)
 
 

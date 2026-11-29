@@ -11,6 +11,7 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 import json
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -27,7 +28,10 @@ class sfp_ipqualityscore(SpiderFootPlugin):
             "website": "https://www.ipqualityscore.com/",
             "model": "FREE_AUTH_LIMITED",
             "references": [
-                "https://www.ipqualityscore.com/documentation/overview"
+                "https://www.ipqualityscore.com/documentation/overview",
+                "https://www.ipqualityscore.com/documentation/proxy-detection-api/overview",
+                "https://www.ipqualityscore.com/documentation/email-validation-api/overview",
+                "https://www.ipqualityscore.com/documentation/phone-number-validation-api/overview"
             ],
             "apiKeyInstructions": [
                 "Visit https://www.ipqualityscore.com/",
@@ -56,6 +60,7 @@ class sfp_ipqualityscore(SpiderFootPlugin):
         "strictness": "Depth of the reputation checks to be performed on the target (0 - 2)"
     }
 
+    results = None
     errorState = False
 
     def setup(self, sfc, userOpts=None):
@@ -63,6 +68,7 @@ class sfp_ipqualityscore(SpiderFootPlugin):
             userOpts = {}
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
         self.opts.update(userOpts)
 
     def watchedEvents(self):
@@ -91,7 +97,7 @@ class sfp_ipqualityscore(SpiderFootPlugin):
             error_info = json.loads(res["content"])
         except Exception:
             error_info = None
-        if error_info:
+        if isinstance(error_info, dict):
             error_message = error_info.get("message")
         else:
             error_message = None
@@ -101,14 +107,29 @@ class sfp_ipqualityscore(SpiderFootPlugin):
             error_str = ""
         self.error(f"Failed to get results for {qry}, code {res['code']}{error_str}")
 
+        # IPQS answers HTTP 200 with {"success": false, "message": ...} for a bad key
+        # or an exhausted quota; neither recovers by retrying with the next event.
+        if error_message:
+            msg = error_message.lower()
+            if "key" in msg or "credits" in msg or "exceeded" in msg or "quota" in msg:
+                self.errorState = True
+
     def query(self, qry, eventName):
-        queryString = ""
+        # https://www.ipqualityscore.com/documentation/overview
+        # The IP endpoint accepts IPv4/IPv6 addresses and hostnames.
         if eventName == "PHONE_NUMBER":
-            queryString = f"https://ipqualityscore.com/api/json/phone/{self.opts['api_key']}/{qry}?strictness={self.opts['strictness']}"
+            api = "phone"
         elif eventName == "EMAILADDR":
-            queryString = f"https://ipqualityscore.com/api/json/email/{self.opts['api_key']}/{qry}?strictness={self.opts['strictness']}"
+            api = "email"
         elif eventName in ['IP_ADDRESS', 'DOMAIN_NAME']:
-            queryString = f"https://ipqualityscore.com/api/json/ip/{self.opts['api_key']}/{qry}?strictness={self.opts['strictness']}"
+            api = "ip"
+        else:
+            return None
+
+        queryString = (
+            f"https://www.ipqualityscore.com/api/json/{api}/{self.opts['api_key']}/"
+            f"{urllib.parse.quote(qry, safe='@+:')}?strictness={self.opts['strictness']}"
+        )
 
         res = self.sf.fetchUrl(
             queryString,
@@ -116,20 +137,25 @@ class sfp_ipqualityscore(SpiderFootPlugin):
             useragent="SpiderFoot",
         )
 
+        if not res:
+            self.error("No response from IPQualityScore.")
+            return None
+
         if not res['content']:
             self.info(f"No IPQualityScore info found for {qry}")
             return None
 
         try:
             r = json.loads(res['content'])
-            if res["code"] != "200" or not r.get("success"):
-                self.handle_error_response(qry, res)
-                return None
-            return r
         except Exception as e:
             self.error(f"Error processing JSON response from IPQualityScore: {e}")
+            return None
 
-        return None
+        if res["code"] != "200" or not isinstance(r, dict) or not r.get("success"):
+            self.handle_error_response(qry, res)
+            return None
+
+        return r
 
     def getGeoInfo(self, data):
         geoInfo = ""
@@ -150,7 +176,7 @@ class sfp_ipqualityscore(SpiderFootPlugin):
         if zipcode:
             geoInfo += zipcode
 
-        return geoInfo
+        return geoInfo.strip().rstrip(",").strip()
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -178,14 +204,17 @@ class sfp_ipqualityscore(SpiderFootPlugin):
         if not data:
             return
 
-        fraudScore = data.get('fraud_score')
+        try:
+            fraudScore = int(data.get('fraud_score') or 0)
+        except (TypeError, ValueError):
+            fraudScore = 0
         recentAbuse = data.get('recent_abuse')
         botStatus = data.get('bot_status')
         malicious = False
         maliciousDesc = ""
 
-        if fraudScore >= self.opts['abuse_score_threshold'] or recentAbuse or botStatus:
-            evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)
+        if fraudScore >= int(self.opts['abuse_score_threshold']) or recentAbuse or botStatus:
+            evt = SpiderFootEvent("RAW_RIR_DATA", json.dumps(data), self.__name__, event)
             self.notifyListeners(evt)
             malicious = True
             maliciousDesc = f"IPQualityScore [{eventData}]\n"

@@ -12,6 +12,7 @@
 # -------------------------------------------------------------------------------
 
 import json
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -28,11 +29,14 @@ class sfp_sociallinks(SpiderFootPlugin):
             'website': "https://sociallinks.io/",
             'model': "COMMERCIAL_ONLY",
             'references': [
-                "https://docs.osint.rest/"
+                "https://sl-api-docs.readthedocs.io/",
+                "https://github.com/SocialLinks-IO/sociallinks-api"
             ],
             'apiKeyInstructions': [
-                "Visit https://sociallinks.io/",
-                "Register an account",
+                "Visit https://sociallinks.io/products/sl-api",
+                "Request trial or commercial access",
+                "Social Links support sends you an API key and the API domain to use with it",
+                "Set the API key, and the API domain if it is not osint.rest"
             ],
             'favIcon': "https://static.tildacdn.com/tild6563-6633-4533-b362-663333656461/favicon.ico",
             'logo': "https://static.tildacdn.com/tild3935-6136-4330-b561-643034663032/LogoSL.svg",
@@ -44,11 +48,15 @@ class sfp_sociallinks(SpiderFootPlugin):
     # Default options
     opts = {
         'api_key': '',
+        'api_domain': 'osint.rest',
+        'alias_search': False,
     }
 
     # Option descriptions
     optdescs = {
         'api_key': "Social Links API Key",
+        'api_domain': "Social Links API domain that came with your API key.",
+        'alias_search': "Also search about 3000 sites for accounts using each USERNAME (the maigret_search method; costs extra API points).",
     }
 
     results = None
@@ -79,22 +87,32 @@ class sfp_sociallinks(SpiderFootPlugin):
             "JOB_TITLE",
             "COMPANY_NAME",
             "PHONE_NUMBER",
+            "USERNAME",
             "ACCOUNT_EXTERNAL_OWNED",
             "RAW_RIR_DATA"
         ]
 
-    def query(self, queryString):
+    def query(self, method, params, timeout=60):
+        domain = str(self.opts['api_domain'] or 'osint.rest').strip().rstrip('/')
+        if "://" in domain:
+            domain = domain.split("://", 1)[1]
+
         headers = {
             'Accept': "application/json",
             'Authorization': self.opts['api_key']
         }
 
         res = self.sf.fetchUrl(
-            queryString,
+            f"https://{domain}/api/{method}?{urllib.parse.urlencode(params)}",
             headers=headers,
-            timeout=60,
+            timeout=timeout,
             useragent=self.opts['_useragent']
         )
+
+        if res['code'] in ["401", "403"]:
+            self.error("Social Links rejected the API key (or the API domain does not match it)")
+            self.errorState = True
+            return None
 
         if res['code'] == '429':
             self.error("You are being rate-limited by Social Links")
@@ -102,40 +120,78 @@ class sfp_sociallinks(SpiderFootPlugin):
             return None
 
         if res['code'] == '404':
-            self.error("API Endpoint not found")
-            self.errorState = True
+            self.error(f"Social Links API method not found: {method}")
             return None
 
         if res['code'] != "200":
-            self.error("No search results from Social Links")
+            self.error(f"No search results from Social Links ({method}, HTTP {res['code']})")
             return None
 
-        if res['content'] is None:
+        if not res['content']:
             return None
-        return json.loads(res['content'])
+
+        try:
+            data = json.loads(res['content'])
+        except Exception as e:
+            self.debug(f"Error processing JSON response from Social Links: {e}")
+            return None
+
+        # Errors use {"status": "error", "code": 401, "details": "..."}
+        if isinstance(data, dict) and data.get('status') == 'error':
+            self.error(f"Social Links error for {method}: {data.get('details')}")
+            return None
+
+        return data
 
     def queryTelegram(self, qry, eventName):
         if eventName == "PHONE_NUMBER":
-            queryString = f"https://osint.rest/api/telegram/user_by_phone?query={qry}"
-        elif eventName == "USERNAME":
-            queryString = f"https://osint.rest/api/telegram/user_by_alias?query={qry}"
+            return self.query("telegram/user_by_phone", {'query': qry})
 
-        return self.query(queryString)
+        return self.query("telegram/user_by_alias", {'query': qry})
 
     def queryFlickr(self, qry):
-        queryString = f"https://osint.rest/api/flickr/email?email={qry}"
-
-        return self.query(queryString)
-
-    def querySkype(self, qry):
-        queryString = f"https://osint.rest/api/skype/search/v2?query={qry}"
-
-        return self.query(queryString)
+        return self.query("flickr/email", {'email': qry})
 
     def queryLinkedin(self, qry):
-        queryString = f"https://osint.rest/api/linkedin/lookup_by_email/v2?query={qry}"
+        return self.query("linkedin/lookup_by_email/v2", {'query': qry})
 
-        return self.query(queryString)
+    def queryAlias(self, qry):
+        # https://sl-api-docs.readthedocs.io/en/latest/methods-examples.html
+        return self.query("maigret_search", {'query': qry, 'limit': 100, 'timeout': 110}, timeout=120)
+
+    @staticmethod
+    def first(value):
+        """The first element of a non-empty list, otherwise None."""
+        if isinstance(value, list) and value:
+            return value[0]
+        return None
+
+    @staticmethod
+    def content(value):
+        """Flickr wraps fields as {"_content": "..."}."""
+        if isinstance(value, dict):
+            return value.get('_content')
+        return None
+
+    def handleTelegram(self, event, data, wanted):
+        resultSet = data.get('result') if isinstance(data, dict) else None
+        if not resultSet or not isinstance(resultSet, dict):
+            return
+
+        if resultSet.get('first_name') and resultSet.get('last_name'):
+            evt = SpiderFootEvent("HUMAN_NAME", f"{resultSet.get('first_name')} {resultSet.get('last_name')}", self.__name__, event)
+            self.notifyListeners(evt)
+
+        if wanted == "USERNAME" and resultSet.get('username'):
+            evt = SpiderFootEvent("USERNAME", resultSet.get('username'), self.__name__, event)
+            self.notifyListeners(evt)
+
+        if wanted == "PHONE_NUMBER" and resultSet.get('phone_number'):
+            evt = SpiderFootEvent("PHONE_NUMBER", resultSet.get('phone_number'), self.__name__, event)
+            self.notifyListeners(evt)
+
+        evt = SpiderFootEvent('RAW_RIR_DATA', str(resultSet), self.__name__, event)
+        self.notifyListeners(evt)
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -164,109 +220,85 @@ class sfp_sociallinks(SpiderFootPlugin):
             if data is None:
                 return
 
-            resultSet = data.get('result')
-            if resultSet:
-                if resultSet.get('first_name') and resultSet.get('last_name'):
-                    evt = SpiderFootEvent("HUMAN_NAME", f"{resultSet.get('first_name')} {resultSet.get('last_name')}", self.__name__, event)
-                    self.notifyListeners(evt)
-                if resultSet.get('username'):
-                    evt = SpiderFootEvent("USERNAME", resultSet.get('username'), self.__name__, event)
-                    self.notifyListeners(evt)
-
-                evt = SpiderFootEvent('RAW_RIR_DATA', str(resultSet), self.__name__, event)
-                self.notifyListeners(evt)
+            self.handleTelegram(event, data, "USERNAME")
 
         elif eventName == "USERNAME":
             data = self.queryTelegram(eventData, eventName)
-            if data is None:
+            if data is not None:
+                self.handleTelegram(event, data, "PHONE_NUMBER")
+
+            if not self.opts['alias_search'] or self.errorState:
                 return
 
-            resultSet = data.get('result')
-            if resultSet:
-                if resultSet.get('first_name') and resultSet.get('last_name'):
-                    evt = SpiderFootEvent("HUMAN_NAME", f"{resultSet.get('first_name')} {resultSet.get('last_name')}", self.__name__, event)
-                    self.notifyListeners(evt)
-                if resultSet.get('phone_number'):
-                    evt = SpiderFootEvent("PHONE_NUMBER", resultSet.get('phone_number'), self.__name__, event)
-                    self.notifyListeners(evt)
+            data = self.queryAlias(eventData)
+            if not isinstance(data, dict):
+                return
 
-                evt = SpiderFootEvent('RAW_RIR_DATA', str(resultSet), self.__name__, event)
+            for account in data.get('result') or []:
+                if not isinstance(account, dict) or not account.get('url') or not account.get('name'):
+                    continue
+                evt = SpiderFootEvent("ACCOUNT_EXTERNAL_OWNED",
+                                      f"{account['name']} (Category: Social Links)\n<SFURL>{account['url']}</SFURL>",
+                                      self.__name__, event)
                 self.notifyListeners(evt)
 
         elif eventName == "EMAILADDR":
             failedModules = 0
+            humanNames = list()
+            geoInfos = list()
+
+            # Skype was retired by Microsoft on 2025-05-05, so its lookups are gone.
             data = self.queryFlickr(eventData)
-            humanNames = set()
-            geoInfos = set()
-            if data is None:
+            entity = self.first(self.first(data).get('entities')) if isinstance(self.first(data), dict) else None
+            resultSet = entity.get('data') if isinstance(entity, dict) else None
+            if not isinstance(resultSet, dict):
                 failedModules += 1
             else:
-                resultSet = data[0].get('entities')[0].get('data')
-                if resultSet:
-                    if resultSet.get('realname').get('_content'):
-                        humanNames.add(resultSet.get('realname').get('_content'))
-                    if resultSet.get('location').get('_content'):
-                        geoInfos.add(resultSet.get('location').get('_content'))
-                    if resultSet.get('profileurl').get('_content'):
-                        evt = SpiderFootEvent("SOCIAL_MEDIA", f"Flickr: <SFURL>{resultSet.get('profileurl').get('_content')}</SFURL>", self.__name__, event)
-                        self.notifyListeners(evt)
-
-                    evt = SpiderFootEvent('RAW_RIR_DATA', str(resultSet), self.__name__, event)
+                if self.content(resultSet.get('realname')):
+                    humanNames.append(self.content(resultSet.get('realname')))
+                if self.content(resultSet.get('location')):
+                    geoInfos.append(self.content(resultSet.get('location')))
+                if self.content(resultSet.get('profileurl')):
+                    evt = SpiderFootEvent("SOCIAL_MEDIA", f"Flickr: <SFURL>{self.content(resultSet.get('profileurl'))}</SFURL>", self.__name__, event)
                     self.notifyListeners(evt)
 
-            data = self.querySkype(eventData)
-            if data is None:
-                failedModules += 1
-            else:
-                resultSet = data.get('result')
-                if resultSet:
-                    resultSet = data.get('result')[0].get('nodeProfileData')
-                    if resultSet.get('name'):
-                        humanNames.add(resultSet.get('name'))
-                    if resultSet.get('skypeId'):
-                        evt = SpiderFootEvent("ACCOUNT_EXTERNAL_OWNED", f"Skype [{resultSet.get('skypeId')}]", self.__name__, event)
-                        self.notifyListeners(evt)
-                        evt = SpiderFootEvent("USERNAME", resultSet.get('skypeId'), self.__name__, event)
-                        self.notifyListeners(evt)
-                    if resultSet.get('address'):
-                        geoInfos.add(resultSet.get('address'))
+                evt = SpiderFootEvent('RAW_RIR_DATA', str(resultSet), self.__name__, event)
+                self.notifyListeners(evt)
 
-                    evt = SpiderFootEvent('RAW_RIR_DATA', str(resultSet), self.__name__, event)
-                    self.notifyListeners(evt)
+            if self.errorState:
+                return
 
             data = self.queryLinkedin(eventData)
-            if data is None:
+            resultSet = self.first(data.get('result')) if isinstance(data, dict) else None
+            if not isinstance(resultSet, dict):
                 failedModules += 1
             else:
-                resultSet = data.get('result')
-                if resultSet:
-                    resultSet = data.get('result')[0]
-                    if resultSet.get('displayName'):
-                        humanNames.add(resultSet.get('displayName'))
-                    if resultSet.get('location'):
-                        geoInfos.add(resultSet.get('location'))
-                    if resultSet.get('companyName'):
-                        evt = SpiderFootEvent("COMPANY_NAME", resultSet.get('companyName'), self.__name__, event)
-                        self.notifyListeners(evt)
-                    if resultSet.get('headline'):
-                        evt = SpiderFootEvent("JOB_TITLE", resultSet.get('headline'), self.__name__, event)
-                        self.notifyListeners(evt)
-
+                if resultSet.get('displayName'):
+                    humanNames.append(resultSet.get('displayName'))
+                if resultSet.get('location'):
+                    geoInfos.append(resultSet.get('location'))
+                if resultSet.get('companyName'):
+                    evt = SpiderFootEvent("COMPANY_NAME", resultSet.get('companyName'), self.__name__, event)
+                    self.notifyListeners(evt)
+                if resultSet.get('headline'):
+                    evt = SpiderFootEvent("JOB_TITLE", resultSet.get('headline'), self.__name__, event)
+                    self.notifyListeners(evt)
+                if resultSet.get('linkedInUrl'):
                     evt = SpiderFootEvent("SOCIAL_MEDIA", f"LinkedIn: <SFURL>{resultSet.get('linkedInUrl')}</SFURL>", self.__name__, event)
                     self.notifyListeners(evt)
 
-                    evt = SpiderFootEvent('RAW_RIR_DATA', str(resultSet), self.__name__, event)
-                    self.notifyListeners(evt)
+                evt = SpiderFootEvent('RAW_RIR_DATA', str(resultSet), self.__name__, event)
+                self.notifyListeners(evt)
 
-            for humanName in humanNames:
+            for humanName in dict.fromkeys(humanNames):
                 evt = SpiderFootEvent("HUMAN_NAME", humanName, self.__name__, event)
                 self.notifyListeners(evt)
 
-            for geoInfo in geoInfos:
+            for geoInfo in dict.fromkeys(geoInfos):
                 evt = SpiderFootEvent("GEOINFO", geoInfo, self.__name__, event)
                 self.notifyListeners(evt)
 
-            if failedModules == 3:
+            if failedModules == 2:
                 self.info(f"No data found for {eventData}")
                 return
 

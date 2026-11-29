@@ -16,6 +16,7 @@ dependencies = [
     "ipwhois>=1.1.0,<1.2.0",
     "lxml>=4.6.3,<5",
     "mako>=1.1.5,<2",
+    "mcp>=2.3,<3",
     "netaddr>=0.8.0,<1",
     "networkx>=2.6.3,<2.7",
     "openpyxl>=3.0.9,<4",
@@ -31,4 +32,23 @@ dependencies = [
     "pyyaml>=6.0.4",
     "requests>=2.26.0,<3",
     "secure>=0.3.0,<0.4.0",
+]
+
+[dependency-groups]
+dev = [
+    "darglint>=1.8.1",
+    "dlint>=0.17.0",
+    "flake8>=7.5.0",
+    "flake8-bandit>=4.1.1",
+    "flake8-bugbear>=26.11.22",
+    "flake8-builtins>=3.2.0",
+    "flake8-quotes>=3.4.0",
+    "flake8-return>=1.2.0",
+    "flake8-sfs>=1.0.1",
+    "flake8-simplify>=0.31.1",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-mock>=3.17.0",
+    "pytest-xdist>=3.8.0",
+    "responses>=0.26.3",
 ]

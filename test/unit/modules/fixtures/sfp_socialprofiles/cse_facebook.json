@@ -1,0 +1,45 @@
+{
+ "kind": "customsearch#search",
+ "queries": {
+  "request": [
+   {
+    "title": "Google Custom Search - \"Jane Example\" site:facebook.com",
+    "totalResults": "2",
+    "searchTerms": "\"Jane Example\" site:facebook.com",
+    "count": 2,
+    "startIndex": 1,
+    "cx": "013611106330597893267:tfgl3wxdtbp"
+   }
+  ]
+ },
+ "searchInformation": {
+  "searchTime": 0.2,
+  "formattedSearchTime": "0.20",
+  "totalResults": "2",
+  "formattedTotalResults": "2"
+ },
+ "items": [
+  {
+   "kind": "customsearch#result",
+   "title": "Jane Example | Facebook",
+   "htmlTitle": "Jane Example | Facebook",
+   "link": "https://www.facebook.com/jane.example.123",
+   "displayLink": "www.facebook.com",
+   "snippet": "Jane Example | Facebook",
+   "htmlSnippet": "Jane Example | Facebook",
+   "formattedUrl": "https://www.facebook.com/jane.example.123",
+   "htmlFormattedUrl": "https://www.facebook.com/jane.example.123"
+  },
+  {
+   "kind": "customsearch#result",
+   "title": "Jane Example - Public profiles",
+   "htmlTitle": "Jane Example - Public profiles",
+   "link": "https://www.facebook.com/public/Jane-Example",
+   "displayLink": "www.facebook.com",
+   "snippet": "Jane Example - Public profiles",
+   "htmlSnippet": "Jane Example - Public profiles",
+   "formattedUrl": "https://www.facebook.com/public/Jane-Example",
+   "htmlFormattedUrl": "https://www.facebook.com/public/Jane-Example"
+  }
+ ]
+}

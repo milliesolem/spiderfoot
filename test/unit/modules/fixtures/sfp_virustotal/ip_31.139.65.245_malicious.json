@@ -1,0 +1,14 @@
+{
+ "data": {
+  "id": "31.139.65.245",
+  "type": "ip_address",
+  "links": {"self": "https://www.virustotal.com/api/v3/ip_addresses/31.139.65.245"},
+  "attributes": {
+   "as_owner": "Example Telecom",
+   "asn": 12345,
+   "country": "IT",
+   "reputation": -11,
+   "last_analysis_stats": {"harmless": 58, "malicious": 4, "suspicious": 1, "timeout": 0, "undetected": 31}
+  }
+ }
+}

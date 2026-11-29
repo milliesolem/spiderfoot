@@ -25,12 +25,10 @@ class sfp_adblock(SpiderFootPlugin):
         'categories': ["Reputation Systems"],
         'dataSource': {
             'website': "https://adblockplus.org/",
-            'model': "FREE_AUTH_LIMITED",
+            'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://help.eyeo.com/en/adblockplus/",
-                "https://adblockplus.org/en/download",
-                "https://adblockplus.org/en/filters#options",
-                "https://chrome.google.com/webstore/detail/adblock-plus-free-ad-bloc/cfhdojbkjhnklbpkdaibdccddilifddb"
+                "https://easylist.to/",
+                "https://help.adblockplus.org/adblock-plus-help-center/how-to-write-filters"
             ],
             'favIcon': "https://www.google.com/s2/favicons?domain=https://adblockplus.org/en/",
             'logo': "https://adblockplus.org/img/navbar-logo.svg",
@@ -82,7 +80,7 @@ class sfp_adblock(SpiderFootPlugin):
         if not blocklist_url:
             return None
 
-        blocklist = self.sf.cacheGet(f"adblock_{blocklist_url}", 24)
+        blocklist = self.sf.cacheGet(f"adblock_{blocklist_url}", self.opts.get('cacheperiod', 24))
 
         if blocklist is not None:
             return self.setBlocklistRules(blocklist)
@@ -94,10 +92,13 @@ class sfp_adblock(SpiderFootPlugin):
             self.errorState = True
             return None
 
-        if res['content'] is None:
+        if not res['content']:
             self.error(f"Unable to download AdBlock Plus blocklist: {blocklist_url}")
             self.errorState = True
             return None
+
+        if isinstance(res['content'], bytes):
+            res['content'] = res['content'].decode('utf-8', errors='replace')
 
         self.sf.cachePut(f"adblock_{blocklist_url}", res['content'])
 
@@ -112,7 +113,7 @@ class sfp_adblock(SpiderFootPlugin):
         if not blocklist:
             return
 
-        lines = blocklist.split('\n')
+        lines = blocklist.splitlines()
         self.debug(f"Retrieved {len(lines)} AdBlock blocklist rules")
         try:
             self.rules = adblockparser.AdblockRules(lines)
@@ -164,7 +165,8 @@ class sfp_adblock(SpiderFootPlugin):
                     self.notifyListeners(evt)
 
             if eventName == 'LINKED_URL_INTERNAL':
-                if self.rules and self.rules.should_block(eventData):
+                # First-party request: lets "$~third-party" rules apply and keeps "$third-party" ones out
+                if self.rules and self.rules.should_block(eventData, {'third-party': False}):
                     evt = SpiderFootEvent("URL_ADBLOCKED_INTERNAL", eventData, self.__name__, event)
                     self.notifyListeners(evt)
 

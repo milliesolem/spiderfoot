@@ -12,8 +12,13 @@
 # -------------------------------------------------------------------------------
 
 import re
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+
+# The start of the next attribute in a certificate subject: "CN=", " OU=",
+# or a dotted OID such as "2.5.4.5=".
+CERT_ATTRIBUTE_RE = re.compile(r"\s*[A-Za-z0-9][A-Za-z0-9.-]*=")
 
 
 class sfp_company(SpiderFootPlugin):
@@ -39,6 +44,49 @@ class sfp_company(SpiderFootPlugin):
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
+
+    @staticmethod
+    def certificateOrganization(subject: str) -> str:
+        """Extract the organisation from a certificate subject.
+
+        Subjects arrive in several forms: RFC 4514 from sflib.parseCert
+        ("CN=www.paypal.com,O=PayPal\\, Inc.,L=San Jose,ST=California,C=US"),
+        the "<Name(C=US,O=PayPal\\, Inc.,CN=...)>" repr older versions stored, the OpenSSL
+        one-line form sfp_circllu passes on, where commas inside a value
+        are not escaped ("C=US, O=GitHub, Inc., CN=github.com"), and the
+        slash form ("/C=US/O=Example Inc/CN=example.com"). The value runs
+        up to the next "TYPE=" attribute (a name or a dotted OID) or the end.
+
+        Args:
+            subject (str): certificate subject
+
+        Returns:
+            str: organisation name, with RFC 4514 escapes removed
+        """
+        m = re.search(r"(?:^|[,(/+\s])O=", subject)
+        if not m:
+            return None
+
+        value = subject[m.end():].rstrip()
+        # str() of a cryptography Name object wraps the RDNs in "<Name(...)>"
+        if value.endswith(")>"):
+            value = value[:-2]
+
+        org = ""
+        i = 0
+        while i < len(value):
+            c = value[i]
+            if c == "\\" and i + 1 < len(value):
+                # RFC 4514 escape, such as "\,"
+                org += value[i + 1]
+                i += 2
+                continue
+            if c in ",/+" and CERT_ATTRIBUTE_RE.match(value, i + 1):
+                break
+            org += c
+            i += 1
+
+        return org.strip() or None
 
     # What events is this module interested in for input
     def watchedEvents(self):
@@ -71,7 +119,7 @@ class sfp_company(SpiderFootPlugin):
             'Corp', 'SA', 'S.A', 'SIA', 'BV', 'B.V',
             'NV', 'N.V', 'PLC', 'Limited', 'Pvt.', 'SARL']
 
-        pattern_suffix = r"(?=[ \.,:<\)\'\"]|[$\n\r])"
+        pattern_suffix = r"(?=[ \.,:<\)\'\"\n\r]|$)"
 
         # Filter out anything from the company name which matches the below
         filterpatterns = [
@@ -83,38 +131,37 @@ class sfp_company(SpiderFootPlugin):
         if eventName in ["COMPANY_NAME", "AFFILIATE_COMPANY_NAME"]:
             return
 
-        if eventName == "TARGET_WEB_CONTENT":
-            url = event.actualSource
-            if self.opts['filterjscss'] and (".js" in url or ".css" in url):
+        if eventName == "TARGET_WEB_CONTENT" and self.opts['filterjscss']:
+            path = urllib.parse.urlparse(event.actualSource or '').path.lower()
+            if path.endswith(('.js', '.mjs', '.css')):
                 self.debug("Ignoring web content from CSS/JS.")
                 return
 
         self.debug(f"Received event, {eventName}, from {srcModuleName} ({len(eventData)} bytes)")
 
-        # Strip out everything before the O=
-        try:
-            if eventName == "SSL_CERTIFICATE_ISSUED":
-                eventData = eventData.split("O=")[1]
-        except Exception:
-            self.debug("Couldn't strip out 'O=' from certificate issuer, proceeding anyway...")
+        # Only look at the organisation (O=) of the certificate subject,
+        # for example "CN=www.paypal.com,O=PayPal\, Inc.,L=San Jose,ST=California,C=US"
+        if eventName == "SSL_CERTIFICATE_ISSUED":
+            org = self.certificateOrganization(eventData)
+            if org:
+                eventData = org
+            else:
+                self.debug("Couldn't find 'O=' in certificate subject, proceeding anyway...")
 
         # Find chunks of text containing what might be a company name first.
         # This is to avoid running very expensive regexps on large chunks of
         # data.
+        # Each chunk must hold the longest suffix form found from a match
+        # ("Corp" -> "Corporation", "Inc" -> "Incorporated", "Pty" -> "Pty. Ltd.")
+        # plus the character after it.
         chunks = list()
         for pat in pattern_match:
-            start = 0
-            m = eventData.find(pat, start)
-            while m > 0:
-                start = m - 50
-                if start < 0:
-                    start = 0
-                end = m + 10
-                if end >= len(eventData):
-                    end = len(eventData) - 1
+            m = eventData.find(pat)
+            while m >= 0:
+                start = max(m - 50, 0)
+                end = min(m + 20, len(eventData))
                 chunks.append(eventData[start:end])
-                offset = m + len(pat)
-                m = eventData.find(pat, offset)
+                m = eventData.find(pat, m + len(pat))
 
         myres = list()
         for chunk in chunks:

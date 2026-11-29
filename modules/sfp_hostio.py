@@ -11,7 +11,7 @@
 # -------------------------------------------------------------------------------
 import json
 
-from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
 
 class sfp_hostio(SpiderFootPlugin):
@@ -25,14 +25,14 @@ class sfp_hostio(SpiderFootPlugin):
         "dataSource": {
             "website": "https://host.io",
             "model": "FREE_AUTH_LIMITED",
-            "references": ["https://host.io/docs"],
+            "references": ["https://host.io/docs", "https://host.io/pricing"],
             "apiKeyInstructions": [
                 "Visit https://host.io/signup",
                 "Register a free account",
                 "Visit https://host.io/dashboard and use the authentication token provided",
             ],
             "favIcon": "https://host.io/static/images/hostio/favicon.png?v2",
-            "logo": "https://host.io/static/images/hostio/favicon.png?v2",  # Seems like they embed it as SVG
+            "logo": "https://cdn.host.io/static/images/hostio/hostio-logo.svg?v2",
             "description": "We collect data on every known domain name, from every TLD, and update it every month. "
             "Our data includes DNS records and website data for each of the domains."
             "We process terabytes of data and summarize it to produce our final results. "
@@ -56,6 +56,7 @@ class sfp_hostio(SpiderFootPlugin):
             userOpts = {}
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
         self.opts.update(userOpts)
 
     def watchedEvents(self):
@@ -67,6 +68,7 @@ class sfp_hostio(SpiderFootPlugin):
     def producedEvents(self):
         return [
             "IP_ADDRESS",
+            "IPV6_ADDRESS",
             "RAW_RIR_DATA",
             "EMAILADDR",
             "WEB_ANALYTICS_ID",
@@ -83,7 +85,7 @@ class sfp_hostio(SpiderFootPlugin):
             error_info = json.loads(res["content"])
         except Exception:
             error_info = None
-        if error_info:
+        if isinstance(error_info, dict):
             error_message = error_info.get("error")
         else:
             error_message = None
@@ -91,6 +93,25 @@ class sfp_hostio(SpiderFootPlugin):
             error_str = f", message {error_message}"
         else:
             error_str = ""
+
+        # https://host.io/docs#authentication
+        # 400 {"error": "API Access Token Required"}
+        # 403 {"error": "Please ensure you've entered your token correctly.", "title": "Unknown Token"}
+        if res["code"] in ["400", "401", "403"]:
+            self.error(f"Host.io rejected the API token, code {res['code']}{error_str}")
+            self.errorState = True
+            return
+
+        if res["code"] == "429":
+            self.error(f"Host.io API request limit reached{error_str}")
+            self.errorState = True
+            return
+
+        # 404 {"error": "No details found for example.example"}
+        if res["code"] == "404":
+            self.debug(f"No Host.io info found for {qry}{error_str}")
+            return
+
         self.info(f"Failed to get results for {qry}, code {res['code']}{error_str}")
 
     def query(self, qry):
@@ -109,11 +130,16 @@ class sfp_hostio(SpiderFootPlugin):
             return None
 
         try:
-            return json.loads(res["content"])
+            data = json.loads(res["content"])
         except Exception as e:
             self.error(f"Error processing JSON response from Host.io: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            self.error("Unexpected response from Host.io")
+            return None
+
+        return data
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -140,7 +166,7 @@ class sfp_hostio(SpiderFootPlugin):
 
         data = self.query(event.data)
         if not data:
-            self.error(f"No data received for {event.data}")
+            self.debug(f"No data received for {event.data}")
             return
 
         found = False
@@ -148,11 +174,17 @@ class sfp_hostio(SpiderFootPlugin):
         if ipinfo and isinstance(ipinfo, dict):
             for address, ip_data in data["ipinfo"].items():
                 # Not supporting co-hosted sites yet
-                if not self.sf.validIP(address):
+                if self.sf.validIP(address):
+                    evt = SpiderFootEvent("IP_ADDRESS", address, self.__name__, event)
+                elif self.sf.validIP6(address):
+                    evt = SpiderFootEvent("IPV6_ADDRESS", address, self.__name__, event)
+                else:
                     continue
-                evt = SpiderFootEvent("IP_ADDRESS", address, self.__name__, event)
                 self.notifyListeners(evt)
                 found = True
+
+                if not isinstance(ip_data, dict):
+                    continue
 
                 loc = ip_data.get("loc")
                 if loc and isinstance(loc, str):
@@ -176,15 +208,17 @@ class sfp_hostio(SpiderFootPlugin):
             if email_section and isinstance(email_section, list):
                 for email_data in email_section:
                     if isinstance(email_data, dict):
-                        value = email_data["value"]
+                        value = email_data.get("value")
                         if value and isinstance(value, str):
                             for email in value.split(','):
-                                email = email.strip('.')
+                                email = email.strip().strip('.')
+                                if not SpiderFootHelpers.validEmail(email):
+                                    continue
                                 evt = SpiderFootEvent(
                                     "EMAILADDR", email, self.__name__, event
                                 )
                                 self.notifyListeners(evt)
-                            found = True
+                                found = True
 
         web = data.get("web")
         if web and isinstance(web, dict):

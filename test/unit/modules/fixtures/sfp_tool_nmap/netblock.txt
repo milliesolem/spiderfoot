@@ -1,0 +1,50 @@
+Starting Nmap 7.95 ( https://nmap.org ) at 2026-11-29 07:41 UTC
+Nmap scan report for gw.example.net (192.0.2.1)
+Host is up (0.00031s latency).
+Not shown: 998 filtered tcp ports (no-response)
+PORT   STATE SERVICE
+53/tcp open  domain
+80/tcp open  http
+MAC Address: 52:54:00:00:00:01 (QEMU virtual NIC)
+
+Nmap scan report for www.example.net (192.0.2.10)
+Host is up (0.00052s latency).
+Not shown: 997 closed tcp ports (reset)
+PORT    STATE SERVICE
+22/tcp  open  ssh
+80/tcp  open  http
+443/tcp open  https
+MAC Address: 52:54:00:12:34:56 (QEMU virtual NIC)
+Device type: general purpose
+Running: Linux 4.X|5.X
+OS CPE: cpe:/o:linux:linux_kernel:4 cpe:/o:linux:linux_kernel:5
+OS details: Linux 4.15 - 5.19
+Network Distance: 1 hop
+
+Nmap scan report for 192.0.2.20
+Host is up (0.00060s latency).
+Not shown: 996 closed tcp ports (reset)
+PORT     STATE SERVICE
+135/tcp  open  msrpc
+139/tcp  open  netbios-ssn
+445/tcp  open  microsoft-ds
+3389/tcp open  ms-wbt-server
+MAC Address: 52:54:00:00:00:14 (QEMU virtual NIC)
+Device type: general purpose
+Running: Microsoft Windows 10|11
+OS CPE: cpe:/o:microsoft:windows_10 cpe:/o:microsoft:windows_11
+OS details: Microsoft Windows 10 1709 - 21H2, Microsoft Windows 11 21H2
+Network Distance: 1 hop
+
+Nmap scan report for 192.0.2.30
+Host is up (0.0011s latency).
+Not shown: 999 closed tcp ports (reset)
+PORT   STATE SERVICE
+23/tcp open  telnet
+MAC Address: 52:54:00:00:00:1E (QEMU virtual NIC)
+Aggressive OS guesses: Linux 2.6.32 (92%), Linux 3.2 - 4.14 (90%)
+No exact OS matches for host (test conditions non-ideal).
+Network Distance: 1 hop
+
+OS detection performed. Please report any incorrect results at https://nmap.org/submit/ .
+Nmap done: 256 IP addresses (4 hosts up) scanned in 28.43 seconds

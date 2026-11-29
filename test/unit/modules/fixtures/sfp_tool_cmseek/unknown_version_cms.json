@@ -1,0 +1,8 @@
+{
+    "cms_id": "hugo",
+    "cms_name": "Hugo",
+    "cms_url": "https://gohugo.io",
+    "detection_param": "generator",
+    "last_scanned": "2026-11-29 07:16:40.002751",
+    "url": "http://www.example.com"
+}

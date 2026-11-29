@@ -12,6 +12,7 @@
 # -------------------------------------------------------------------------------
 
 import json
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -25,15 +26,15 @@ class sfp_debounce(SpiderFootPlugin):
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Reputation Systems"],
         'dataSource': {
-            'website': "https://debounce.io/",
+            'website': "https://debounce.com/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://debounce.io/free-disposable-check-api/"
+                "https://debounce.com/free-disposable-check-api/"
             ],
-            'favIcon': "https://debounce.io/wp-content/uploads/2018/01/favicon-2.png",
-            'logo': "https://debounce.io/wp-content/uploads/2018/01/debounce-logo-2.png",
+            'favIcon': "https://www.google.com/s2/favicons?domain=https://debounce.com/",
+            'logo': "https://www.google.com/s2/favicons?domain=https://debounce.com/",
             'description': "DeBounce provides a free & powerful API endpoint for checking "
-            "a domain or email address against a realtime up-to-date list of disposable domains."
+            "a domain or email address against a realtime up-to-date list of disposable domains. "
             "CORS is enabled for all originating domains, "
             "so you can call the API directly from your client-side code.",
         }
@@ -51,6 +52,7 @@ class sfp_debounce(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -66,23 +68,39 @@ class sfp_debounce(SpiderFootPlugin):
             "RAW_RIR_DATA"
         ]
 
+    # https://debounce.com/free-disposable-check-api/
     def queryEmailAddr(self, qry):
+        params = urllib.parse.urlencode({'email': qry})
         res = self.sf.fetchUrl(
-            f"https://disposable.debounce.io?email={qry}",
+            f"https://disposable.debounce.io/?{params}",
             timeout=self.opts['_fetchtimeout'],
             useragent="SpiderFoot"
         )
 
-        if res['content'] is None:
+        if not res or res['content'] is None:
             self.info(f"No Debounce info found for {qry}")
             return None
 
+        if res['code'] != '200':
+            self.error(f"Unexpected reply from Debounce: {res['code']}")
+            return None
+
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.error(f"Error processing JSON response from Debounce: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            return None
+
+        # Invalid input is answered with HTTP 200 and an error object:
+        # {"debounce":{"error":"A valid email or domain is required"},"success":"0"}
+        if isinstance(data.get('debounce'), dict) and data['debounce'].get('error'):
+            self.debug(f"Debounce rejected {qry}: {data['debounce']['error']}")
+            return None
+
+        return data
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -95,6 +113,10 @@ class sfp_debounce(SpiderFootPlugin):
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
+        if eventData in self.results:
+            self.debug(f"Skipping {eventData}, already checked.")
+            return
+
         self.results[eventData] = True
 
         data = self.queryEmailAddr(eventData)
@@ -102,7 +124,8 @@ class sfp_debounce(SpiderFootPlugin):
         if data is None:
             return
 
-        isDisposable = data.get('disposable')
+        # The API returns the flag as a string: {"disposable":"true"}
+        isDisposable = str(data.get('disposable')).lower()
 
         if isDisposable == "true":
             evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)

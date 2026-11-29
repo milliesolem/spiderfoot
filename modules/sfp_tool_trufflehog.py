@@ -2,7 +2,7 @@
 # -------------------------------------------------------------------------------
 # Name:        sfp_tool_trufflehog
 # Purpose:     SpiderFoot plug-in for using the trufflehog tool.
-#              Tool: https://github.com/trufflesecurity/truffleHog
+#              Tool: https://github.com/trufflesecurity/trufflehog
 #
 # Author:      <steve@binarypool.com>
 #
@@ -11,10 +11,10 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-import sys
 import json
 import os
-from subprocess import PIPE, Popen, TimeoutExpired
+import re
+from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired
 
 from spiderfoot import SpiderFootPlugin, SpiderFootEvent
 
@@ -23,34 +23,73 @@ class sfp_tool_trufflehog(SpiderFootPlugin):
 
     meta = {
         'name': "Tool - TruffleHog",
-        'summary': "Searches through git repositories for high entropy strings and secrets, digging deep into commit history.",
+        'summary': "Searches through git repositories for leaked credentials and secrets, digging deep into commit history.",
         'flags': ["tool", "slow"],
         'useCases': ["Footprint", "Investigate"],
         'categories': ["Crawling and Scanning"],
         'toolDetails': {
             'name': "TruffleHog",
             'description': "TruffleHog searches through git repositories for secrets, "
-                "digging deep into commit history and branches. This is effective at "
-                "finding secrets accidentally committed.",
-            'website': "https://github.com/trufflesecurity/truffleHog",
-            'repository': "https://github.com/trufflesecurity/truffleHog",
+                "digging deep into commit history and branches. It classifies over 800 "
+                "secret types. This is effective at finding secrets accidentally committed. "
+                "SpiderFoot always runs it with --no-verification, so a secret it finds is "
+                "never tried against the service it belongs to and every result is unverified.",
+            'website': "https://trufflesecurity.com/trufflehog",
+            'repository': "https://github.com/trufflesecurity/trufflehog",
         },
     }
 
     opts = {
-        'entropy': False,
-        'allrepos': False,
-        'trufflehog_path': ''
+        'trufflehog_path': '',
+        'allrepos': False
     }
 
     optdescs = {
-        'trufflehog_path': "Path to your trufflehog binary. Must be set.",
-        'entropy': "Enable entropy checks? If disabled, TruffleHog will solely rely on high-signal regular expressions to identify secrets.",
+        'trufflehog_path': "Path to your trufflehog (v3) binary. Must be set.",
         'allrepos': "Search all code repositories found. By default TruffleHog only searches those linked from the target website."
     }
 
     results = None
     errorState = False
+
+    # Code hosts whose repositories can be cloned anonymously over HTTPS.
+    REPO_URL = re.compile(
+        r'https?://(?:www\.)?(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)/([A-Za-z0-9_.-]+)(?:/([A-Za-z0-9_.-]+))?',
+        re.IGNORECASE
+    )
+
+    # First path segments that are site features, not accounts (the same
+    # lists sfp_social uses). github.com/orgs/<name> is handled separately.
+    RESERVED = {
+        'github.com': [
+            'about', 'account', 'apps', 'blog', 'codespaces', 'collections', 'contact', 'copilot',
+            'customer-stories', 'dashboard', 'discussions', 'education', 'enterprise', 'events',
+            'explore', 'features', 'git-guides', 'issues', 'join', 'login', 'logout', 'marketplace',
+            'mobile', 'new', 'notifications', 'open-source', 'organizations', 'partners',
+            'password_reset', 'premium-support', 'pricing', 'pulls', 'readme', 'resources', 'search',
+            'security', 'sessions', 'settings', 'signup', 'site', 'solutions', 'sponsors', 'stars',
+            'team', 'topics', 'trending', 'users', 'watching'
+        ],
+        'gitlab.com': [
+            '-', 'admin', 'api', 'dashboard', 'explore', 'groups', 'help', 'profile', 'projects',
+            'search', 'users'
+        ],
+        'bitbucket.org': ['account', 'blog', 'dashboard', 'product', 'repo', 'site', 'socialauth'],
+        'codeberg.org': [
+            'admin', 'api', 'assets', 'explore', 'issues', 'notifications', 'org', 'pulls', 'repo', 'user'
+        ],
+    }
+
+    # TruffleHog verifies a secret by using it to log in to the service it
+    # belongs to (AWS STS, GitHub, Slack...). Those are other people's
+    # credentials, so SpiderFoot never lets it: every scan passes this flag
+    # and every result is reported as unverified.
+    NO_VERIFICATION = '--no-verification'
+
+    UNVERIFIED = "Verified: no (SpiderFoot runs TruffleHog with --no-verification and never tries a found secret against its service)"
+
+    # Keys of SourceMetadata.Data.<Git|Github|...> worth reporting, in order.
+    SOURCE_KEYS = ['repository', 'link', 'commit', 'file', 'line', 'email', 'timestamp']
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -66,6 +105,78 @@ class sfp_tool_trufflehog(SpiderFootPlugin):
 
     def producedEvents(self):
         return ['PASSWORD_COMPROMISED']
+
+    def scanCommand(self, url):
+        """Choose the TruffleHog source for a code hosting URL.
+
+        A repository is cloned with the git source. A GitHub account (user
+        or organisation) is enumerated with the github source.
+
+        Args:
+            url (str): repository or account URL
+
+        Returns:
+            tuple: (results key, TruffleHog arguments), or None if TruffleHog cannot scan it
+        """
+        m = self.REPO_URL.match(url.strip())
+        if not m:
+            return None
+
+        host = m.group(1).lower()
+        owner = m.group(2)
+        repo = m.group(3)
+
+        if host == 'github.com' and owner.lower() == 'orgs' and repo:
+            owner, repo = repo, None
+
+        if owner.lower() in self.RESERVED.get(host, []):
+            return None
+
+        if repo:
+            repo = re.sub(r'\.git$', '', repo, flags=re.IGNORECASE)
+
+        if repo:
+            return f"{host}/{owner.lower()}/{repo.lower()}", ['git', f"https://{host}/{owner}/{repo}"]
+
+        if host == 'github.com':
+            return f"{host}/{owner.lower()}", ['github', f"--org={owner}"]
+
+        # GitLab group scans need a token and Bitbucket has no account source.
+        return None
+
+    def describe(self, finding):
+        """Build the event text for one TruffleHog JSON result.
+
+        Args:
+            finding (dict): TruffleHog v3 JSON result
+
+        Returns:
+            str: event data
+        """
+        # Verified and VerificationError are left out: with --no-verification
+        # TruffleHog has not checked the secret.
+        lines = [
+            f"Detector: {finding.get('DetectorName')}",
+            self.UNVERIFIED
+        ]
+
+        secret = finding.get('Raw') or finding.get('Redacted')
+        if secret:
+            lines.append(f"Secret: {secret}")
+
+        metadata = finding.get('SourceMetadata') or {}
+        data = metadata.get('Data') if isinstance(metadata, dict) else None
+        if isinstance(data, dict):
+            # Data holds a single key named after the source (Git, Github...)
+            for source in data.values():
+                if not isinstance(source, dict):
+                    continue
+                for key in self.SOURCE_KEYS:
+                    if source.get(key) not in [None, '']:
+                        lines.append(f"{key.capitalize()}: {source[key]}")
+                break
+
+        return "\n".join(lines)
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -93,81 +204,91 @@ class sfp_tool_trufflehog(SpiderFootPlugin):
             return
 
         if eventName == "SOCIAL_MEDIA":
-            if "github.com/" in eventData.lower() or "gitlab.com/" in eventData.lower() or "bitbucket.org/" in eventData.lower():
-                try:
-                    url = eventData.split(": ")[1].replace("<SFURL>", "").replace("</SFURL>", "")
-                except BaseException:
-                    self.debug("Unable to extract repository URL, skipping.")
-                    return
-            else:
-                return
+            # <network>: <SFURL>https://github.com/<account>[/<repo>]</SFURL>
+            m = re.search(r'<SFURL>(.*?)</SFURL>', eventData)
+            if m:
+                url = m.group(1)
+            elif ": " in eventData:
+                url = eventData.split(": ", 1)[1]
 
-        if eventName == "PUBLIC_CODE_REPO" and self.opts['allrepos']:
-            if "github.com/" in eventData.lower() or "gitlab.com/" in eventData.lower() or "bitbucket.org/" in eventData.lower():
-                try:
-                    url = eventData.split("\n")[1].replace("URL: ", "")
-                except BaseException:
-                    self.debug("Unable to extract repository URL, skipping.")
-                    return
-            else:
+        if eventName == "PUBLIC_CODE_REPO":
+            if not self.opts['allrepos']:
                 return
+            m = self.REPO_URL.search(eventData)
+            if m and m.group(3):
+                url = m.group(0)
 
         if not url:
             return
 
-        if url in self.results:
+        cmd = self.scanCommand(url)
+        if not cmd:
+            self.debug(f"TruffleHog cannot scan {url}, skipping.")
+            return
+
+        key, source = cmd
+
+        if key in self.results:
             self.debug(f"Skipping {url} as already scanned.")
             return
 
-        self.results[url] = True
+        # A repository of an account that was already enumerated was scanned with it.
+        if source[0] == 'git' and key.rsplit('/', 1)[0] in self.results:
+            self.debug(f"Skipping {url} as its account was already scanned.")
+            return
 
-        args = [
-            exe,
-            '--json',
-            '--regex',
-        ]
+        self.results[key] = True
 
-        if not self.opts['entropy']:
-            args.append("--entropy=False")
-        else:
-            args.append("--entropy=True")
+        args = [exe] + source + ['--json', '--no-update', self.NO_VERIFICATION]
 
-        args.append(url)
         try:
-            p = Popen(args, stdout=PIPE, stderr=PIPE)
-            out, _ = p.communicate(input=None, timeout=600)
-            stdout = out.decode(sys.stdin.encoding)
+            p = Popen(args, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)
+        except OSError as e:
+            self.error(f"Unable to run trufflehog: {e}")
+            self.errorState = True
+            return
+
+        timedOut = False
+        try:
+            out, err = p.communicate(input=None, timeout=600)
         except TimeoutExpired:
             p.kill()
-            stdout, stderr = p.communicate()
+            # Results are printed as they are found, so keep what arrived.
+            out, err = p.communicate()
+            timedOut = True
             self.debug(f"Timed out waiting for trufflehog to finish on {url}")
-            return
-        except Exception as e:
-            self.error(f"Unable to run trufflehog: {e}")
-            return
 
-        if not stdout:
-            self.debug(f"trufflehog returned no output for {url}")
-            return
+        stdout = out.decode('utf-8', errors='replace')
+        stderr = err.decode('utf-8', errors='replace')
 
+        seen = list()
         for row in stdout.split("\n"):
             row = row.strip()
-            if len(row) == 0:
+            if not row.startswith("{"):
                 continue
             try:
                 rowjson = json.loads(row)
-            except BaseException as e:
-                self.error(f"Could not parse trufflehog output as JSON: {row}\nException: {e}")
+            except ValueError as e:
+                self.debug(f"Could not parse trufflehog output as JSON: {row}\nException: {e}")
                 continue
 
-            descr = "\n".join(
-                f"{k}: {rowjson[k]}"
-                for k in rowjson
-                if k not in ["diff", "printDiff"]
-            )
-            evt = SpiderFootEvent('PASSWORD_COMPROMISED', descr, self.__name__, event)
+            if not isinstance(rowjson, dict) or not rowjson.get('DetectorName'):
+                continue
+
+            # The same secret is reported once per commit and file it appears in.
+            secret = (rowjson.get('DetectorName'), rowjson.get('Raw') or rowjson.get('Redacted'))
+            if secret in seen:
+                continue
+            seen.append(secret)
+
+            evt = SpiderFootEvent('PASSWORD_COMPROMISED', self.describe(rowjson), self.__name__, event)
             self.notifyListeners(evt)
 
-        return
+        if p.returncode != 0 and not timedOut and not seen:
+            self.error(f"Unable to read trufflehog output for {url}: exit code {p.returncode}\nstderr: {stderr[-2000:]}")
+            return
+
+        if not seen:
+            self.debug(f"trufflehog found nothing in {url}")
 
 # End of sfp_tool_trufflehog class

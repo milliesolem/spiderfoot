@@ -9,7 +9,9 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import html
 import re
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -52,10 +54,12 @@ class sfp_openbugbounty(SpiderFootPlugin):
     # or you run the risk of data persisting between scan runs.
 
     results = None
+    errorState = False
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         # Clear / reset any other class member variables here
         # or you risk them persisting between threads.
@@ -71,26 +75,57 @@ class sfp_openbugbounty(SpiderFootPlugin):
     def producedEvents(self):
         return ["VULNERABILITY_DISCLOSURE"]
 
-    # Query XSSposed.org
+    @staticmethod
+    def isChallenge(res):
+        """Check whether a response is a Cloudflare bot challenge rather than content.
+
+        Args:
+            res (dict): fetchUrl response
+
+        Returns:
+            bool
+        """
+        headers = res.get('headers') or {}
+        if headers.get('cf-mitigated') == 'challenge':
+            return True
+
+        content = str(res.get('content') or '')
+        return res.get('code') in ['403', '429', '503'] and (
+            '<title>Just a moment...</title>' in content or 'challenges.cloudflare.com' in content
+        )
+
+    # Query openbugbounty.org
     def queryOBB(self, qry):
         ret = list()
         base = "https://www.openbugbounty.org"
-        url = "https://www.openbugbounty.org/search/?search=" + qry
+        url = base + "/search/?" + urllib.parse.urlencode({'search': qry})
         res = self.sf.fetchUrl(url, timeout=30, useragent=self.opts['_useragent'])
 
-        if res['content'] is None:
+        if not res or res['content'] is None:
             self.debug("No content returned from openbugbounty.org")
             return None
 
-        try:
-            rx = re.compile(".*<div class=.cell1.><a href=.(.*).>(.*" + qry + ").*?</a></div>.*", re.IGNORECASE)
-            for m in rx.findall(str(res['content'])):
-                # Report it
-                if m[1] == qry or m[1].endswith("." + qry):
-                    ret.append("From openbugbounty.org: <SFURL>" + base + m[0] + "</SFURL>")
-        except Exception as e:
-            self.error("Error processing response from openbugbounty.org: " + str(e))
+        if self.isChallenge(res):
+            self.error("openbugbounty.org answered with a Cloudflare bot challenge; it cannot be queried from this network.")
+            self.errorState = True
             return None
+
+        if res['code'] != '200':
+            self.debug(f"Unexpected HTTP response code {res['code']} from openbugbounty.org")
+            return None
+
+        rx = re.compile(r'<div class=.cell1.>\s*<a href=["\']([^"\']+)["\'][^>]*>([^<]+)</a>', re.IGNORECASE)
+        for path, host in rx.findall(str(res['content'])):
+            host = html.unescape(host).strip().lower()
+
+            # Report only the host itself and its sub-domains
+            if host != qry.lower() and not host.endswith("." + qry.lower()):
+                continue
+
+            entry = "From openbugbounty.org: <SFURL>" + urllib.parse.urljoin(base, html.unescape(path)) + "</SFURL>"
+            if entry not in ret:
+                ret.append(entry)
+
         return ret
 
     # Handle events sent to this module
@@ -101,6 +136,9 @@ class sfp_openbugbounty(SpiderFootPlugin):
         data = list()
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
+
+        if self.errorState:
+            return
 
         if eventData in self.results:
             self.debug(f"Skipping {eventData}, already checked.")

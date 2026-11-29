@@ -24,17 +24,17 @@ class sfp_blocklistde(SpiderFootPlugin):
         'useCases': ["Investigate", "Passive"],
         'categories': ["Reputation Systems"],
         'dataSource': {
-            'website': "http://www.blocklist.de/en/index.html",
+            'website': "https://www.blocklist.de/en/index.html",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "http://www.blocklist.de/en/api.html",
-                "http://www.blocklist.de/en/rbldns.html",
-                "http://www.blocklist.de/en/httpreports.html",
-                "http://www.blocklist.de/en/export.html",
-                "http://www.blocklist.de/en/delist.html?ip="
+                "https://www.blocklist.de/en/api.html",
+                "https://www.blocklist.de/en/rbldns.html",
+                "https://www.blocklist.de/en/httpreports.html",
+                "https://www.blocklist.de/en/export.html",
+                "https://www.blocklist.de/en/delist.html?ip="
             ],
-            'favIcon': "http://www.blocklist.de/templates/css/logo_web-size.jpg",
-            'logo': "http://www.blocklist.de/templates/css/logo_web-size.jpg",
+            'favIcon': "https://www.blocklist.de/templates/css/logo_web-size.jpg",
+            'logo': "https://www.blocklist.de/templates/css/logo_web-size.jpg",
             'description': "www.blocklist.de is a free and voluntary service provided by a Fraud/Abuse-specialist, "
             "whose servers are often attacked via SSH-, Mail-Login-, FTP-, Webserver- and other services.\n"
             "The mission is to report any and all attacks to the respective abuse departments of the infected PCs/servers, "
@@ -98,7 +98,7 @@ class sfp_blocklistde(SpiderFootPlugin):
             return False
 
         if targetType == "ip":
-            if target in blacklist:
+            if self.normaliseIP(target) in blacklist:
                 self.debug(f"IP address {target} found in blocklist.de blacklist.")
                 return True
         elif targetType == "netblock":
@@ -111,7 +111,7 @@ class sfp_blocklistde(SpiderFootPlugin):
         return False
 
     def retrieveBlacklist(self):
-        blacklist = self.sf.cacheGet('blocklistde', 24)
+        blacklist = self.sf.cacheGet('blocklistde', self.opts.get('cacheperiod', 18))
 
         if blacklist is not None:
             return self.parseBlacklist(blacklist)
@@ -143,22 +143,34 @@ class sfp_blocklistde(SpiderFootPlugin):
             blacklist (str): plaintext blacklist from blocklist.de
 
         Returns:
-            list: list of blacklisted IP addresses
+            set: blacklisted IPv4 and IPv6 addresses
         """
-        ips = list()
+        ips = set()
 
         if not blacklist:
             return ips
 
         for ip in blacklist.split('\n'):
             ip = ip.strip()
+            if not ip:
+                continue
             if ip.startswith('#'):
                 continue
-            if not self.sf.validIP(ip) and not self.sf.validIP6(ip):
-                continue
-            ips.append(ip)
+            if self.sf.validIP(ip):
+                ips.add(ip)
+            elif self.sf.validIP6(ip):
+                ips.add(self.normaliseIP(ip))
 
         return ips
+
+    def normaliseIP(self, ip):
+        """Write IPv6 addresses in their compressed lower-case form so lookups match."""
+        if ':' not in ip:
+            return ip
+        try:
+            return str(IPAddress(ip))
+        except Exception:
+            return ip.lower()
 
     def handleEvent(self, event):
         eventName = event.eventType

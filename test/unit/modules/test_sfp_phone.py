@@ -1,12 +1,18 @@
-import pytest
+# Fixtures (test/unit/modules/fixtures/sfp_phone/):
+#   web_content.html - snippets captured 2026-11-29: the schema.org telephone
+#   of https://www.hurriyet.com.tr/ (Hurriyet's published switchboard) and the
+#   tel: link plus Next.js payload of https://www.intel471.com/ (where
+#   spiderfoot.net now redirects), which carry the same number twice.
+# Carrier names come from the libphonenumber data bundled with the
+# phonenumbers package (8.13.55 in the venv), no network involved.
 import unittest
 
 from modules.sfp_phone import sfp_phone
 from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
+from test.unit.modules.harness import ModuleHarness, fixture_text
 
 
-@pytest.mark.usefixtures
 class TestModulePhone(unittest.TestCase):
 
     def test_opts(self):
@@ -139,3 +145,27 @@ class TestModulePhone(unittest.TestCase):
             module.handleEvent(evt)
 
         self.assertEqual("OK", str(cm.exception))
+
+    def test_handleEvent_web_content_emits_each_international_number_once(self):
+        with ModuleHarness(sfp_phone, self.default_options) as h:
+            events = h.run('TARGET_WEB_CONTENT', fixture_text('sfp_phone/web_content.html'))
+
+            self.assertEqual(['PHONE_NUMBER', 'PHONE_NUMBER'], [e.eventType for e in events])
+            self.assertEqual(['+902126770000', '+18008331471'], h.data('PHONE_NUMBER'))
+
+    def test_handleEvent_nationally_formatted_numbers_and_decimals_are_not_numbers(self):
+        # Without a +country prefix no region can be assumed; the dotted
+        # decimals become dash-separated digit runs that must not match.
+        content = '<p>Tel: (0212) 677 00 00</p><span data-v="2.8.2.2.2.3.1.2.4.6">0.0494137 4.13978</span>'
+        with ModuleHarness(sfp_phone, self.default_options) as h:
+            self.assertEqual([], h.run('TARGET_WEB_CONTENT', content))
+
+    def test_handleEvent_turkish_mobile_number_returns_carrier(self):
+        with ModuleHarness(sfp_phone, self.default_options) as h:
+            events = h.run('PHONE_NUMBER', '+905321234567')
+            self.assertEqual([('PROVIDER_TELCO', 'Turkcell')], [(e.eventType, e.data) for e in events])
+
+    def test_handleEvent_landline_or_invalid_number_returns_no_carrier(self):
+        with ModuleHarness(sfp_phone, self.default_options) as h:
+            self.assertEqual([], h.run('PHONE_NUMBER', '+902126770000'))
+            self.assertEqual([], h.run('PHONE_NUMBER', 'not a number'))

@@ -13,6 +13,7 @@
 
 import re
 
+import dns.message
 import dns.query
 import dns.rdatatype
 import dns.resolver
@@ -84,86 +85,87 @@ class sfp_dnsraw(SpiderFootPlugin):
 
         domains = list()
 
-        # Process the raw data alone
-        recs = {
-            'CNAME': r'\S+\s+(?:\d+)?\s+IN\s+CNAME\s+(\S+)\.',
-            'MX': r'\S+\s+(?:\d+)?\s+IN\s+MX\s+\d+\s+(\S+)\.',
-            'NS': r'\S+\s+(?:\d+)?\s+IN\s+NS\s+(\S+)\.',
-            'TXT': r'\S+\s+TXT\s+\"(.[^\"]*)"'
-        }
+        if self.opts.get('_dnsserver', "") != "":
+            nameserver = self.opts['_dnsserver']
+        else:
+            try:
+                nameserver = dns.resolver.get_default_resolver().nameservers[0]
+            except Exception as e:
+                self.error(f"No DNS resolver available to look up {eventData} ({e})")
+                return
 
-        for rec in list(recs.keys()):
+        for rec in ['CNAME', 'MX', 'NS', 'TXT']:
             if self.checkForStop():
                 return
 
             try:
                 req = dns.message.make_query(eventData, dns.rdatatype.from_text(rec))
-
-                if self.opts.get('_dnsserver', "") != "":
-                    n = self.opts['_dnsserver']
-                else:
-                    ns = dns.resolver.get_default_resolver()
-                    n = ns.nameservers[0]
-
-                res = dns.query.udp(req, n, timeout=30)
-
-                if not len(res.answer):
-                    continue
+                # Large TXT/SPF answers are truncated over UDP; retry them over TCP.
+                res, _ = dns.query.udp_with_fallback(req, nameserver, timeout=30)
             except Exception as e:
                 self.error(f"Failed to obtain DNS response for {eventData} ({e})")
                 continue
 
+            if not len(res.answer):
+                continue
+
             # Iterate through DNS answers
-            for x in res.answer:
-                if str(x) in self.checked:
+            for rrset in res.answer:
+                if str(rrset) in self.checked:
                     continue
 
-                self.checked[str(x)] = True
+                self.checked[str(rrset)] = True
 
-                evt = SpiderFootEvent("RAW_DNS_RECORDS", str(x), self.__name__, parentEvent)
+                evt = SpiderFootEvent("RAW_DNS_RECORDS", str(rrset), self.__name__, parentEvent)
                 self.notifyListeners(evt)
 
-                for rx in list(recs.keys()):
-                    self.debug("Checking " + str(x) + " + against " + recs[rx])
-                    pat = re.compile(recs[rx], re.IGNORECASE | re.DOTALL)
-                    grps = re.findall(pat, str(x))
+                for rdata in rrset:
+                    if rrset.rdtype == dns.rdatatype.CNAME:
+                        host = self.hostname(rdata.target)
+                        if host:
+                            domains.append(host)
 
-                    if len(grps) == 0:
-                        continue
+                    elif rrset.rdtype == dns.rdatatype.MX:
+                        # A null MX ("0 .", RFC 7505) says the domain accepts no mail.
+                        host = self.hostname(rdata.exchange)
+                        if not host:
+                            continue
+                        evt = SpiderFootEvent("PROVIDER_MAIL", host, self.__name__, parentEvent)
+                        self.notifyListeners(evt)
+                        domains.append(host)
 
-                    for m in grps:
-                        self.debug("Matched: " + m)
-                        strdata = str(m)
+                    elif rrset.rdtype == dns.rdatatype.NS:
+                        host = self.hostname(rdata.target)
+                        if not host:
+                            continue
+                        evt = SpiderFootEvent("PROVIDER_DNS", host, self.__name__, parentEvent)
+                        self.notifyListeners(evt)
+                        domains.append(host)
 
-                        if rx == "CNAME":
-                            domains.append(strdata.lower())
+                    elif rrset.rdtype == dns.rdatatype.TXT:
+                        # A TXT record longer than 255 bytes arrives as several
+                        # character-strings that make up one value (RFC 7208 3.3).
+                        strdata = b''.join(rdata.strings).decode('utf-8', errors='replace')
+                        if not strdata:
+                            continue
 
-                        if rx == "MX":
-                            evt = SpiderFootEvent("PROVIDER_MAIL", strdata.lower(), self.__name__, parentEvent)
-                            self.notifyListeners(evt)
-                            domains.append(strdata.lower())
+                        evt = SpiderFootEvent("DNS_TEXT", strdata, self.__name__, parentEvent)
+                        self.notifyListeners(evt)
 
-                        if rx == "NS":
-                            evt = SpiderFootEvent("PROVIDER_DNS", strdata.lower(), self.__name__, parentEvent)
-                            self.notifyListeners(evt)
-                            domains.append(strdata.lower())
+                        # SPF records begin with their version tag (RFC 7208 4.5, RFC 4406).
+                        if not strdata.strip().lower().startswith(("v=spf1", "spf2.0/")):
+                            continue
 
-                        if rx == "TXT":
-                            evt = SpiderFootEvent("DNS_TEXT", strdata, self.__name__, parentEvent)
-                            self.notifyListeners(evt)
+                        evt = SpiderFootEvent("DNS_SPF", strdata, self.__name__, parentEvent)
+                        self.notifyListeners(evt)
 
-                            if "v=spf" in strdata or "spf2.0/" in strdata:
-                                evt = SpiderFootEvent("DNS_SPF", strdata, self.__name__, parentEvent)
-                                self.notifyListeners(evt)
+                        for domain in re.findall(r'(?:include:|redirect=)([^\s]+)', strdata, re.IGNORECASE):
+                            # Skip macros and underscore-prefixed policy names.
+                            if '_' in domain or '%' in domain:
+                                continue
+                            domains.append(domain.lower().rstrip('.'))
 
-                                matches = re.findall(r'include:(.+?) ', strdata, re.IGNORECASE | re.DOTALL)
-                                if matches:
-                                    for domain in matches:
-                                        if '_' in domain:
-                                            continue
-                                        domains.append(domain.lower())
-
-        for domain in set(domains):
+        for domain in dict.fromkeys(domains):
             if self.getTarget().matches(domain, includeChildren=True, includeParents=True):
                 evt_type = 'INTERNET_NAME'
             else:
@@ -175,5 +177,10 @@ class sfp_dnsraw(SpiderFootPlugin):
 
             evt = SpiderFootEvent(evt_type, domain, self.__name__, parentEvent)
             self.notifyListeners(evt)
+
+    @staticmethod
+    def hostname(name) -> str:
+        """Presentation form of a DNS name without the trailing dot ('' for the root)."""
+        return name.to_text(omit_final_dot=True).lower().rstrip('.')
 
 # End of sfp_dnsraw class

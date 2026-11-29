@@ -1,0 +1,35 @@
+Doing NBT name scan for addresses from 192.0.2.0/24
+
+
+NetBIOS Name Table for Host 192.0.2.10:
+
+Name             Service          Type             
+----------------------------------------
+WS01             <00>             UNIQUE
+WORKGROUP        <00>              GROUP
+WS01             <20>             UNIQUE
+WORKGROUP        <1e>              GROUP
+
+Adapter address: 00:15:5d:01:02:03
+----------------------------------------
+
+NetBIOS Name Table for Host 192.0.2.20:
+
+Name             Service          Type             
+----------------------------------------
+FILESRV          <00>             UNIQUE
+FILESRV          <03>             UNIQUE
+FILESRV          <20>             UNIQUE
+WORKGROUP        <00>              GROUP
+WORKGROUP        <1e>              GROUP
+
+Adapter address: 00:00:00:00:00:00
+----------------------------------------
+
+NetBIOS Name Table for Host 192.0.2.30:
+
+Incomplete packet, 155 bytes long.
+Name             Service          Type             
+----------------------------------------
+PRINTER7         <00>             UNIQUE
+----------------------------------------

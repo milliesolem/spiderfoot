@@ -12,9 +12,7 @@
 
 import json
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from datetime import datetime
 
 from netaddr import IPNetwork
@@ -34,7 +32,8 @@ class sfp_pulsedive(SpiderFootPlugin):
             'website': "https://pulsedive.com/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://pulsedive.com/api/"
+                "https://docs.pulsedive.com/api/indicator/get-by-value",
+                "https://docs.pulsedive.com/api/limits"
             ],
             'apiKeyInstructions': [
                 "Visit https://pulsedive.com",
@@ -53,7 +52,7 @@ class sfp_pulsedive(SpiderFootPlugin):
     # Default options
     opts = {
         "api_key": "",
-        # The rate limit for free users is 30 requests per minute
+        # Free keys are limited per second, per day and per month (docs.pulsedive.com/api/limits)
         "delay": 2,
         "age_limit_days": 30,
         'checkaffiliates': True,
@@ -85,6 +84,7 @@ class sfp_pulsedive(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -109,37 +109,56 @@ class sfp_pulsedive(SpiderFootPlugin):
                 "MALICIOUS_AFFILIATE_IPADDR", "MALICIOUS_NETBLOCK",
                 'TCP_PORT_OPEN']
 
-    # https://pulsedive.com/api/
-    def query(self, qry):
+    # https://docs.pulsedive.com/api/indicator/get-by-value
+    def query(self, qry, retry=True):
         params = {
             'indicator': qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
             'key': self.opts['api_key']
         }
 
-        url = 'https://pulsedive.com/api/info.php?' + urllib.parse.urlencode(params)
+        url = 'https://pulsedive.com/api/indicator.php?' + urllib.parse.urlencode(params)
         res = self.sf.fetchUrl(url, timeout=30, useragent="SpiderFoot")
 
         time.sleep(self.opts['delay'])
 
         if res['code'] == '429':
+            # Free plans are limited per second, per day and per month. Only
+            # the per-second limit is worth waiting for.
+            if retry and 'per second' in str(res['content']):
+                self.debug("Pulsedive per-second rate limit hit, retrying once.")
+                time.sleep(max(1, self.opts['delay']))
+                return self.query(qry, retry=False)
             self.error("You are being rate-limited by Pulsedive")
             self.errorState = True
             return None
 
-        if res['code'] == "403":
+        if res['code'] in ["401", "403"]:
             self.error("Pulsedive API key seems to have been rejected or you have exceeded usage limits for the month.")
             self.errorState = True
+            return None
+
+        if res['code'] == "404":
+            self.debug(f"No Pulsedive indicator found for {qry}")
             return None
 
         if res['content'] is None:
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.error(f"Error processing JSON response from Pulsedive: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            self.error("Unexpected response from Pulsedive.")
+            return None
+
+        if data.get('error'):
+            self.debug(f"Pulsedive returned an error for {qry}: {data['error']}")
+            return None
+
+        return data
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -226,7 +245,7 @@ class sfp_pulsedive(SpiderFootPlugin):
                 ports = attributes.get('port')
                 if ports:
                     for p in ports:
-                        e = SpiderFootEvent('TCP_PORT_OPEN', addr + ':' + p, self.__name__, event)
+                        e = SpiderFootEvent('TCP_PORT_OPEN', f"{addr}:{p}", self.__name__, event)
                         self.notifyListeners(e)
 
             threats = rec.get('threats')
@@ -238,14 +257,14 @@ class sfp_pulsedive(SpiderFootPlugin):
 
             for result in threats:
                 descr = addr
-                tid = str(rec.get("iid"))
-                descr += "\n - " + result.get("name", "")
-                descr += " (" + result.get("category", "") + ")"
+                tid = rec.get("iid")
+                descr += "\n - " + str(result.get("name") or "")
+                descr += " (" + str(result.get("category") or "") + ")"
 
                 if tid:
-                    descr += "\n<SFURL>https://pulsedive.com/indicator/?iid=" + tid + "</SFURL>"
+                    descr += f"\n<SFURL>https://pulsedive.com/indicator/?iid={tid}</SFURL>"
 
-                created = result.get("stamp_linked", "")
+                created = result.get("stamp_linked") or ""
                 # 2018-02-20 03:51:59
                 try:
                     created_dt = datetime.strptime(created, '%Y-%m-%d %H:%M:%S')

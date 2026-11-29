@@ -1,0 +1,22 @@
+{
+ "count": 1,
+ "error": 0,
+ "max_page": 1,
+ "myip": "192.0.2.10",
+ "page": 1,
+ "page_size": 10,
+ "results": [
+  {
+   "@category": "vulnscan",
+   "@timestamp": "2026-11-20T18:41:02.000Z",
+   "cve": ["CVE-2021-44228", "CVE-2021-45046"],
+   "ip": "8.8.8.8",
+   "port": 443,
+   "product": "Apache Log4j"
+  }
+ ],
+ "status": "ok",
+ "text": "Success",
+ "took": "0.006",
+ "total": 1
+}

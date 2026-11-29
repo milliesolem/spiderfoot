@@ -11,12 +11,289 @@
 # -------------------------------------------------------------------------------
 
 from pathlib import Path
+import errno
 import hashlib
+import json
+import os
 import random
 import re
+import socket
 import sqlite3
 import threading
 import time
+import typing
+
+from .target import SpiderFootTarget
+
+try:
+    import fcntl
+except ImportError:  # Windows: no flock(2), so a scanner's death cannot be proven
+    fcntl = None
+
+
+# Scan IDs that may name a file (genScanInstanceId gives 8 hex digits, the
+# MCP runner accepts letters, digits, '-' and '_'). Any other ID gets no
+# lock file, and its scanner's liveness is unknown.
+_LOCKABLE_SCAN_ID = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+
+
+def _bootId() -> str:
+    """The running kernel's boot ID (Linux), or '' where there is none."""
+    try:
+        with open('/proc/sys/kernel/random/boot_id', encoding='ascii') as f:
+            return f.read().strip()
+    except OSError:
+        return ''
+
+
+class SpiderFootScannerLock:
+    """Proof of life for the process running a scan.
+
+    Web UI scans, sf.py -s scans and MCP runner scans can share one
+    database, so no process can tell from the database alone whether a scan
+    in an active status still has a scanner. Every scanner therefore holds an
+    exclusive flock(2) on a file named after its scan in a directory next to
+    the database (``spiderfoot.db-scanners/<scan ID>.lock``), from before the
+    scan's row exists until its final status is written. The kernel drops the
+    lock when the process ends, however it ends (exit, crash, kill -9, a
+    reboot), so a lock someone else can take is proof that the scanner is gone.
+
+    The file also names the scanner (pid, host name, kernel boot ID), for the
+    log line and to limit the proof of death to this machine: a lock nobody
+    holds proves the scanner gone only when the file was written on this host
+    or under this running kernel (a container beside this one); a free lock
+    written on another machine that shares the database over a network file
+    system proves nothing there. A lock somebody holds always means a live
+    scanner, whatever the file says.
+
+    No schema change: databases and scans without these files (older
+    versions, Windows, a directory that cannot be written) keep working, and
+    their scanners' liveness is simply unknown.
+    """
+
+    ALIVE = "alive"
+    DEAD = "dead"
+    UNKNOWN = "unknown"
+
+    def __init__(self, path: str, fd: int, record: dict) -> None:
+        self.path = path
+        self.record = record
+        self._fd = fd
+
+    @staticmethod
+    def directory(databasePath: str) -> str:
+        """Directory holding the lock files of the scans in one database.
+
+        Args:
+            databasePath (str): database file
+
+        Returns:
+            str: directory beside it, named like SQLite's own -wal and -shm files
+        """
+        return f"{databasePath}-scanners"
+
+    @classmethod
+    def lockPath(cls, databasePath: str, scanId: str) -> typing.Optional[str]:
+        """File a scan's scanner locks, or None for a scan ID that cannot name a file.
+
+        Args:
+            databasePath (str): database file
+            scanId (str): scan instance ID
+
+        Returns:
+            str: lock file path
+        """
+        if not databasePath or not isinstance(scanId, str) or not _LOCKABLE_SCAN_ID.match(scanId):
+            return None
+        return os.path.join(cls.directory(databasePath), f"{scanId}.lock")
+
+    @classmethod
+    def claim(cls, databasePath: str, scanId: str) -> typing.Optional['SpiderFootScannerLock']:
+        """Take the lock for a scan this process is about to run.
+
+        Args:
+            databasePath (str): database file
+            scanId (str): scan instance ID
+
+        Returns:
+            SpiderFootScannerLock: held until release() or until this process ends;
+            None when no lock could be taken (the scan's liveness is then unknown)
+        """
+        path = cls.lockPath(databasePath, scanId)
+        if fcntl is None or path is None:
+            return None
+        for _ in range(3):
+            try:
+                os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+                fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, 'O_CLOEXEC', 0), 0o600)
+            except OSError:
+                return None
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                # held by another process (the same scan ID twice), or a file
+                # system without flock: no proof either way
+                os.close(fd)
+                return None
+            try:
+                # The orphan sweep removes the lock files of scans that do not
+                # exist (discard), and this scan's row is written only after
+                # its lock is taken: a file removed between open() and flock()
+                # would hold a lock nobody can see, so the scanner would look
+                # unknown (deletable with force) while it runs. Take a new one.
+                ours = os.path.samestat(os.stat(path), os.fstat(fd))
+            except OSError:
+                ours = False
+            if not ours:
+                os.close(fd)
+                continue
+            try:
+                record = {
+                    'scan': scanId,
+                    'pid': os.getpid(),
+                    'host': socket.gethostname(),
+                    'boot': _bootId(),
+                    'since': int(time.time()),
+                }
+                os.ftruncate(fd, 0)
+                os.write(fd, json.dumps(record).encode('utf-8'))
+            except OSError:
+                os.close(fd)
+                return None
+            return cls(path, fd, record)
+        return None
+
+    def release(self, remove: bool = True) -> None:
+        """Drop the lock, and remove its file once the scan's final status is written.
+
+        Args:
+            remove (bool): remove the file. A scanner that could not write its
+                final status keeps it: the file, with nobody holding its lock,
+                is then the proof that the scanner is gone, and the orphan
+                sweep ends the scan (without it, the scan's liveness would be
+                unknown and the scan would stay active for good).
+        """
+        fd, self._fd = self._fd, None
+        if fd is None:
+            return
+        try:
+            # only our own file: never one that replaced it
+            if remove and os.stat(self.path).st_ino == os.fstat(fd).st_ino:
+                os.unlink(self.path)
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
+
+    @staticmethod
+    def _sameMachine(record: dict) -> bool:
+        if not isinstance(record, dict):
+            return False
+        if record.get('host') and record.get('host') == socket.gethostname():
+            return True
+        boot = _bootId()
+        return bool(boot) and record.get('boot') == boot
+
+    @classmethod
+    def probe(cls, databasePath: str, scanId: str) -> typing.Tuple[str, typing.Optional[dict]]:
+        """Tell whether a scan's scanner process is alive.
+
+        Args:
+            databasePath (str): database file
+            scanId (str): scan instance ID
+
+        Returns:
+            tuple: (ALIVE, DEAD or UNKNOWN, the lock file's record or None). DEAD is
+            proof: the file was written on this machine and nobody holds its lock.
+            ALIVE: somebody holds the lock, whatever the file says (a record
+            from another host name, or one that cannot be read): a held lock
+            is never proof that the scanner is gone, so such a scan is never
+            ended, nor deleted with force.
+        """
+        path = cls.lockPath(databasePath, scanId)
+        if fcntl is None or path is None:
+            return cls.UNKNOWN, None
+        fd = None
+        for flags in (os.O_RDWR, os.O_RDONLY):
+            try:
+                fd = os.open(path, flags | getattr(os, 'O_CLOEXEC', 0))
+                break
+            except PermissionError:
+                continue
+            except OSError:
+                return cls.UNKNOWN, None
+        if fd is None:
+            return cls.UNKNOWN, None
+        try:
+            try:
+                record = json.loads(os.read(fd, 4096).decode('utf-8') or 'null')
+            except (OSError, ValueError):
+                record = None
+            if not isinstance(record, dict):
+                record = None
+            # The lock is tried whatever the file says: a lock someone holds
+            # means a live scanner even when the record names another host (a
+            # host name that changed while the scan ran, where there is no
+            # boot ID to compare, as on macOS) or cannot be read. Only a free
+            # lock needs the record: it proves the scanner gone on this
+            # machine alone.
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as e:
+                if e.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
+                    return cls.ALIVE, record
+                return cls.UNKNOWN, record
+            if not cls._sameMachine(record):
+                return cls.UNKNOWN, record
+            return cls.DEAD, record
+        finally:
+            os.close(fd)
+
+    @classmethod
+    def discard(cls, databasePath: str, scanId: str) -> bool:
+        """Remove a scan's lock file, unless a live process holds it.
+
+        Args:
+            databasePath (str): database file
+            scanId (str): scan instance ID
+
+        Returns:
+            bool: there is no lock file for the scan any more
+        """
+        path = cls.lockPath(databasePath, scanId)
+        if fcntl is None or path is None:
+            return True
+        try:
+            fd = os.open(path, os.O_RDWR | getattr(os, 'O_CLOEXEC', 0))
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.unlink(path)
+            return True
+        except OSError:
+            return False
+        finally:
+            os.close(fd)
+
+    @classmethod
+    def lockedScanIds(cls, databasePath: str) -> typing.List[str]:
+        """Scan IDs that have a lock file next to a database.
+
+        Args:
+            databasePath (str): database file
+
+        Returns:
+            list: scan IDs
+        """
+        try:
+            names = os.listdir(cls.directory(databasePath))
+        except OSError:
+            return []
+        ids = [name[:-len('.lock')] for name in names if name.endswith('.lock')]
+        return sorted(i for i in ids if _LOCKABLE_SCAN_ID.match(i))
 
 
 class SpiderFootDb:
@@ -30,6 +307,7 @@ class SpiderFootDb:
 
     dbh = None
     conn = None
+    path = None
 
     # Prevent multithread access to sqlite database
     dbhLock = threading.RLock()
@@ -324,6 +602,7 @@ class SpiderFootDb:
 
         dbh.text_factory = str
 
+        self.path = database_path
         self.conn = dbh
         self.dbh = dbh.cursor()
 
@@ -346,12 +625,16 @@ class SpiderFootDb:
                 return False
             return ret is not None
 
+        # On every connection, also the one that creates the schema below:
+        # search() uses REGEXP, and a brand-new database's first connection
+        # used to fail every regex search with "no such function: REGEXP".
+        self.conn.create_function("REGEXP", 2, __dbregex__)
+
         # Now we actually check to ensure the database file has the schema set
         # up correctly.
         with self.dbhLock:
             try:
                 self.dbh.execute('SELECT COUNT(*) FROM tbl_scan_config')
-                self.conn.create_function("REGEXP", 2, __dbregex__)
             except sqlite3.Error:
                 init = True
                 try:
@@ -673,14 +956,34 @@ class SpiderFootDb:
             except sqlite3.Error as e:
                 raise IOError("Unable to create scan instance in database") from e
 
-    def scanInstanceSet(self, instanceId: str, started: str = None, ended: str = None, status: str = None) -> None:
+    @staticmethod
+    def _statusSet(name: str, statuses) -> typing.Optional[list]:
+        if statuses is None:
+            return None
+        if isinstance(statuses, str) or not all(isinstance(s, str) for s in statuses):
+            raise TypeError(f"{name} is {type(statuses)}; expected a collection of str") from None
+        return list(dict.fromkeys(statuses))
+
+    def scanInstanceSet(self, instanceId: str, started: str = None, ended: str = None, status: str = None,
+                        whenStatusIn: typing.Iterable[str] = None, whenStatusNotIn: typing.Iterable[str] = None) -> bool:
         """Update the start time, end time or status (or all 3) of a scan instance.
+
+        With whenStatusIn and/or whenStatusNotIn the update happens only while
+        the scan's current status is (or is not) one of those, tested in the
+        same UPDATE statement. A status another process writes in between (a
+        stop request from the web UI, the scanner's own final status, an
+        orphan sweep) is then never overwritten by one read earlier.
 
         Args:
             instanceId (str): scan instance ID
             started (str): scan start time
             ended (str): scan end time
             status (str): scan status
+            whenStatusIn (list): update only a scan whose status is one of these
+            whenStatusNotIn (list): update only a scan whose status is none of these
+
+        Returns:
+            bool: the scan instance was updated; False when it does not exist or its status did not qualify
 
         Raises:
             TypeError: arg type was invalid
@@ -689,6 +992,11 @@ class SpiderFootDb:
 
         if not isinstance(instanceId, str):
             raise TypeError(f"instanceId is {type(instanceId)}; expected str()") from None
+
+        onlyIn = self._statusSet('whenStatusIn', whenStatusIn)
+        notIn = self._statusSet('whenStatusNotIn', whenStatusNotIn)
+        if onlyIn is not None and not onlyIn:
+            return False
 
         qvars = list()
         qry = "UPDATE tbl_scan_instance SET "
@@ -709,12 +1017,88 @@ class SpiderFootDb:
         qry += " guid = guid WHERE guid = ?"
         qvars.append(instanceId)
 
+        # only "?" placeholders are formatted into the statement
+        if onlyIn:
+            qry += f" AND status IN ({', '.join('?' for _ in onlyIn)})"
+            qvars.extend(onlyIn)
+        if notIn:
+            qry += f" AND status NOT IN ({', '.join('?' for _ in notIn)})"
+            qvars.extend(notIn)
+
         with self.dbhLock:
             try:
                 self.dbh.execute(qry, qvars)
+                changed = self.dbh.rowcount
                 self.conn.commit()
             except sqlite3.Error:
                 raise IOError("Unable to set information for the scan instance.") from None
+
+        return changed > 0
+
+    def scanInstancesWithStatus(self, statuses: typing.Iterable[str]) -> list:
+        """List the scans in some statuses, without counting their results.
+
+        Args:
+            statuses (list): scan statuses
+
+        Returns:
+            list: [scan instance ID, status] pairs
+
+        Raises:
+            TypeError: arg type was invalid
+            IOError: database I/O failed
+        """
+        if isinstance(statuses, str):
+            raise TypeError(f"statuses is {type(statuses)}; expected a collection of str") from None
+        wanted = self._statusSet('statuses', statuses)
+        if not wanted:
+            return []
+
+        qry = f"SELECT guid, status FROM tbl_scan_instance WHERE status IN ({', '.join('?' for _ in wanted)}) ORDER BY created"  # noqa: S608 - only "?" placeholders
+
+        with self.dbhLock:
+            try:
+                self.dbh.execute(qry, wanted)
+                return [list(row) for row in self.dbh.fetchall()]
+            except sqlite3.Error as e:
+                raise IOError("SQL error encountered when listing scan instances") from e
+
+    def scanSeedType(self, instanceId: str) -> typing.Optional[str]:
+        """The type a scan's target was scanned as, from the event the scan seeded.
+
+        The scanner stores its target as the first event of the scan (module
+        "SpiderFoot UI", child of ROOT), typed as it was given; an
+        INTERNET_NAME that is also a domain gets a second, DOMAIN_NAME seed,
+        which is not a target type.
+
+        Args:
+            instanceId (str): scan instance ID
+
+        Returns:
+            str: the target type, or None for a scan that stored no seed (it never ran, or an older row)
+
+        Raises:
+            TypeError: arg type was invalid
+            IOError: database I/O failed
+        """
+        if not isinstance(instanceId, str):
+            raise TypeError(f"instanceId is {type(instanceId)}; expected str()") from None
+
+        qry = "SELECT type FROM tbl_scan_results \
+            WHERE scan_instance_id = ? AND module = 'SpiderFoot UI' AND source_event_hash = 'ROOT' \
+            ORDER BY generated, rowid"
+
+        with self.dbhLock:
+            try:
+                self.dbh.execute(qry, [instanceId])
+                rows = self.dbh.fetchall()
+            except sqlite3.Error as e:
+                raise IOError("SQL error encountered when retrieving the scan seed") from e
+
+        for (eventType,) in rows:
+            if eventType in SpiderFootTarget._validTypes:
+                return eventType
+        return None
 
     def scanInstanceGet(self, instanceId: str) -> list:
         """Return info about a scan instance (name, target, created, started, ended, status)
@@ -1131,6 +1515,9 @@ class SpiderFootDb:
                 self.conn.commit()
             except sqlite3.Error as e:
                 raise IOError("SQL error encountered when deleting scan") from e
+
+        # a lock file left by its scanner (one still holding it keeps it)
+        SpiderFootScannerLock.discard(self.path, instanceId)
 
         return True
 
@@ -1671,10 +2058,10 @@ class SpiderFootDb:
 
         Args:
             instanceId (str): scan instance ID
-            parentIds (list): TBD
+            parentIds (list): hashes of the elements whose descendants are wanted
 
         Returns:
-            list: TBD
+            list: hashes of every descendant, level by level
 
         Raises:
             TypeError: arg type was invalid
@@ -1701,16 +2088,24 @@ class SpiderFootDb:
             if row[8] not in nextIds:
                 nextIds.append(row[8])
 
+        seen = set(datamap)
         while keepGoing:
             nextSet = self.scanElementChildrenDirect(instanceId, nextIds)
             if nextSet is None or len(nextSet) == 0:
                 keepGoing = False
                 break
 
+            # Descend from every element of this level, each one once.
+            nextIds = list()
             for row in nextSet:
+                if row[8] in seen:
+                    continue
+                seen.add(row[8])
                 datamap.append(row[8])
-                nextIds = list()
                 nextIds.append(row[8])
+
+            if not nextIds:
+                break
 
         return datamap
 

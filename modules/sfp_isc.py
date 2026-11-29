@@ -10,7 +10,8 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-import re
+import json
+import time
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -56,23 +57,34 @@ class sfp_isc(SpiderFootPlugin):
         'checkaffiliates': "Apply checks to affiliates?"
     }
 
+    # ISC redirects "default" user agents, including SpiderFoot's stock
+    # Firefox 62 string, to https://isc.sans.edu/properbots.html and asks bots
+    # to identify themselves, so this module always sends its own.
+    USER_AGENT = "SpiderFoot (sfp_isc; +https://github.com/smicallef/spiderfoot)"
+
+    # properbots.html: "limit yourself to 1 request per second".
+    MIN_INTERVAL = 1.0
+
     results = None
     errorState = False
+    lastRequest = 0.0
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
         self.errorState = False
+        self.lastRequest = 0.0
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
 
+    # The ISC IP API only knows IPv4. An IPv6 address is answered with a
+    # placeholder record (number: false) carrying site-wide totals, so IPv6
+    # events are not watched.
     def watchedEvents(self):
         return [
             "IP_ADDRESS",
-            "IPV6_ADDRESS",
             "AFFILIATE_IPADDR",
-            "AFFILIATE_IPV6_ADDRESS",
         ]
 
     def producedEvents(self):
@@ -84,26 +96,82 @@ class sfp_isc(SpiderFootPlugin):
         ]
 
     def query(self, ip):
+        """Fetch the ISC summary for an IPv4 address.
+
+        Args:
+            ip (str): IPv4 address
+
+        Returns:
+            dict: the "ip" object of the JSON reply, or None
+        """
         if not ip:
             return None
 
+        wait = self.lastRequest + self.MIN_INTERVAL - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+
         res = self.sf.fetchUrl(
-            f"https://isc.sans.edu/api/ip/{ip}",
+            f"https://isc.sans.edu/api/ip/{ip}?json",
             timeout=self.opts['_fetchtimeout'],
-            useragent=self.opts['_useragent'],
+            useragent=self.USER_AGENT,
         )
+
+        self.lastRequest = time.monotonic()
+
+        if 'properbots' in str(res.get('realurl') or ''):
+            self.error("ISC refused the request's User-Agent (redirected to https://isc.sans.edu/properbots.html).")
+            self.errorState = True
+            return None
+
+        if res['code'] == "429":
+            self.error("You are being rate-limited by ISC; the API asks clients to back off.")
+            self.errorState = True
+            return None
 
         if res['code'] != "200":
             self.error(f"Unexpected HTTP response code {res['code']} from ISC.")
             self.errorState = True
             return None
 
-        if res['content'] is None:
+        if not res['content']:
             self.error("Received no content from ISC")
             self.errorState = True
             return None
 
-        return res['content']
+        try:
+            data = json.loads(res['content'])
+        except Exception as e:
+            self.error(f"Error processing JSON response from ISC: {e}")
+            return None
+
+        if not isinstance(data, dict):
+            self.debug(f"Unexpected response from ISC for {ip}")
+            return None
+
+        if data.get('error'):
+            self.debug(f"ISC could not look up {ip}: {data.get('error')}")
+            return None
+
+        info = data.get('ip')
+
+        if not isinstance(info, dict):
+            self.debug(f"No information found from ISC for {ip}")
+            return None
+
+        # Anything but the queried address is a placeholder or an error record.
+        if info.get('number') != ip:
+            self.debug(f"ISC returned a record for {info.get('number')!r} instead of {ip}, skipping")
+            return None
+
+        return info
+
+    @staticmethod
+    def reportCount(value):
+        try:
+            return int(value or 0)
+        except (TypeError, ValueError):
+            return 0
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -120,10 +188,10 @@ class sfp_isc(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        if eventName in ['IP_ADDRESS', 'IPV6_ADDRESS']:
+        if eventName == 'IP_ADDRESS':
             malicious_type = 'MALICIOUS_IPADDR'
             blacklist_type = 'BLACKLISTED_IPADDR'
-        elif eventName in ['AFFILIATE_IPADDR', 'AFFILIATE_IPV6_ADDRESS']:
+        elif eventName == 'AFFILIATE_IPADDR':
             if not self.opts.get('checkaffiliates', False):
                 return
             malicious_type = 'MALICIOUS_AFFILIATE_IPADDR'
@@ -137,12 +205,15 @@ class sfp_isc(SpiderFootPlugin):
         if not data:
             return
 
-        attacks = re.findall(r"<attacks>([0-9]+)</attacks>", data)
+        # count: reports (packets) from this address; attacks: distinct targets.
+        attacks = self.reportCount(data.get('attacks'))
+        count = self.reportCount(data.get('count'))
 
-        if not attacks:
+        if not attacks and not count:
+            self.debug(f"No attack reports for {eventData} at ISC")
             return
 
-        url = f"https://isc.sans.edu/api/ip/{eventData}"
+        url = f"https://isc.sans.edu/ipinfo/{eventData}"
         text = f"Internet Storm Center [{eventData}]\n<SFURL>{url}</SFURL>"
 
         evt = SpiderFootEvent(malicious_type, text, self.__name__, event)

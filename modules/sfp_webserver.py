@@ -12,6 +12,7 @@
 # -------------------------------------------------------------------------------
 
 import json
+from urllib.parse import urljoin, urlparse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -57,6 +58,11 @@ class sfp_webserver(SpiderFootPlugin):
         eventSource = event.actualSource
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
+
+        if not eventSource:
+            self.debug("HTTP headers without a source URL, skipping.")
+            return
+
         if eventSource in self.results:
             return
 
@@ -74,27 +80,43 @@ class sfp_webserver(SpiderFootPlugin):
             self.error("Received HTTP headers from another module in an unexpected format.")
             return
 
-        # Check location header for linked URLs
-        if 'location' in jdata:
-            if jdata['location'].startswith('http://') or jdata['location'].startswith('https://'):
-                if self.getTarget().matches(self.sf.urlFQDN(jdata['location'])):
-                    evt = SpiderFootEvent('LINKED_URL_INTERNAL', jdata['location'], self.__name__, event)
-                    self.notifyListeners(evt)
-                else:
-                    evt = SpiderFootEvent('LINKED_URL_EXTERNAL', jdata['location'], self.__name__, event)
-                    self.notifyListeners(evt)
+        if not isinstance(jdata, dict):
+            self.error("Received HTTP headers from another module in an unexpected format.")
+            return
 
-        # Check CSP header for linked URLs
-        if 'content-security-policy' in jdata:
-            for directive in jdata['content-security-policy'].split(';'):
-                for string in directive.split(' '):
-                    if string.startswith('http://') or string.startswith('https://'):
-                        if self.getTarget().matches(self.sf.urlFQDN(string)):
-                            evt = SpiderFootEvent('LINKED_URL_INTERNAL', string, self.__name__, event)
-                            self.notifyListeners(evt)
-                        else:
-                            evt = SpiderFootEvent('LINKED_URL_EXTERNAL', string, self.__name__, event)
-                            self.notifyListeners(evt)
+        jdata = {str(k).lower(): str(v) for k, v in jdata.items() if v is not None}
+
+        links = list()
+
+        # Check location header for linked URLs (relative redirects included)
+        location = jdata.get('location', '').strip()
+        if location:
+            links.append(urljoin(eventSource, location))
+
+        # Check CSP headers for linked URLs. Wildcard sources such as
+        # https://*.example.com are patterns, not URLs, and are skipped.
+        for csp_header in ['content-security-policy', 'content-security-policy-report-only']:
+            for directive in jdata.get(csp_header, '').split(';'):
+                for string in directive.split():
+                    if '*' in string:
+                        continue
+                    links.append(string)
+
+        seen = set()
+        for link in links:
+            if not (link.startswith('http://') or link.startswith('https://')):
+                continue
+            if link in seen:
+                continue
+            seen.add(link)
+            fqdn = self.sf.urlFQDN(link)
+            if not fqdn:
+                continue
+            if self.getTarget().matches(fqdn):
+                evt = SpiderFootEvent('LINKED_URL_INTERNAL', link, self.__name__, event)
+            else:
+                evt = SpiderFootEvent('LINKED_URL_EXTERNAL', link, self.__name__, event)
+            self.notifyListeners(evt)
 
         # Could apply some smarts here, for instance looking for certain
         # banners and therefore classifying them further (type and version,
@@ -114,8 +136,15 @@ class sfp_webserver(SpiderFootPlugin):
         if powered_by:
             tech.append(powered_by)
 
-        if 'x-aspnet-version' in jdata:
+        generator = jdata.get('x-generator')
+        if generator:
+            tech.append(generator)
+
+        if 'x-aspnet-version' in jdata or 'x-aspnetmvc-version' in jdata:
             tech.append("ASP.NET")
+
+        if 'x-drupal-cache' in jdata or 'x-drupal-dynamic-cache' in jdata:
+            tech.append("Drupal")
 
         if cookies and 'PHPSESS' in cookies:
             tech.append("PHP")
@@ -126,16 +155,29 @@ class sfp_webserver(SpiderFootPlugin):
         if cookies and 'ASP.NET' in cookies:
             tech.append("ASP.NET")
 
-        if '.asp' in eventSource:
+        if cookies and '.AspNetCore.' in cookies:
+            tech.append("ASP.NET Core")
+
+        if cookies and 'laravel_session' in cookies:
+            tech.append("Laravel")
+
+        # File extension of the page itself, not anywhere in the URL
+        # (www.php.net or www.asp.net are not PHP or ASP pages).
+        try:
+            path = urlparse(eventSource).path.lower()
+        except ValueError:
+            path = ''
+
+        if '.asp' in path:
             tech.append("ASP")
 
-        if '.jsp' in eventSource:
+        if '.jsp' in path:
             tech.append("Java/JSP")
 
-        if '.php' in eventSource:
+        if '.php' in path:
             tech.append("PHP")
 
-        for t in set(tech):
+        for t in sorted(set(tech)):
             evt = SpiderFootEvent("WEBSERVER_TECHNOLOGY", t, self.__name__, event)
             self.notifyListeners(evt)
 

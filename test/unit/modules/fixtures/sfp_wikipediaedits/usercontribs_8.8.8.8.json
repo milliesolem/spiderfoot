@@ -1,0 +1,27 @@
+{
+ "batchcomplete": true,
+ "query": {
+  "usercontribs": [
+   {
+    "userid": 0,
+    "user": "8.8.8.8",
+    "pageid": 41058483,
+    "revid": 615410989,
+    "parentid": 612947131,
+    "ns": 0,
+    "title": "Fractal tree index",
+    "timestamp": "2014-07-03T10:27:20Z"
+   },
+   {
+    "userid": 0,
+    "user": "8.8.8.8",
+    "pageid": 37904286,
+    "revid": 572188521,
+    "parentid": 572181589,
+    "ns": 4,
+    "title": "Wikipedia:VisualEditor/Feedback",
+    "timestamp": "2013-09-09T13:23:55Z"
+   }
+  ]
+ }
+}

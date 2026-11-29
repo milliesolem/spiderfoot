@@ -11,6 +11,7 @@
 # -------------------------------------------------------------------------------
 
 import json
+import re
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -71,9 +72,49 @@ class sfp_cookie(SpiderFootPlugin):
             self.error("Received HTTP headers from another module in an unexpected format.")
             return
 
-        cookie = data.get('cookie')
-        if cookie:
+        if not isinstance(data, dict):
+            self.error("Received HTTP headers from another module in an unexpected format.")
+            return
+
+        for cookie in self.cookiesFromHeaders(data):
             evt = SpiderFootEvent("TARGET_WEB_COOKIE", cookie, self.__name__, event)
             self.notifyListeners(evt)
+
+    @staticmethod
+    def cookiesFromHeaders(headers: dict) -> list:
+        """Return the cookies set in a dictionary of HTTP response headers.
+
+        fetchUrl lower-cases header names and requests joins repeated
+        Set-Cookie headers with ", ", so the header holds every cookie
+        the server set. They are split on a comma that is followed by
+        "name=", which does not happen inside an Expires date.
+
+        Args:
+            headers (dict): HTTP headers
+
+        Returns:
+            list: cookies, one "name=value; attributes" string each
+        """
+        values = list()
+        for k, v in headers.items():
+            if str(k).lower().replace('_', '-') not in ['set-cookie', 'cookie'] or not v:
+                continue
+
+            # Some providers (Censys) give {"headers": [...]} or a list per header
+            if isinstance(v, dict):
+                v = v.get('headers') or []
+            if isinstance(v, list):
+                values.extend(str(x) for x in v if x)
+            else:
+                values.append(str(v))
+
+        cookies = list()
+        for value in values:
+            for cookie in re.split(r",\s*(?=[^;,=\s]+=)", value):
+                cookie = cookie.strip()
+                if cookie and cookie not in cookies:
+                    cookies.append(cookie)
+
+        return cookies
 
 # End of sfp_cookie class

@@ -1,0 +1,8 @@
+{
+  "_source": "Bodies returned by https://botscout.com/test/ on 2026-11-29 (HTTP 200, text/html).",
+  "ip=8.8.8.8": "Y|IP|7",
+  "ip=192.0.2.1": "N|IP|0",
+  "mail=test@example.com": "Y|MAIL|864",
+  "mail=postmaster@spiderfoot.net": "N|MAIL|0",
+  "ip=8.8.8.8&key=invalidkey123": "! Sorry, but that doesn&#39;t appear to be a valid API key.<p>Please contact us to resolve this issue.<br>"
+}

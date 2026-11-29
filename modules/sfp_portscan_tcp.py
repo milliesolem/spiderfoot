@@ -13,7 +13,6 @@
 
 import random
 import threading
-import time
 
 from netaddr import IPNetwork
 
@@ -67,31 +66,47 @@ class sfp_portscan_tcp(SpiderFootPlugin):
         self.results = self.tempStorage()
         self.__dataSource__ = "Target Network"
         self.lock = threading.Lock()
+        self.errorState = False
+        # Instance copies: the class attributes are shared by every instance,
+        # so appending to them would pile up ports from earlier scans.
+        self.portlist = list()
+        self.portResults = dict()
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
 
+        ports = self.opts['ports']
+        if isinstance(ports, str):
+            ports = ports.split(",")
+
         portlist = list()
-        if self.opts['ports'][0].startswith("http://") or \
-                self.opts['ports'][0].startswith("https://") or \
-                self.opts['ports'][0].startswith("@"):
-            file_ports = self.sf.optValueToData(self.opts['ports'][0])
+        first = str(ports[0]).strip() if ports else ''
+        if first.startswith("http://") or first.startswith("https://") or first.startswith("@"):
+            file_ports = self.sf.optValueToData(first)
             if file_ports:
                 portlist = file_ports.split("\n")
             else:
-                self.error(f"Could not load ports from {self.opts['ports'][0]}")
+                self.error(f"Could not load ports from {first}")
         else:
-            portlist = self.opts['ports']
+            portlist = ports
 
         # Convert to integers
         for port in set(portlist):
             try:
-                self.portlist.append(int(port))
-            except ValueError:
+                port = int(port)
+            except (TypeError, ValueError):
                 self.debug(f"Skipping invalid port '{port}' specified in port list")
+                continue
+            if not 0 < port < 65536:
+                self.debug(f"Skipping out of range port '{port}' specified in port list")
+                continue
+            if port not in self.portlist:
+                self.portlist.append(port)
 
         if self.opts['randomize']:
             random.SystemRandom().shuffle(self.portlist)
+        else:
+            self.portlist.sort()
 
     # What events is this module interested in for input
     def watchedEvents(self):
@@ -106,53 +121,48 @@ class sfp_portscan_tcp(SpiderFootPlugin):
 
         try:
             sock = self.sf.safeSocket(ip, port, self.opts['timeout'])
-            with self.lock:
-                self.portResults[peer] = True
         except Exception:
             with self.lock:
                 self.portResults[peer] = False
             return
 
-        # If the port was open, see what we can read
+        # The port is open, see if the service greets us with a banner.
+        # Read outside the lock: recv() can block for the whole timeout and
+        # holding the lock meanwhile would serialise every other port check.
+        result = True
         try:
-            with self.lock:
-                self.portResults[peer] = sock.recv(4096)
+            banner = sock.recv(4096)
+            if banner:
+                result = banner
         except Exception:
+            # No banner within the timeout, but the port is open
+            pass
+        finally:
             sock.close()
-            return
-        else:
-            if not self.portResults[peer]:
-                # No banner, but port is open
-                self.portResults[peer] = True
 
-        sock.close()
+        with self.lock:
+            self.portResults[peer] = result
 
     def tryPortWrapper(self, ip, portList):
         self.portResults = dict()
-        running = True
-        i = 0
-        t = []
+        threads = []
 
         # Spawn threads for scanning
-        while i < len(portList):
-            port = portList[i]
+        for port in portList:
             self.info(f"Spawning thread to check port: {port} on {ip}")
-            t.append(threading.Thread(name=f"sfp_portscan_tcp_{port}", target=self.tryPort, args=(ip, port)))
-            t[i].start()
-            i += 1
+            t = threading.Thread(name=f"sfp_portscan_tcp_{port}", target=self.tryPort, args=(ip, port))
+            t.start()
+            threads.append(t)
 
-        # Block until all threads are finished
-        while running:
-            found = False
-            for rt in threading.enumerate():
-                if rt.name.startswith("sfp_portscan_tcp_"):
-                    found = True
+        # Block until this batch is finished. Joining our own threads (rather
+        # than polling every thread in the process by name) keeps concurrent
+        # scans from waiting on each other.
+        for t in threads:
+            t.join()
 
-            if not found:
-                running = False
-            time.sleep(0.25)
-
-        return self.portResults
+        # Report in scan order, not in the order the threads finished
+        return {f"{ip}:{port}": self.portResults[f"{ip}:{port}"]
+                for port in portList if f"{ip}:{port}" in self.portResults}
 
     # Generate TCP_PORT_OPEN_BANNER event
     def sendEvent(self, resArray, srcEvent):
@@ -201,20 +211,16 @@ class sfp_portscan_tcp(SpiderFootPlugin):
                 self.debug(f"Skipping port scanning of owned net block {eventData}, too big.")
                 return
 
-            for ip in net:
-                ipaddr = str(ip)
-                if '255' in ipaddr.split("."):
-                    continue
-                if ipaddr.split(".")[3] == '0':
-                    continue
-                scanIps.append(ipaddr)
+            # Leave out the network and broadcast addresses
+            for ip in net.iter_hosts():
+                scanIps.append(str(ip))
         else:
             scanIps.append(eventData)
 
-        for ipAddr in set(scanIps):
+        for ipAddr in scanIps:
             if ipAddr in self.results:
                 self.debug(f"Skipping {ipAddr} as already scanned.")
-                return
+                continue
 
             self.results[ipAddr] = True
 

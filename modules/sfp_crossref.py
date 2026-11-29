@@ -36,11 +36,15 @@ class sfp_crossref(SpiderFootPlugin):
         "checkbase": "Check the base URL of the potential affiliate if no direct affiliation found?"
     }
 
+    # URL -> affiliate host name it established, or '' when it did not link back
     fetched = None
+    # (input event type, affiliate host name) pairs already reported
+    reported = None
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.fetched = self.tempStorage()
+        self.reported = set()
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -58,6 +62,45 @@ class sfp_crossref(SpiderFootPlugin):
             'AFFILIATE_INTERNET_NAME',
             'AFFILIATE_WEB_CONTENT'
         ]
+
+    def fetch(self, url):
+        res = self.sf.fetchUrl(
+            url,
+            timeout=self.opts['_fetchtimeout'],
+            useragent=self.opts['_useragent'],
+            sizeLimit=10000000,
+            verify=False
+        )
+
+        if not res or res['content'] is None:
+            self.debug(f"Ignoring {url} as no data returned")
+            return None
+
+        return res
+
+    def linksToTarget(self, content):
+        """Check whether content mentions one of the target's names as a link or host.
+
+        Args:
+            content (str): page content
+
+        Returns:
+            bool: a target name is present, delimited the way it appears in URLs
+        """
+        for name in self.getTarget().getNames():
+            if not name:
+                continue
+
+            # Search for mentions of our host/domain in the external site's data
+            pat = re.compile(
+                r"[\.\'\/\"\ ]" + re.escape(name) + r"[\.\'\/\"\ ]",
+                re.IGNORECASE
+            )
+
+            if pat.search(str(content)):
+                return True
+
+        return False
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -77,95 +120,72 @@ class sfp_crossref(SpiderFootPlugin):
 
         fqdn = self.sf.urlFQDN(url)
 
+        if not fqdn:
+            self.debug(f"Ignoring {url} as it has no host name")
+            return
+
         # We are only interested in external sites for the crossref
         if self.getTarget().matches(fqdn):
             self.debug(f"Ignoring {url} as not external")
             return
 
-        if eventData in self.fetched:
-            self.debug(f"Ignoring {url} as already tested")
+        if url in self.fetched:
+            # Tested already, maybe for an event of another type: a domain
+            # can arrive as CO_HOSTED_SITE and later as SIMILARDOMAIN. Re-use
+            # the verdict, and give each input type its own affiliate event,
+            # since correlations/strong_similardomain_crossref.yaml looks for
+            # one whose source is the SIMILARDOMAIN.
+            affiliate = self.fetched[url]
+            if affiliate and (eventName, affiliate) not in self.reported:
+                self.reportAffiliate(event, affiliate)
+            else:
+                self.debug(f"Ignoring {url} as already tested")
             return
+
+        self.fetched[url] = ''
 
         if not self.sf.resolveHost(fqdn) and not self.sf.resolveHost6(fqdn):
             self.debug(f"Ignoring {url} as {fqdn} does not resolve")
             return
 
-        self.fetched[url] = True
-
         self.debug(f"Testing URL for affiliation: {url}")
 
-        res = self.sf.fetchUrl(
-            url,
-            timeout=self.opts['_fetchtimeout'],
-            useragent=self.opts['_useragent'],
-            sizeLimit=10000000,
-            verify=False
-        )
+        res = self.fetch(url)
 
-        if res['content'] is None:
-            self.debug(f"Ignoring {url} as no data returned")
-            return
+        matched = bool(res) and self.linksToTarget(res['content'])
 
-        matched = False
-        for name in self.getTarget().getNames():
-            # Search for mentions of our host/domain in the external site's data
-            pat = re.compile(
-                r"([\.\'\/\"\ ]" + re.escape(name) + r"[\.\'\/\"\ ])",
-                re.IGNORECASE
-            )
-            matches = re.findall(pat, str(res['content']))
+        # If the name wasn't found in the affiliate, and checkbase is set,
+        # fetch the base URL of the affiliate to check for a crossref.
+        page = url
+        if not matched and eventName == "LINKED_URL_EXTERNAL" and self.opts['checkbase']:
+            url = SpiderFootHelpers.urlBaseUrl(page)
 
-            if len(matches) > 0:
-                matched = True
-                break
+            if not url:
+                return
 
-        if not matched:
-            # If the name wasn't found in the affiliate, and checkbase is set,
-            # fetch the base URL of the affiliate to check for a crossref.
-            if eventName == "LINKED_URL_EXTERNAL" and self.opts['checkbase']:
-                # Check the base url to see if there is an affiliation
-                url = SpiderFootHelpers.urlBaseUrl(eventData)
-                if url in self.fetched:
-                    return
+            if url in self.fetched:
+                # The base URL was tested for an earlier page on this site
+                affiliate = self.fetched[url]
+                self.fetched[page] = affiliate
+                if affiliate and (eventName, affiliate) not in self.reported:
+                    self.reportAffiliate(event, affiliate)
+                return
 
-                self.fetched[url] = True
+            self.fetched[url] = ''
 
-                res = self.sf.fetchUrl(
-                    url,
-                    timeout=self.opts['_fetchtimeout'],
-                    useragent=self.opts['_useragent'],
-                    sizeLimit=10000000,
-                    verify=False
-                )
-
-                if res['content'] is not None:
-                    for name in self.getTarget().getNames():
-                        pat = re.compile(
-                            r"([\.\'\/\"\ ]" + re.escape(name) + r"[\'\/\"\ ])",
-                            re.IGNORECASE
-                        )
-                        matches = re.findall(pat, str(res['content']))
-
-                        if len(matches) > 0:
-                            matched = True
-                            break
+            res = self.fetch(url)
+            matched = bool(res) and self.linksToTarget(res['content'])
 
         if not matched:
             return
 
-        if not event.moduleDataSource:
-            event.moduleDataSource = "Unknown"
+        affiliate = self.sf.urlFQDN(url)
+        self.fetched[url] = affiliate
+        self.fetched[page] = affiliate
 
         self.info(f"Found link to target from affiliate: {url}")
 
-        evt1 = SpiderFootEvent(
-            "AFFILIATE_INTERNET_NAME",
-            self.sf.urlFQDN(url),
-            self.__name__,
-            event
-        )
-        evt1.moduleDataSource = event.moduleDataSource
-        self.notifyListeners(evt1)
+        evt1 = self.reportAffiliate(event, affiliate)
 
         evt2 = SpiderFootEvent(
             "AFFILIATE_WEB_CONTENT",
@@ -173,7 +193,32 @@ class sfp_crossref(SpiderFootPlugin):
             self.__name__,
             evt1
         )
-        evt2.moduleDataSource = event.moduleDataSource
+        evt2.moduleDataSource = evt1.moduleDataSource
         self.notifyListeners(evt2)
+
+    def reportAffiliate(self, event, affiliate):
+        """Emit the affiliate host name found for an input event.
+
+        Args:
+            event (SpiderFootEvent): input event
+            affiliate (str): host name of the site that links back
+
+        Returns:
+            SpiderFootEvent: the AFFILIATE_INTERNET_NAME event
+        """
+        if not event.moduleDataSource:
+            event.moduleDataSource = "Unknown"
+
+        self.reported.add((event.eventType, affiliate))
+
+        evt = SpiderFootEvent(
+            "AFFILIATE_INTERNET_NAME",
+            affiliate,
+            self.__name__,
+            event
+        )
+        evt.moduleDataSource = event.moduleDataSource
+        self.notifyListeners(evt)
+        return evt
 
 # End of sfp_crossref class

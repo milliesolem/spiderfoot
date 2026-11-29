@@ -1,0 +1,8 @@
+{
+  "source": "dnspython dns.query.udp() against the provider's public resolvers, 2026-11-29; key is '<nameserver> <qname> <rdtype>', value is the response as dns.message text",
+  "responses": {
+    "94.130.180.225 pornhub.com A": "id 34189\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\npornhub.com. IN A\n;ANSWER\npornhub.com. 60 IN A 0.0.0.0\n;AUTHORITY\n;ADDITIONAL",
+    "94.130.180.225 example.com A": "id 62323\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nexample.com. IN A\n;ANSWER\nexample.com. 300 IN A 172.66.147.243\nexample.com. 300 IN A 104.20.23.154\n;AUTHORITY\n;ADDITIONAL",
+    "78.47.64.161 pornhub.com A": "id 29062\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\npornhub.com. IN A\n;ANSWER\npornhub.com. 60 IN A 0.0.0.0\n;AUTHORITY\n;ADDITIONAL"
+  }
+}

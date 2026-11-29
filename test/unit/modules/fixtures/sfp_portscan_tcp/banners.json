@@ -1,0 +1,6 @@
+{
+  "_source": "First recv(4096) after connecting, captured 2026-11-29 from github.com:22, ftp.gnu.org:21 and smtp.gmail.com:587",
+  "ssh": "SSH-2.0-9f8779a8\r\n",
+  "ftp": "220 GNU FTP server ready.\r\n",
+  "smtp": "220 smtp.gmail.com ESMTP 38308e7fff4ca-3ae8053ac85sm71686031fa.30 - gsmtp\r\n"
+}

@@ -1,0 +1,82 @@
+{
+ "query": "\"Jane Example\" site:instagram.com",
+ "results": [
+  {
+   "template": "default.html",
+   "title": "Jane Example (@jane.example) \u2022 Instagram photos and videos",
+   "content": "Photos and videos.",
+   "img_src": "",
+   "iframe_src": "",
+   "audio_src": "",
+   "thumbnail": "",
+   "publishedDate": null,
+   "pubdate": "",
+   "length": null,
+   "views": "",
+   "author": "",
+   "metadata": "",
+   "priority": "",
+   "engines": [
+    "duckduckgo"
+   ],
+   "open_group": false,
+   "close_group": false,
+   "positions": [
+    1
+   ],
+   "score": 1.0,
+   "category": "general",
+   "url": "https://www.instagram.com/jane.example/",
+   "engine": "duckduckgo",
+   "parsed_url": [
+    "https",
+    "www.instagram.com",
+    "/jane.example/",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "template": "default.html",
+   "title": "Jane Example on Instagram",
+   "content": "A post.",
+   "img_src": "",
+   "iframe_src": "",
+   "audio_src": "",
+   "thumbnail": "",
+   "publishedDate": null,
+   "pubdate": "",
+   "length": null,
+   "views": "",
+   "author": "",
+   "metadata": "",
+   "priority": "",
+   "engines": [
+    "duckduckgo"
+   ],
+   "open_group": false,
+   "close_group": false,
+   "positions": [
+    2
+   ],
+   "score": 0.5,
+   "category": "general",
+   "url": "https://www.instagram.com/p/Cxyz123abc/",
+   "engine": "duckduckgo",
+   "parsed_url": [
+    "https",
+    "www.instagram.com",
+    "/p/Cxyz123abc/",
+    "",
+    "",
+    ""
+   ]
+  }
+ ],
+ "answers": [],
+ "corrections": [],
+ "infoboxes": [],
+ "suggestions": [],
+ "unresponsive_engines": []
+}

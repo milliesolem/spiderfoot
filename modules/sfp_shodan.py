@@ -12,9 +12,7 @@
 
 import json
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from netaddr import IPNetwork
 
@@ -67,10 +65,13 @@ class sfp_shodan(SpiderFootPlugin):
 
     results = None
     errorState = False
+    searchDenied = False
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
+        self.searchDenied = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -84,109 +85,110 @@ class sfp_shodan(SpiderFootPlugin):
         return ["OPERATING_SYSTEM", "DEVICE_TYPE",
                 "TCP_PORT_OPEN", "TCP_PORT_OPEN_BANNER",
                 'RAW_RIR_DATA', 'GEOINFO', 'IP_ADDRESS',
+                'SOFTWARE_USED', 'BGP_AS_MEMBER',
                 'VULNERABILITY_CVE_CRITICAL',
                 'VULNERABILITY_CVE_HIGH', 'VULNERABILITY_CVE_MEDIUM',
                 'VULNERABILITY_CVE_LOW', 'VULNERABILITY_GENERAL']
 
-    def queryHost(self, qry):
-        res = self.sf.fetchUrl(
-            f"https://api.shodan.io/shodan/host/{qry}?key={self.opts['api_key']}",
-            timeout=self.opts['_fetchtimeout'],
-            useragent="SpiderFoot"
-        )
+    def request(self, url, qry, search=False):
+        """Fetch a SHODAN API URL and decode the JSON reply.
+
+        Args:
+            url (str): API URL, including the key
+            qry (str): what is being looked up, for logging
+            search (bool): the URL is a /shodan/host/search query
+
+        Returns:
+            dict: decoded reply, or None
+        """
+        res = self.sf.fetchUrl(url, timeout=self.opts['_fetchtimeout'], useragent="SpiderFoot")
         time.sleep(1)
 
-        if res['code'] in ["403", "401"]:
+        if res['code'] == "401":
+            self.error("SHODAN API key seems to have been rejected.")
+            self.errorState = True
+            return None
+
+        if res['code'] in ["402", "403"]:
+            if search:
+                # Searches with filters spend query credits, which free keys
+                # do not have; host lookups keep working without them.
+                self.error("SHODAN denied the search (no query credits or plan too low), skipping further searches.")
+                self.searchDenied = True
+                return None
             self.error("SHODAN API key seems to have been rejected or you have exceeded usage limits.")
             self.errorState = True
             return None
 
-        if res['content'] is None:
+        if res['code'] == "429":
+            self.error("SHODAN rate limit exceeded.")
+            self.errorState = True
+            return None
+
+        if res['code'] == "404" or not res['content']:
             self.info(f"No SHODAN info found for {qry}")
             return None
 
         try:
             r = json.loads(res['content'])
-            if "error" in r:
-                self.error(f"Error returned from SHODAN: {r['error']}")
-                return None
-            return r
         except Exception as e:
             self.error(f"Error processing JSON response from SHODAN: {e}")
             return None
 
-        return None
+        if not isinstance(r, dict):
+            self.error("Unexpected response from SHODAN.")
+            return None
+
+        if "error" in r:
+            self.error(f"Error returned from SHODAN: {r['error']}")
+            return None
+
+        return r
+
+    def queryHost(self, qry):
+        return self.request(
+            f"https://api.shodan.io/shodan/host/{qry}?key={self.opts['api_key']}",
+            qry
+        )
 
     def searchHosts(self, qry):
+        if self.searchDenied:
+            return None
+
         params = {
             'query': f"hostname:{qry}",
             'key': self.opts['api_key']
         }
 
-        res = self.sf.fetchUrl(
+        return self.request(
             f"https://api.shodan.io/shodan/host/search?{urllib.parse.urlencode(params)}",
-            timeout=self.opts['_fetchtimeout'],
-            useragent="SpiderFoot"
+            qry,
+            search=True
         )
-        time.sleep(1)
-
-        if res['code'] in ["403", "401"]:
-            self.error("SHODAN API key seems to have been rejected or you have exceeded usage limits.")
-            self.errorState = True
-            return None
-
-        if res['content'] is None:
-            self.info(f"No SHODAN info found for {qry}")
-            return None
-
-        try:
-            r = json.loads(res['content'])
-            if "error" in r:
-                self.error(f"Error returned from SHODAN: {r['error']}")
-                return None
-            return r
-        except Exception as e:
-            self.error(f"Error processing JSON response from SHODAN: {e}")
-            return None
-
-        return None
 
     def searchHtml(self, qry):
+        if self.searchDenied:
+            return None
+
         params = {
             'query': 'http.html:"' + qry.encode('raw_unicode_escape').decode("ascii", errors='replace') + '"',
             'key': self.opts['api_key']
         }
 
-        res = self.sf.fetchUrl(
+        r = self.request(
             f"https://api.shodan.io/shodan/host/search?{urllib.parse.urlencode(params)}",
-            timeout=self.opts['_fetchtimeout'],
-            useragent="SpiderFoot"
+            qry,
+            search=True
         )
-        time.sleep(1)
 
-        if res['code'] in ["403", "401"]:
-            self.error("SHODAN API key seems to have been rejected or you have exceeded usage limits.")
-            self.errorState = True
+        if r is None:
             return None
 
-        if res['content'] is None:
+        if r.get('total', 0) == 0:
             self.info(f"No SHODAN info found for {qry}")
             return None
 
-        try:
-            r = json.loads(res['content'])
-            if "error" in r:
-                self.error(f"Error returned from SHODAN: {r['error']}")
-                return None
-            if r.get('total', 0) == 0:
-                self.info(f"No SHODAN info found for {qry}")
-                return None
-            return r
-        except Exception as e:
-            self.error(f"Error processing JSON response from SHODAN: {e}")
-            return None
-
-        return None
+        return r
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -217,6 +219,8 @@ class sfp_shodan(SpiderFootPlugin):
 
             evt = SpiderFootEvent("RAW_RIR_DATA", str(hosts), self.__name__, event)
             self.notifyListeners(evt)
+            # /shodan/host/{ip} only takes IP addresses; a domain stops here.
+            return
 
         if eventName == 'WEB_ANALYTICS_ID':
             try:
@@ -256,6 +260,9 @@ class sfp_shodan(SpiderFootPlugin):
             qrylist.append(eventData)
 
         for addr in qrylist:
+            if self.checkForStop() or self.errorState:
+                return
+
             rec = self.queryHost(addr)
             if rec is None:
                 continue
@@ -287,7 +294,7 @@ class sfp_shodan(SpiderFootPlugin):
                 evt = SpiderFootEvent("GEOINFO", location, self.__name__, pevent)
                 self.notifyListeners(evt)
 
-            if 'data' not in rec:
+            if not isinstance(rec.get('data'), list):
                 continue
 
             self.info(f"Found SHODAN data for {eventData}")
@@ -297,20 +304,27 @@ class sfp_shodan(SpiderFootPlugin):
             products = list()
             vulnlist = list()
             for r in rec['data']:
-                port = str(r.get('port'))
-                banner = r.get('banner')
+                if not isinstance(r, dict):
+                    continue
+
+                port = r.get('port')
+                # Each service record carries its raw banner in 'data'.
+                banner = r.get('data')
                 asn = r.get('asn')
                 product = r.get('product')
                 vulns = r.get('vulns')
 
                 if port is not None:
-                    cp = addr + ":" + port
+                    cp = f"{addr}:{port}"
                     if cp not in ports:
                         ports.append(cp)
                         evt = SpiderFootEvent("TCP_PORT_OPEN", cp, self.__name__, pevent)
                         self.notifyListeners(evt)
 
-                if banner is not None:
+                if isinstance(banner, str):
+                    banner = banner.strip()
+
+                if banner:
                     if banner not in banners:
                         banners.append(banner)
                         evt = SpiderFootEvent("TCP_PORT_OPEN_BANNER", banner, self.__name__, pevent)
@@ -322,14 +336,15 @@ class sfp_shodan(SpiderFootPlugin):
                         evt = SpiderFootEvent("SOFTWARE_USED", product, self.__name__, pevent)
                         self.notifyListeners(evt)
 
-                if asn is not None:
+                if asn:
+                    asn = str(asn).upper().replace("AS", "")
                     if asn not in asns:
                         asns.append(asn)
-                        evt = SpiderFootEvent("BGP_AS_MEMBER", asn.replace("AS", ""), self.__name__, pevent)
+                        evt = SpiderFootEvent("BGP_AS_MEMBER", asn, self.__name__, pevent)
                         self.notifyListeners(evt)
 
-                if vulns is not None:
-                    for vuln in vulns.keys():
+                if isinstance(vulns, (dict, list)):
+                    for vuln in vulns:
                         if vuln not in vulnlist:
                             vulnlist.append(vuln)
                             etype, cvetext = self.sf.cveInfo(vuln)

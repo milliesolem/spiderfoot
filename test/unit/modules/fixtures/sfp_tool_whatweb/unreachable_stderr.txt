@@ -1,0 +1,1 @@
+ERROR Opening: http://www.example.com - Connection refused - connect(2) for "www.example.com" port 80

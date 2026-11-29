@@ -1,0 +1,12 @@
+id 40936
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+spiderfoot.net. IN TXT
+;ANSWER
+spiderfoot.net. 1800 IN TXT "protonmail-verification=833bf01c36ac7f3bca7f1da3f5c5437c8ed47f13"
+spiderfoot.net. 1800 IN TXT "google-site-verification=0-sRWlSBGkThCz0IrS3Zp63yg5Suo4q7cryTn3MKAbE"
+spiderfoot.net. 1800 IN TXT "v=spf1 include:_spf.protonmail.ch include:mailgun.org ~all"
+;AUTHORITY
+;ADDITIONAL

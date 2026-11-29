@@ -1,0 +1,19 @@
+{
+  "source": "dnspython dns.query.udp() against the provider's public resolvers, 2026-11-29; key is '<nameserver> <qname> <rdtype>', value is the response as dns.message text",
+  "responses": {
+    "185.228.168.9 examplemalwaredomain.com A": "id 10591\nopcode QUERY\nrcode NXDOMAIN\nflags QR RD RA\n;QUESTION\nexamplemalwaredomain.com. IN A\n;ANSWER\n;AUTHORITY\nexamplemalwaredomain.com. 3600 IN SOA cleanbrowsing.rpz.noc.org. accesspolicy.rpz.noc.org. 1 7200 900 1209600 86400\n;ADDITIONAL",
+    "185.228.168.9 pornhub.com A": "id 43864\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\npornhub.com. IN A\n;ANSWER\npornhub.com. 1787 IN A 66.254.114.41\n;AUTHORITY\n;ADDITIONAL",
+    "185.228.168.9 reddit.com A": "id 45573\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nreddit.com. IN A\n;ANSWER\nreddit.com. 275 IN A 151.101.129.140\nreddit.com. 275 IN A 151.101.1.140\nreddit.com. 275 IN A 151.101.65.140\nreddit.com. 275 IN A 151.101.193.140\n;AUTHORITY\n;ADDITIONAL",
+    "185.228.168.9 example.com A": "id 972\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nexample.com. IN A\n;ANSWER\nexample.com. 6 IN A 104.20.23.154\nexample.com. 6 IN A 172.66.147.243\n;AUTHORITY\n;ADDITIONAL",
+    "185.228.168.10 pornhub.com A": "id 58907\nopcode QUERY\nrcode NXDOMAIN\nflags QR RD RA\n;QUESTION\npornhub.com. IN A\n;ANSWER\n;AUTHORITY\npornhub.com. 3600 IN SOA cleanbrowsing.rpz.noc.org. accesspolicy.rpz.noc.org. 1 7200 900 1209600 86400\n;ADDITIONAL",
+    "185.228.169.11 pornhub.com A": "id 35239\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\npornhub.com. IN A\n;ANSWER\npornhub.com. 300 IN A 185.228.168.254\n;AUTHORITY\n;ADDITIONAL",
+    "185.228.168.10 reddit.com A": "id 2288\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nreddit.com. IN A\n;ANSWER\nreddit.com. 275 IN A 151.101.193.140\nreddit.com. 275 IN A 151.101.1.140\nreddit.com. 275 IN A 151.101.65.140\nreddit.com. 275 IN A 151.101.129.140\n;AUTHORITY\n;ADDITIONAL",
+    "185.228.168.10 example.com A": "id 10310\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nexample.com. IN A\n;ANSWER\nexample.com. 6 IN A 104.20.23.154\nexample.com. 6 IN A 172.66.147.243\n;AUTHORITY\n;ADDITIONAL",
+    "185.228.168.168 reddit.com A": "id 44713\nopcode QUERY\nrcode NXDOMAIN\nflags QR RD RA\n;QUESTION\nreddit.com. IN A\n;ANSWER\n;AUTHORITY\nreddit.com. 3600 IN SOA cleanbrowsing.rpz.noc.org. accesspolicy.rpz.noc.org. 1 7200 900 1209600 86400\n;ADDITIONAL",
+    "185.228.168.168 example.com A": "id 53180\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nexample.com. IN A\n;ANSWER\nexample.com. 6 IN A 172.66.147.243\nexample.com. 6 IN A 104.20.23.154\n;AUTHORITY\n;ADDITIONAL",
+    "185.228.168.9 example.com AAAA": "id 17599\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nexample.com. IN AAAA\n;ANSWER\nexample.com. 227 IN AAAA 2606:4700:10::6814:179a\nexample.com. 227 IN AAAA 2606:4700:10::ac42:93f3\n;AUTHORITY\n;ADDITIONAL",
+    "185.228.168.9 intranet.spiderfoot.net A": "id 58410\nopcode QUERY\nrcode NXDOMAIN\nflags QR RD RA\n;QUESTION\nintranet.spiderfoot.net. IN A\n;ANSWER\n;AUTHORITY\nspiderfoot.net. 1800 IN SOA ns1.digitalocean.com. hostmaster.spiderfoot.net. 0 10800 3600 604800 1800\n;ADDITIONAL",
+    "185.228.168.10 intranet.spiderfoot.net A": "id 17408\nopcode QUERY\nrcode NXDOMAIN\nflags QR RD RA\n;QUESTION\nintranet.spiderfoot.net. IN A\n;ANSWER\n;AUTHORITY\nspiderfoot.net. 1800 IN SOA ns1.digitalocean.com. hostmaster.spiderfoot.net. 0 10800 3600 604800 1800\n;ADDITIONAL",
+    "185.228.168.168 intranet.spiderfoot.net A": "id 4547\nopcode QUERY\nrcode NXDOMAIN\nflags QR RD RA\n;QUESTION\nintranet.spiderfoot.net. IN A\n;ANSWER\n;AUTHORITY\nspiderfoot.net. 1800 IN SOA ns1.digitalocean.com. hostmaster.spiderfoot.net. 0 10800 3600 604800 1800\n;ADDITIONAL"
+  }
+}

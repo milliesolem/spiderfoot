@@ -1,0 +1,14 @@
+{
+  "as": {
+    "number": 15169,
+    "organization": "GOOGLE"
+  },
+  "infrastructure": "DATACENTER",
+  "ip": "8.8.8.8",
+  "location": {
+    "city": "Mountain View",
+    "country": "US",
+    "state": "California"
+  },
+  "organization": "Google LLC"
+}

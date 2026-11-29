@@ -12,7 +12,8 @@
 # -------------------------------------------------------------------------------
 
 import json
-import urllib
+import unicodedata
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -27,15 +28,15 @@ class sfp_opencorporates(SpiderFootPlugin):
         'categories': ["Search Engines"],
         'dataSource': {
             'website': "https://opencorporates.com",
-            'model': "FREE_NOAUTH_LIMITED",
+            'model': "FREE_AUTH_LIMITED",
             'references': [
                 "https://api.opencorporates.com/documentation/API-Reference"
             ],
             'apiKeyInstructions': [
-                "Visit https://opencorporates.com/api_accounts/new"
+                "An API key is required for every request",
+                "Visit https://opencorporates.com/api_accounts/new",
                 "Register a new account with an email",
-                "Navigate to https://opencorporates.com/users/account and select 'Get Account'",
-                "Select the plan required",
+                "Select the plan required (free accounts are available to open data projects)",
                 "Navigate to https://opencorporates.com/users/account",
                 "The API key is listed under 'API Account'",
             ],
@@ -49,20 +50,22 @@ class sfp_opencorporates(SpiderFootPlugin):
     }
 
     opts = {
-        'confidence': 100,
         'api_key': ''
     }
 
     optdescs = {
-        'confidence': "Confidence that the search result objects are correct (numeric value between 0 and 100).",
-        'api_key': 'OpenCorporates.com API key. Without this you will be limited to 50 look-ups per day.'
+        'api_key': 'OpenCorporates.com API key.'
     }
 
     results = None
+    errorState = False
+
+    API_VERSION = '0.4'
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -73,6 +76,56 @@ class sfp_opencorporates(SpiderFootPlugin):
     def producedEvents(self):
         return ["COMPANY_NAME", "PHYSICAL_ADDRESS", "RAW_RIR_DATA"]
 
+    def request(self, url):
+        """Fetch an OpenCorporates API URL and return the 'results' object.
+
+        Args:
+            url (str): API URL without the api_token parameter
+
+        Returns:
+            dict: results, or None
+        """
+        sep = '&' if '?' in url else '?'
+
+        res = self.sf.fetchUrl(
+            f"{url}{sep}api_token={urllib.parse.quote(self.opts['api_key'])}",
+            timeout=60,  # High timeouts as they can sometimes take a while
+            useragent=self.opts['_useragent']
+        )
+
+        if not res:
+            return None
+
+        if res['code'] == "401":
+            self.error("Invalid OpenCorporates API key.")
+            self.errorState = True
+            return None
+
+        if res['code'] == "403":
+            # Usage limits are per day and per month, so later requests in
+            # this scan would be refused too.
+            self.error("OpenCorporates refused the request: API usage limit reached.")
+            self.errorState = True
+            return None
+
+        if res['code'] == "404":
+            return None
+
+        if res['code'] != "200":
+            self.debug(f"Unexpected HTTP response code {res['code']} from OpenCorporates")
+            return None
+
+        try:
+            data = json.loads(res['content'])
+        except Exception as e:
+            self.debug(f"Error processing JSON response: {e}")
+            return None
+
+        if not isinstance(data, dict) or not isinstance(data.get('results'), dict):
+            return None
+
+        return data['results']
+
     def searchCompany(self, qry):
         """Search for company name
 
@@ -80,77 +133,44 @@ class sfp_opencorporates(SpiderFootPlugin):
             qry (str): company name
 
         Returns:
-            str
+            dict: search results
         """
 
-        version = '0.4'
-
-        apiparam = ""
-        if self.opts['api_key']:
-            apiparam = "&api_token=" + self.opts['api_key']
-
         params = urllib.parse.urlencode({
-            'q': qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
+            'q': qry,
             'format': 'json',
-            'order': 'score',
-            'confidence': self.opts['confidence']
+            'order': 'score'
         })
 
-        res = self.sf.fetchUrl(
-            f"https://api.opencorporates.com/v{version}/companies/search?{params}{apiparam}",
-            timeout=60,  # High timeouts as they can sometimes take a while
-            useragent=self.opts['_useragent']
-        )
-
-        if res['code'] == "401":
-            self.error("Invalid OpenCorporates API key.")
-            return None
-
-        if res['code'] == "403":
-            self.error("You are being rate-limited by OpenCorporates.")
-            return None
-
-        try:
-            data = json.loads(res['content'])
-        except Exception as e:
-            self.debug(f"Error processing JSON response: {e}")
-            return None
-
-        if 'results' not in data:
-            return None
-
-        return data['results']
+        return self.request(f"https://api.opencorporates.com/v{self.API_VERSION}/companies/search?{params}")
 
     def retrieveCompanyDetails(self, jurisdiction_code, company_number):
-        url = f"https://api.opencorporates.com/companies/{jurisdiction_code}/{company_number}"
+        jurisdiction_code = urllib.parse.quote(str(jurisdiction_code), safe='')
+        company_number = urllib.parse.quote(str(company_number), safe='')
 
-        if self.opts['api_key']:
-            url += "?api_token=" + self.opts['api_key']
+        return self.request(f"https://api.opencorporates.com/v{self.API_VERSION}/companies/{jurisdiction_code}/{company_number}")
 
-        res = self.sf.fetchUrl(
-            url,
-            timeout=self.opts['_fetchtimeout'],
-            useragent=self.opts['_useragent']
-        )
+    @staticmethod
+    def normalizeName(name):
+        """Normalise a company name for comparison.
 
-        if res['code'] == "401":
-            self.error("Invalid OpenCorporates API key.")
-            return None
+        Case, accents, repeated whitespace and the Turkish dotless/dotted i
+        are ignored, so "KOÇ HOLDİNG A.Ş." and "Koç Holding A.Ş." compare
+        equal; plain lower() turns "İ" into "i" plus a combining dot.
 
-        if res['code'] == "403":
-            self.error("You are being rate-limited by OpenCorporates.")
-            return None
+        Args:
+            name (str): company name
 
-        try:
-            data = json.loads(res['content'])
-        except Exception as e:
-            self.debug(f"Error processing JSON response: {e}")
-            return None
+        Returns:
+            str: normalised name
+        """
+        if not name:
+            return ''
 
-        if 'results' not in data:
-            return None
-
-        return data['results']
+        name = name.replace('ı', 'i').replace('İ', 'I')
+        name = unicodedata.normalize('NFKD', name)
+        name = ''.join(c for c in name if not unicodedata.combining(c))
+        return ' '.join(name.casefold().split())
 
     # Extract company address, previous names, and officer names
     def extractCompanyDetails(self, company, sevt):
@@ -162,8 +182,9 @@ class sfp_opencorporates(SpiderFootPlugin):
             if len(location) < 3 or len(location) > 100:
                 self.debug("Skipping likely invalid location.")
             else:
-                if company.get('registered_address'):
-                    country = company.get('registered_address').get('country')
+                registered_address = company.get('registered_address')
+                if isinstance(registered_address, dict):
+                    country = registered_address.get('country')
                     if country:
                         if not location.endswith(country):
                             location += ", " + country
@@ -178,17 +199,24 @@ class sfp_opencorporates(SpiderFootPlugin):
 
         if previous_names:
             for previous_name in previous_names:
+                if not isinstance(previous_name, dict):
+                    continue
                 p = previous_name.get('company_name')
                 if p:
                     self.info("Found previous company name: " + p)
                     e = SpiderFootEvent("COMPANY_NAME", p, self.__name__, sevt)
                     self.notifyListeners(e)
 
-        # Extract officer names
+        # Extract officer names. The API wraps each one: [{"officer": {"name": ...}}]
         officers = company.get('officers')
 
         if officers:
             for officer in officers:
+                if not isinstance(officer, dict):
+                    continue
+                officer = officer.get('officer', officer)
+                if not isinstance(officer, dict):
+                    continue
                 n = officer.get('name')
                 if n:
                     self.info("Found company officer: " + n)
@@ -200,6 +228,9 @@ class sfp_opencorporates(SpiderFootPlugin):
         srcModuleName = event.module
         eventData = event.data
 
+        if self.errorState:
+            return
+
         if eventData in self.results:
             self.debug(f"Skipping {eventData}, already checked.")
             return
@@ -209,7 +240,9 @@ class sfp_opencorporates(SpiderFootPlugin):
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
         if self.opts['api_key'] == '':
-            self.error(f"Warning: You enabled {self.__class__.__name__} but did not set an API key! Queries will be limited to 50 per day and 200 per month.")
+            self.error(f"You enabled {self.__class__.__name__} but did not set an API key!")
+            self.errorState = True
+            return
 
         res = self.searchCompany(f"{eventData}*")
 
@@ -224,35 +257,33 @@ class sfp_opencorporates(SpiderFootPlugin):
             return
 
         for c in companies:
+            if not isinstance(c, dict):
+                continue
+
             company = c.get('company')
 
             if not company:
                 continue
 
             # Check for match
-            if eventData.lower() != company.get('name').lower():
+            name = company.get('name')
+            if not name or self.normalizeName(eventData) != self.normalizeName(name):
                 continue
 
-            # Extract company details from search results
-            self.extractCompanyDetails(company, event)
-
-            # Retrieve further details
+            # Retrieve further details; the search result is a subset of them
             jurisdiction_code = company.get('jurisdiction_code')
             company_number = company.get('company_number')
 
-            if not company_number or not jurisdiction_code:
-                continue
+            details = None
+            if company_number and jurisdiction_code:
+                details = self.retrieveCompanyDetails(jurisdiction_code, company_number)
 
-            res = self.retrieveCompanyDetails(jurisdiction_code, company_number)
+            if details and isinstance(details.get('company'), dict):
+                self.extractCompanyDetails(details['company'], event)
+            else:
+                self.extractCompanyDetails(company, event)
 
-            if not res:
-                continue
-
-            c = res.get('company')
-
-            if not c:
-                continue
-
-            self.extractCompanyDetails(c, event)
+            if self.errorState:
+                return
 
 # End of sfp_opencorporates class

@@ -1,0 +1,35 @@
+{
+  "success": true,
+  "error": {},
+  "data": {
+    "ip": "1.1.1.1",
+    "country": "AU",
+    "state_prov": "Queensland",
+    "city": "Brisbane",
+    "timezone_offset": "+10:00",
+    "isp_name": "APNIC and CloudFlare DNS Resolver Project",
+    "latitude": -27.48159,
+    "longitude": 153.0175,
+    "type": "CDN",
+    "open_ports": [8080, 80],
+    "tor": false,
+    "harmful": true,
+    "vpn": false,
+    "provider_name": null,
+    "data_center_proxy": true,
+    "residential_proxy": false,
+    "consumer_privacy_network": false,
+    "enterprise_private_network": false,
+    "search_engine_spider": false,
+    "web_proxy": false,
+    "public_proxy": false,
+    "spam_urls": ["zen.spamhaus.org"],
+    "score": 3,
+    "applied_rules": [
+      {"id": "P107", "name": "IP address was found on 1 spam blacklist", "operation": "+", "score": 0},
+      {"id": "P102", "name": "Port 80 is open on the IP address", "operation": "+", "score": 1},
+      {"id": "P114", "name": "Customer is using a harmful IP address", "operation": "+", "score": 2}
+    ],
+    "spam_number": 1
+  }
+}

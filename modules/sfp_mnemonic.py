@@ -13,9 +13,7 @@
 
 import json
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -29,15 +27,15 @@ class sfp_mnemonic(SpiderFootPlugin):
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Passive DNS"],
         'dataSource': {
-            'website': "https://www.mnemonic.no",
-            'model': "FREE_NOAUTH_UNLIMITED",
+            'website': "https://passivedns.mnemonic.no/",
+            'model': "FREE_NOAUTH_LIMITED",
             'references': [
-                "https://www.mnemonic.no/resources/whitepapers/",
-                "https://www.mnemonic.no/research-and-development/",
-                "https://docs.mnemonic.no/display/public/API/PassiveDNS+Integration+Guide"
+                "https://passivedns.mnemonic.no/",
+                "https://api.mnemonic.no/pdns/v3/swagger",
+                "https://docs.mnemonic.no/"
             ],
-            'favIcon': "https://www.mnemonic.no/favicon-96x96.png",
-            'logo': "https://www.mnemonic.no/UI/logo.svg",
+            'favIcon': "https://www.google.com/s2/favicons?domain=https://www.mnemonic.io",
+            'logo': "https://www.google.com/s2/favicons?domain=https://www.mnemonic.io",
             'description': "mnemonic helps businesses manage their security risks, "
             "protect their data and defend against cyber threats.\n"
             "Our expert team of security consultants, product specialists, "
@@ -95,6 +93,7 @@ class sfp_mnemonic(SpiderFootPlugin):
             'INTERNAL_IP_ADDRESS',
             'CO_HOSTED_SITE',
             'INTERNET_NAME',
+            'INTERNET_NAME_UNRESOLVED',
             'DOMAIN_NAME'
         ]
 
@@ -107,7 +106,7 @@ class sfp_mnemonic(SpiderFootPlugin):
             offset (int): Skip the initial <offset> number of values in the resultset.
 
         Returns:
-            dict: results as JSON
+            list: passive DNS records
         """
 
         params = urllib.parse.urlencode({
@@ -134,14 +133,18 @@ class sfp_mnemonic(SpiderFootPlugin):
             self.debug(f"Error processing JSON response from Mnemonic: {e}")
             return None
 
+        if not isinstance(data, dict):
+            self.debug("Unexpected response from Mnemonic.")
+            return None
+
         response_code = data.get('responseCode')
 
         if not response_code:
             self.debug("Error retrieving search results.")
             return None
 
-        if response_code == 402:
-            self.debug("Error retrieving search results: Resource limit exceeded")
+        if response_code in [402, 429]:
+            self.error("Error retrieving search results from Mnemonic: Resource limit exceeded")
             self.errorState = True
             return None
 
@@ -149,20 +152,24 @@ class sfp_mnemonic(SpiderFootPlugin):
             self.debug(f"Error retrieving search results: {response_code}")
             return None
 
-        if 'data' not in data:
+        records = data.get('data')
+        if not records or not isinstance(records, list):
             self.info(f"No results found for {qry}")
             return None
 
-        size = data.get('size')
-        count = data.get('count')
+        self.info(f"Retrieved {data.get('size', len(records))} of {data.get('count', len(records))} results")
 
-        if not count or not size:
-            self.info(f"No results found for {qry}")
-            return None
+        return records
 
-        self.info(f"Retrieved {size} of {count} results")
+    @staticmethod
+    def lastSeen(record):
+        """Last time a record was seen, in milliseconds since the epoch.
 
-        return data['data']
+        For large result sets the API flags records as 'partialResult' and
+        zeroes lastSeenTimestamp; lastUpdatedTimestamp is then the best
+        remaining indication of when the record was last observed.
+        """
+        return record.get('lastSeenTimestamp') or record.get('lastUpdatedTimestamp') or 0
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -183,7 +190,7 @@ class sfp_mnemonic(SpiderFootPlugin):
         position = 0
         max_pages = int(self.opts['max_pages'])
         per_page = int(self.opts['per_page'])
-        agelimit = int(time.time() * 1000) - (86400000 * self.opts['maxage'])
+        agelimit = int(time.time() * 1000) - (86400000 * int(self.opts['maxage']))
         self.cohostcount = 0
         cohosts = list()
 
@@ -203,36 +210,42 @@ class sfp_mnemonic(SpiderFootPlugin):
             position += per_page
 
             for r in data:
-                if "*" in r['query'] or "%" in r['query']:
+                query = r.get('query')
+                answer = r.get('answer')
+                rrtype = r.get('rrtype')
+
+                if not query or not answer:
                     continue
 
-                if r['lastSeenTimestamp'] < agelimit:
-                    self.debug(f"Record {r['answer']} found for {r['query']} is too old, skipping.")
+                if "*" in query or "%" in query:
                     continue
 
-                if eventName in ['IP_ADDRESS']:
-                    if r['rrtype'] == 'a':
-                        if self.sf.validIP(r['query']):
-                            cohosts.append(r['query'])
+                if self.lastSeen(r) < agelimit:
+                    self.debug(f"Record {answer} found for {query} is too old, skipping.")
+                    continue
+
+                if eventName in ['IP_ADDRESS', 'IPV6_ADDRESS']:
+                    # Records answering with our IP name the hosts that resolve to it.
+                    if rrtype in ['a', 'aaaa'] and answer == eventData:
+                        if not self.sf.validIP(query) and not self.sf.validIP6(query):
+                            cohosts.append(query)
                     continue
 
                 if eventName in ['INTERNET_NAME', 'DOMAIN_NAME']:
                     # Ignore PTR records
-                    if r['rrtype'] == 'ptr':
+                    if rrtype == 'ptr':
                         continue
 
-                    if r['rrtype'] == 'cname':
-                        if not self.getTarget().matches(r['query'], includeParents=True):
+                    if rrtype == 'cname':
+                        if not self.getTarget().matches(query, includeParents=True):
                             continue
 
-                        cohosts.append(r['query'])
+                        cohosts.append(query)
 
                     if self.opts['verify']:
                         continue
 
-                    answer = r.get('answer')
-
-                    if r['rrtype'] == 'a':
+                    if rrtype == 'a':
                         if not self.sf.validIP(answer):
                             continue
 
@@ -242,8 +255,8 @@ class sfp_mnemonic(SpiderFootPlugin):
                             evt = SpiderFootEvent("IP_ADDRESS", answer, self.__name__, event)
                         self.notifyListeners(evt)
 
-                    if r['rrtype'] == 'aaaa':
-                        if not self.sf.validIP6(r['answer']):
+                    if rrtype == 'aaaa':
+                        if not self.sf.validIP6(answer):
                             continue
 
                         if self.sf.isValidLocalOrLoopbackIp(answer):
@@ -252,7 +265,11 @@ class sfp_mnemonic(SpiderFootPlugin):
                             evt = SpiderFootEvent("IPV6_ADDRESS", answer, self.__name__, event)
                         self.notifyListeners(evt)
 
-        for co in set(cohosts):
+            # A short page means the result set is exhausted.
+            if len(data) < per_page:
+                break
+
+        for co in sorted(set(cohosts)):
             if self.checkForStop():
                 return
 
@@ -264,14 +281,7 @@ class sfp_mnemonic(SpiderFootPlugin):
                     self.debug(f"Host {co} no longer resolves to {eventData}")
                     continue
 
-            if self.opts['cohostsamedomain']:
-                if self.cohostcount < self.opts['maxcohost']:
-                    evt = SpiderFootEvent("CO_HOSTED_SITE", co, self.__name__, event)
-                    self.notifyListeners(evt)
-                    self.cohostcount += 1
-                continue
-
-            if self.getTarget().matches(co, includeParents=True):
+            if not self.opts['cohostsamedomain'] and self.getTarget().matches(co, includeParents=True):
                 if self.opts['verify'] and not self.sf.resolveHost(co) and not self.sf.resolveHost6(co):
                     self.debug(f"Host {co} could not be resolved")
                     evt = SpiderFootEvent("INTERNET_NAME_UNRESOLVED", co, self.__name__, event)
@@ -284,5 +294,11 @@ class sfp_mnemonic(SpiderFootPlugin):
                 if self.sf.isDomain(co, self.opts['_internettlds']):
                     evt = SpiderFootEvent("DOMAIN_NAME", co, self.__name__, event)
                     self.notifyListeners(evt)
+                continue
+
+            if self.cohostcount < self.opts['maxcohost']:
+                evt = SpiderFootEvent("CO_HOSTED_SITE", co, self.__name__, event)
+                self.notifyListeners(evt)
+                self.cohostcount += 1
 
 # End of sfp_mnemonic class

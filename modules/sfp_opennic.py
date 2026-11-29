@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # -------------------------------------------------------------------------------
-# Name:        sfp_opnenic
+# Name:        sfp_opennic
 # Purpose:     SpiderFoot plug-in for resolving host names on the OpenNIC
 #              alternative DNS system.
 #
@@ -29,6 +29,8 @@ class sfp_opennic(SpiderFootPlugin):
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
                 "https://wiki.opennic.org/",
+                "https://wiki.opennic.org/opennic/dot",
+                "https://wiki.opennic.org/api/geoip",
                 "https://servers.opennic.org",
             ],
             'description': "An organization of hobbyists who run an alternative DNS network, "
@@ -46,9 +48,23 @@ class sfp_opennic(SpiderFootPlugin):
 
     results = None
 
+    nameservers = None
+
+    # Long-running OpenNIC Tier 2 servers, used when the server list API
+    # cannot be reached (https://servers.opennic.org/).
+    fallbackNameservers = [
+        "134.195.4.2",
+        "94.247.43.254",
+        "80.152.203.134",
+        "80.153.146.105",
+        "217.91.179.72",
+        "195.10.195.195",
+    ]
+
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.nameservers = None
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -69,26 +85,87 @@ class sfp_opennic(SpiderFootPlugin):
             "AFFILIATE_IPV6_ADDRESS",
         ]
 
+    def parseNameservers(self, data):
+        """Parse the bare server list returned by the OpenNIC GeoIP API.
+
+        Args:
+            data (str): one IP address per line
+
+        Returns:
+            list: IPv4 addresses of OpenNIC Tier 2 servers
+        """
+        if not data:
+            return []
+
+        return [line.strip() for line in str(data).splitlines() if self.sf.validIP(line.strip())]
+
+    def queryNameservers(self):
+        """Current reliable OpenNIC Tier 2 servers near this host.
+
+        OpenNIC servers are run by volunteers and come and go, so the list is
+        fetched from the OpenNIC GeoIP API (https://wiki.opennic.org/api/geoip)
+        and cached for a day.
+
+        Returns:
+            list: IPv4 addresses of OpenNIC Tier 2 servers
+        """
+        if self.nameservers:
+            return self.nameservers
+
+        servers = self.parseNameservers(self.sf.cacheGet('opennic_nameservers', 24))
+
+        if not servers:
+            res = self.sf.fetchUrl(
+                "https://api.opennicproject.org/geoip/?bare&ipv=4&res=5&pct=95",
+                timeout=self.opts.get('_fetchtimeout', 15),
+                useragent=self.opts.get('_useragent', "SpiderFoot")
+            )
+
+            if res['code'] == "200":
+                servers = self.parseNameservers(res['content'])
+            else:
+                self.debug(f"Unable to retrieve OpenNIC server list, code {res['code']}")
+
+            if servers:
+                self.sf.cachePut('opennic_nameservers', "\n".join(servers))
+
+        if not servers:
+            self.debug("Using built-in list of OpenNIC servers")
+            servers = list(self.fallbackNameservers)
+
+        self.nameservers = servers
+        return servers
+
     def queryOpenNIC(self, qaddr):
-        res = dns.resolver.Resolver()
-        # https://servers.opennicproject.org/
-        res.nameservers = [
-            "192.3.165.37",
-            "35.211.96.150",
-            "51.89.88.77",
-            "94.247.43.254",
-            "138.197.140.189"
-        ]
+        """Resolve a host name on OpenNIC.
 
-        try:
-            return res.resolve(qaddr)
-        except Exception:
-            self.debug(f"Unable to resolve {qaddr}")
+        Args:
+            qaddr (str): host name
 
-        return None
+        Returns:
+            list: IPv4 and IPv6 addresses
+        """
+        res = dns.resolver.Resolver(configure=False)
+        res.nameservers = self.queryNameservers()
+
+        addrs = list()
+
+        for rdtype in ['A', 'AAAA']:
+            try:
+                addrs.extend(self.sf.normalizeDNS(res.resolve(qaddr, rdtype)))
+            except dns.resolver.NXDOMAIN:
+                self.debug(f"{qaddr} does not exist on OpenNIC")
+                break
+            except Exception as e:
+                self.debug(f"Unable to resolve {qaddr} ({rdtype}) using OpenNIC: {e}")
+
+        return addrs
 
     def tlds(self):
         """Valid OpenNIC top-level domains.
+
+        See https://wiki.opennic.org/opennic/dot. The deprecated .free TLD is
+        left out, as .free is now an ICANN TLD.
 
         Returns:
             list: OpenNIC TLDs (and peer TLDs).
@@ -99,7 +176,6 @@ class sfp_opennic(SpiderFootPlugin):
             'cyb',
             'dyn',
             'epic',
-            'free',
             'geek',
             'glue',
             'gopher',
@@ -114,16 +190,7 @@ class sfp_opennic(SpiderFootPlugin):
             'pirate',
 
             # Peers
-            'bazar',
-            'bit',
-            'coin',
-            'emc',
             'fur',
-            'ku',
-            'lib',
-            'te',
-            'ti',
-            'uu',
         ]
 
     def handleEvent(self, event):
@@ -137,7 +204,7 @@ class sfp_opennic(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        if eventData.split('.')[-1] not in self.tlds():
+        if eventData.lower().rstrip('.').split('.')[-1] not in self.tlds():
             return
 
         affiliate = False
@@ -147,14 +214,14 @@ class sfp_opennic(SpiderFootPlugin):
                 return
             affiliate = True
 
-        addrs = self.sf.normalizeDNS(self.queryOpenNIC(eventData))
+        addrs = self.queryOpenNIC(eventData)
 
         if not addrs:
             return
 
         self.debug(f"OpenNIC resolved {eventData} to addresses: {addrs}")
 
-        for addr in set(addrs):
+        for addr in dict.fromkeys(addrs):
             if self.sf.validIP(addr):
                 if affiliate and not self.getTarget().matches(addr, includeParents=True):
                     evt = SpiderFootEvent("AFFILIATE_IPADDR", addr, self.__name__, event)

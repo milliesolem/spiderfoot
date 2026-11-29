@@ -1,0 +1,38 @@
+[
+    {
+        "dns_a": [
+            "216.150.1.1"
+        ],
+        "dns_mx": [
+            "mail.protonmail.ch"
+        ],
+        "dns_ns": [
+            "ns1.digitalocean.com"
+        ],
+        "domain": "spiderfoot.net",
+        "fuzzer": "*original"
+    },
+    {
+        "dns_a": [
+            "134.209.41.85"
+        ],
+        "dns_ns": [
+            "ns1.digitalocean.com"
+        ],
+        "domain": "spiderfoot.io",
+        "fuzzer": "tld-swap"
+    },
+    {
+        "dns_a": [
+            "81.169.145.86"
+        ],
+        "dns_mx": [
+            "smtpin.rzone.de"
+        ],
+        "dns_ns": [
+            "docks15.rzone.de"
+        ],
+        "domain": "spiderfoot.com",
+        "fuzzer": "tld-swap"
+    }
+]

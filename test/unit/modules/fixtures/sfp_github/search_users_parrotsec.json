@@ -1,0 +1,20 @@
+{
+ "total_count": 33,
+ "incomplete_results": false,
+ "items": [
+  {
+   "login": "ParrotSec",
+   "type": "Organization",
+   "html_url": "https://github.com/ParrotSec",
+   "url": "https://api.github.com/users/ParrotSec",
+   "repos_url": "https://api.github.com/users/ParrotSec/repos"
+  },
+  {
+   "login": "ParrotSec-CN",
+   "type": "Organization",
+   "html_url": "https://github.com/ParrotSec-CN",
+   "url": "https://api.github.com/users/ParrotSec-CN",
+   "repos_url": "https://api.github.com/users/ParrotSec-CN/repos"
+  }
+ ]
+}

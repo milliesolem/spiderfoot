@@ -12,9 +12,7 @@
 
 import json
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -28,12 +26,16 @@ class sfp_apple_itunes(SpiderFootPlugin):
         'useCases': ["Investigate", "Footprint", "Passive"],
         'categories': ["Search Engines"],
         'dataSource': {
-            'website': "https://itunes.apple.com/",
-            'model': "FREE_AUTH_UNLIMITED",
-            'favIcon': "https://itunes.apple.com/favicon.ico",
-            'logo': "https://itunes.apple.com/favicon.ico",
-            'description': "The Apple iTunes store is a store for downloading "
-                "and purchasing apps for Apple devices.",
+            'website': "https://apps.apple.com/",
+            'model': "FREE_NOAUTH_LIMITED",
+            'references': [
+                "https://performance-partners.apple.com/search-api",
+            ],
+            'favIcon': "https://www.apple.com/favicon.ico",
+            'logo': "https://www.apple.com/favicon.ico",
+            'description': "The Apple App Store (searched through the iTunes Search API) is a store "
+                "for downloading and purchasing apps for Apple devices. "
+                "The Search API is limited to approximately 20 calls per minute.",
         }
     }
 
@@ -82,7 +84,11 @@ class sfp_apple_itunes(SpiderFootPlugin):
 
         time.sleep(1)
 
-        if res['content'] is None:
+        if res['code'] != '200':
+            self.debug(f"Unexpected HTTP response code {res['code']} from Apple iTunes Search API")
+            return None
+
+        if not res['content']:
             return None
 
         try:
@@ -91,9 +97,13 @@ class sfp_apple_itunes(SpiderFootPlugin):
             self.debug(f"Error processing JSON response from Apple iTunes: {e}")
             return None
 
+        if not isinstance(data, dict):
+            self.debug("Unexpected JSON response from Apple iTunes")
+            return None
+
         results = data.get('results')
 
-        if not results:
+        if not results or not isinstance(results, list):
             self.debug(f"No results found for {qry}")
             return None
 
@@ -124,9 +134,13 @@ class sfp_apple_itunes(SpiderFootPlugin):
 
         urls = list()
         hosts = list()
+        apps = list()
         found = False
 
         for result in data:
+            if not isinstance(result, dict):
+                continue
+
             bundleId = result.get('bundleId')
 
             if not bundleId:
@@ -159,6 +173,13 @@ class sfp_apple_itunes(SpiderFootPlugin):
                 continue
 
             app_data = f"{app_full_name}\n<SFURL>{trackViewUrl}</SFURL>"
+
+            # The same app can be listed once per entity (iPhone and iPad)
+            if app_data in self.results:
+                continue
+
+            self.results[app_data] = True
+            apps.append(result)
 
             evt = SpiderFootEvent('APPSTORE_ENTRY', app_data, self.__name__, event)
             self.notifyListeners(evt)
@@ -197,7 +218,8 @@ class sfp_apple_itunes(SpiderFootPlugin):
             found = True
 
         if found:
-            evt = SpiderFootEvent('RAW_RIR_DATA', json.dumps(data), self.__name__, event)
+            # Only the apps that belong to the target, not every search hit
+            evt = SpiderFootEvent('RAW_RIR_DATA', json.dumps(apps), self.__name__, event)
             self.notifyListeners(evt)
 
 # End of sfp_apple_itunes class

@@ -1,0 +1,11 @@
+{
+  "selectors": [
+    {"selectorvalue": "admin@spiderfoot.net", "selectorvalueh": "admin@spiderfoot.net", "selectortype": 1, "selectortypeh": "Email Address"},
+    {"selectorvalue": "steve@spiderfoot.net", "selectorvalueh": "steve@spiderfoot.net", "selectortype": 1, "selectortypeh": "Email Address"},
+    {"selectorvalue": "spiderfoot.net", "selectorvalueh": "spiderfoot.net", "selectortype": 2, "selectortypeh": "Domain"},
+    {"selectorvalue": "www.spiderfoot.net", "selectorvalueh": "www.spiderfoot.net", "selectortype": 2, "selectortypeh": "Domain"},
+    {"selectorvalue": "https://www.spiderfoot.net/documentation/", "selectorvalueh": "https://www.spiderfoot.net/documentation/", "selectortype": 3, "selectortypeh": "URL"},
+    {"selectorvalue": "https://web.archive.org/web/2020/https://spiderfoot.net/", "selectorvalueh": "https://web.archive.org/web/2020/https://spiderfoot.net/", "selectortype": 3, "selectortypeh": "URL"}
+  ],
+  "status": 1
+}

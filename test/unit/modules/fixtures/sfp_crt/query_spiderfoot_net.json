@@ -1,0 +1,57 @@
+[
+ {
+  "issuer_ca_id": 432476,
+  "issuer_name": "C=US, O=Let's Encrypt, CN=YR1",
+  "common_name": "spiderfoot.net",
+  "name_value": "spiderfoot.net",
+  "id": 29146216297,
+  "not_before": "2026-08-28T12:24:12",
+  "not_after": "2026-11-26T12:24:11",
+  "serial_number": "058ab6f40c038ffa1e5d3c14e79492c43f8a",
+  "result_count": 2
+ },
+ {
+  "issuer_ca_id": 432476,
+  "issuer_name": "C=US, O=Let's Encrypt, CN=YR1",
+  "common_name": "spiderfoot.net",
+  "name_value": "spiderfoot.net",
+  "id": 29284006794,
+  "not_before": "2026-08-28T12:24:12",
+  "not_after": "2026-11-26T12:24:11",
+  "serial_number": "058ab6f40c038ffa1e5d3c14e79492c43f8a",
+  "result_count": 2
+ },
+ {
+  "issuer_ca_id": 432476,
+  "issuer_name": "C=US, O=Let's Encrypt, CN=YR1",
+  "common_name": "www.spiderfoot.net",
+  "name_value": "www.spiderfoot.net",
+  "id": 29103201754,
+  "not_before": "2026-08-27T09:33:53",
+  "not_after": "2026-11-25T09:33:52",
+  "serial_number": "06a9d1c9cbc18ac2d4a108aca47e3a59759e",
+  "result_count": 2
+ },
+ {
+  "issuer_ca_id": 183267,
+  "issuer_name": "C=US, O=Let's Encrypt, CN=R3",
+  "common_name": "forum.spiderfoot.net",
+  "name_value": "forum.spiderfoot.net",
+  "id": 5439459031,
+  "not_before": "2021-10-18T23:38:54",
+  "not_after": "2022-01-16T23:38:53",
+  "serial_number": "04b7a44acb544216a87fe26e1ae528649040",
+  "result_count": 2
+ },
+ {
+  "issuer_ca_id": 431054,
+  "issuer_name": "C=US, O=Let's Encrypt, CN=YE2",
+  "common_name": "hx.spiderfoot.net",
+  "name_value": "*.hx.spiderfoot.net\nhx.spiderfoot.net",
+  "id": 29563747096,
+  "not_before": "2026-08-28T23:33:47",
+  "not_after": "2026-11-26T23:33:46",
+  "serial_number": "05bed36cd6e68de54b4ec337060270209ca1",
+  "result_count": 3
+ }
+]

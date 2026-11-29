@@ -1,11 +1,20 @@
-# test_spiderfoot.py
-import pytest
+# test_spiderfoothelpers.py
+import errno
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import textwrap
+import threading
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from spiderfoot import SpiderFootHelpers
+from test import conftest
 
 
-@pytest.mark.usefixtures
 class TestSpiderFootHelpers(unittest.TestCase):
 
     def test_data_path_should_return_a_string(self):
@@ -19,6 +28,26 @@ class TestSpiderFootHelpers(unittest.TestCase):
     def test_log_path_should_return_a_string(self):
         log_path = SpiderFootHelpers.logPath()
         self.assertIsInstance(log_path, str)
+
+    def test_paths_follow_the_environment_and_default_to_the_home_directory(self):
+        with tempfile.TemporaryDirectory(dir=conftest.TEST_FOLDER) as tmp:
+            for name, func, default in (
+                ('SPIDERFOOT_DATA', SpiderFootHelpers.dataPath, '.spiderfoot/'),
+                ('SPIDERFOOT_CACHE', SpiderFootHelpers.cachePath, '.spiderfoot/cache'),
+                ('SPIDERFOOT_LOGS', SpiderFootHelpers.logPath, '.spiderfoot/logs'),
+            ):
+                with self.subTest(name=name):
+                    wanted = os.path.join(tmp, name.lower(), 'new')
+                    with mock.patch.dict(os.environ, {name: wanted}):
+                        self.assertEqual(wanted, func())
+                    self.assertTrue(os.path.isdir(wanted))
+
+                    # unset: under the home directory (here a scratch one)
+                    home = os.path.join(tmp, 'home')
+                    env = {k: v for k, v in os.environ.items() if k != name}
+                    with mock.patch.dict(os.environ, env, clear=True), \
+                            mock.patch('spiderfoot.helpers.Path.home', return_value=Path(home)):
+                        self.assertEqual(f"{home}/{default}", func())
 
     def test_target_type(self):
         target_type = SpiderFootHelpers.targetTypeFromString("0.0.0.0")
@@ -67,6 +96,29 @@ class TestSpiderFootHelpers(unittest.TestCase):
         self.assertIsInstance(base_url, str)
         self.assertEqual('http://localhost.local', base_url)
 
+    def test_url_base_dir_should_ignore_slashes_in_query_and_fragment(self):
+        cases = {
+            'https://spiderfoot.net/blog/index.php?id=1/2/3': 'https://spiderfoot.net/blog/',
+            'https://spiderfoot.net/blog/post.html#x/y': 'https://spiderfoot.net/blog/',
+            'https://spiderfoot.net/blog/?next=/a/b': 'https://spiderfoot.net/blog/',
+            'https://spiderfoot.net?next=/a/b': 'https://spiderfoot.net/',
+            'https://spiderfoot.net/a/b/c.html': 'https://spiderfoot.net/a/b/',
+        }
+        for url, expected in cases.items():
+            with self.subTest(url=url):
+                self.assertEqual(expected, SpiderFootHelpers.urlBaseDir(url))
+
+    def test_url_base_url_should_ignore_query_and_fragment(self):
+        cases = {
+            'https://SpiderFoot.net#x/y': 'https://spiderfoot.net',
+            'https://spiderfoot.net?next=/a': 'https://spiderfoot.net',
+            'https://spiderfoot.net:8443/a?b': 'https://spiderfoot.net',
+            'spiderfoot.net/a#b': 'spiderfoot.net',
+        }
+        for url, expected in cases.items():
+            with self.subTest(url=url):
+                self.assertEqual(expected, SpiderFootHelpers.urlBaseUrl(url))
+
     def test_dictionaryWordsFromWordlists_should_return_a_set(self):
         words = SpiderFootHelpers.dictionaryWordsFromWordlists()
         self.assertIsInstance(words, set)
@@ -84,6 +136,73 @@ class TestSpiderFootHelpers(unittest.TestCase):
     def test_humanNamesFromWordlists_argument_wordlists_missing_wordlist_should_raise_IOError(self):
         with self.assertRaises(IOError):
             SpiderFootHelpers.humanNamesFromWordlists(['does not exist'])
+
+    def test_turkishLower(self):
+        self.assertEqual('istanbul', SpiderFootHelpers.turkishLower('İSTANBUL'))
+        self.assertEqual('ışık', SpiderFootHelpers.turkishLower('IŞIK'))
+        self.assertEqual('ılgın ismail', SpiderFootHelpers.turkishLower('Ilgın İsmail'))
+        self.assertIsNone(SpiderFootHelpers.turkishLower(None))
+
+    def test_dictionaryWordsFromWordlists_includes_turkish_words(self):
+        words = SpiderFootHelpers.dictionaryWordsFromWordlists()
+        for word in ['örnek', 'iletişim', 'ıslak', 'kitap', 'olarak', 'haberler', 'hakkında']:
+            with self.subTest(word=word):
+                self.assertIn(word, words)
+        # English and the other default languages are still loaded
+        self.assertIn('example', words)
+        self.assertIn('beispiel', words)
+
+    def test_dictionaryWordsFromWordlists_turkish_words_match_however_the_caller_lowercases(self):
+        words = SpiderFootHelpers.dictionaryWordsFromWordlists(['turkish'])
+        for spelling in ['Islak', 'Irmak', 'İletişim', 'Örnek', 'Çerez']:
+            with self.subTest(spelling=spelling):
+                # Turkish rules, str.lower(), and str.lower() after folding "İ" to "I" (sfp_names)
+                self.assertIn(SpiderFootHelpers.turkishLower(spelling), words)
+                self.assertIn(spelling.lower(), words)
+                self.assertIn(spelling.replace('İ', 'I').lower(), words)
+        self.assertNotIn('example', words)
+
+    def test_dictionaryWordsFromWordlists_turkish_leaves_out_common_names(self):
+        # Most Turkish surnames are ordinary words; like the English list,
+        # which leaves out "smith", the Turkish list leaves out common names
+        # so that "Ayşe Yılmaz" can still be recognised as a name.
+        words = SpiderFootHelpers.dictionaryWordsFromWordlists(['turkish'])
+        for name in ['yılmaz', 'şahin', 'kaya', 'demir', 'çelik', 'deniz', 'çağla']:
+            with self.subTest(name=name):
+                self.assertNotIn(name, words)
+        # A rare surname that is a common word stays a dictionary word
+        self.assertIn('örnek', words)
+
+    def test_dictionaryWordsFromWordlists_turkish_does_not_hide_first_names(self):
+        # Loading Turkish must not make a first name from names.dict a
+        # dictionary word that the other default lists do not already make
+        # one; otherwise sfp_names stops reporting "Frank Miller" on English pages.
+        names = SpiderFootHelpers.humanNamesFromWordlists(['names'])
+        others = SpiderFootHelpers.dictionaryWordsFromWordlists(['english', 'german', 'french', 'spanish'])
+        turkish = SpiderFootHelpers.dictionaryWordsFromWordlists(['turkish'])
+        self.assertEqual(set(), (turkish & names) - others)
+
+        words = SpiderFootHelpers.dictionaryWordsFromWordlists()
+        for name in ['adam', 'alan', 'anne', 'frank', 'kim', 'martin', 'ray', 'sam', 'tim']:
+            with self.subTest(name=name):
+                self.assertIn(name, names)
+                self.assertNotIn(name, words)
+
+    def test_humanNamesFromWordlists_includes_turkish_first_names(self):
+        names = SpiderFootHelpers.humanNamesFromWordlists()
+        for name in ['Mehmet', 'Ayşe', 'Zeynep', 'Mustafa', 'Fatma', 'Göktuğ', 'Ömer', 'İbrahim', 'İsmail', 'Işıl', 'Ilgın', 'Azra']:
+            with self.subTest(name=name):
+                self.assertIn(SpiderFootHelpers.turkishLower(name), names)
+                self.assertIn(name.replace('İ', 'I').lower(), names)
+        # The existing list is still loaded
+        self.assertIn('aaron', names)
+
+    def test_turkish_wordlists_ship_with_readme(self):
+        from importlib import resources
+        readme = resources.files('spiderfoot.dicts.tr').joinpath('README.md').read_text(encoding='utf-8')
+        self.assertIn('Apache License', readme)
+        self.assertIn('CC0', readme)
+        self.assertTrue(resources.files('spiderfoot.dicts.tr').joinpath('LICENSE-Apache-2.0.txt').is_file())
 
     def test_usernamesFromWordlists_should_return_a_set(self):
         users = SpiderFootHelpers.usernamesFromWordlists()
@@ -121,19 +240,13 @@ class TestSpiderFootHelpers(unittest.TestCase):
         )
         self.assertIsInstance(graph_data, set)
 
-        self.assertEqual('TBD', 'TBD')
-
     def test_buildGraphGexf_should_return_bytes(self):
         gexf = SpiderFootHelpers.buildGraphGexf('test root', 'test title', [["test", "test", "test", "test", "test", "test", "test", "test", "test", "test", "test", "ENTITY", "test", "test", "test"]])
         self.assertIsInstance(gexf, bytes)
 
-        self.assertEqual('TBD', 'TBD')
-
     def test_buildGraphJson_should_return_a_string(self):
         json = SpiderFootHelpers.buildGraphJson('test root', [["test", "test", "test", "test", "test", "test", "test", "test", "test", "test", "test", "ENTITY", "test", "test", "test"]])
         self.assertIsInstance(json, str)
-
-        self.assertEqual('TBD', 'TBD')
 
     def test_dataParentChildToTree_invalid_data_type_should_return_TypeError(self):
         invalid_types = [None, "", bytes(), list(), int()]
@@ -219,6 +332,23 @@ class TestSpiderFootHelpers(unittest.TestCase):
         self.assertIn(("SHA256", sha256_hash), hashes)
         self.assertIn(("SHA512", sha512_hash), hashes)
 
+    def test_extractHashesFromText_should_refuse_0x_prefixed_values(self):
+        address = "5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
+        tx_hash = "88df016429689c079f3b2f6ad39fa052532c56795b733da78a91ebe6a713944b"
+        md5_hash = "e17cff4eb3e8fbe6ca3b83fb47532dba"
+
+        self.assertEqual([], SpiderFootHelpers.extractHashesFromText(f"to 0x{address} tx 0X{tx_hash} n=0x{md5_hash}"))
+
+        # The same value written bare is still a hash
+        self.assertEqual([("SHA1", address)], SpiderFootHelpers.extractHashesFromText(f"0x{address} sha1:{address}"))
+
+    def test_extractHashesFromText_should_find_hashes_separated_by_one_character(self):
+        md5_a = "e17cff4eb3e8fbe6ca3b83fb47532dba"
+        md5_b = "d98a9a02a99a9acd22d7653cbcc1f31f"
+        self.assertEqual([("MD5", md5_a), ("MD5", md5_b)], SpiderFootHelpers.extractHashesFromText(f"{md5_a}_{md5_b}"))
+        # Not part of a longer hex string
+        self.assertEqual([], SpiderFootHelpers.extractHashesFromText(f"{md5_a}ab"))
+
     def test_valid_email_should_return_a_boolean(self):
         invalid_types = [None, "", bytes(), list(), dict()]
         for invalid_type in invalid_types:
@@ -292,6 +422,110 @@ class TestSpiderFootHelpers(unittest.TestCase):
         self.assertIsInstance(country_name, str)
         self.assertEqual(country_name, "United States")
 
+    def test_countryCodes_keeps_the_names_existing_callers_use(self):
+        codes = SpiderFootHelpers.countryCodes()
+        self.assertEqual("Turkey", codes["TR"])
+        self.assertEqual("Czech Republic", codes["CZ"])
+        self.assertEqual("Macedonia", codes["MK"])
+        self.assertEqual("Swaziland", codes["SZ"])
+        self.assertEqual("Ivory Coast", codes["CI"])
+        self.assertEqual("Cape Verde", codes["CV"])
+
+    def test_countryNameAliases_map_to_names_in_countryCodes(self):
+        names = set(SpiderFootHelpers.countryCodes().values())
+        aliases = SpiderFootHelpers.countryNameAliases()
+        self.assertIsInstance(aliases, dict)
+        for alias, canonical in aliases.items():
+            with self.subTest(alias=alias):
+                self.assertIn(canonical, names)
+                self.assertNotIn(alias, names)
+
+    def test_countryNameFromName(self):
+        cases = {
+            "Türkiye": "Turkey",
+            "TÜRKİYE": "Turkey",
+            "turkiye": "Turkey",
+            "Turkey": "Turkey",
+            " Czechia ": "Czech Republic",
+            "North Macedonia": "Macedonia",
+            "Eswatini": "Swaziland",
+            "Côte d'Ivoire": "Ivory Coast",
+            "Côte d’Ivoire": "Ivory Coast",
+            "COTE D'IVOIRE": "Ivory Coast",
+            "Cabo Verde": "Cape Verde",
+            "Korea, Republic of": "South Korea",
+            "Viet  Nam": "Vietnam",
+            "united states of america": "United States",
+            # Geolocation database names
+            "The Netherlands": "Netherlands",
+            "Republic of Lithuania": "Lithuania",
+            "Hashemite Kingdom of Jordan": "Jordan",
+        }
+        for name, expected in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(expected, SpiderFootHelpers.countryNameFromName(name))
+
+        for invalid in [None, "", "Atlantis", "TR", 1]:
+            with self.subTest(name=invalid):
+                self.assertIsNone(SpiderFootHelpers.countryNameFromName(invalid))
+
+    def test_multiTenantHosts(self):
+        hosts = SpiderFootHelpers.multiTenantHosts()
+        self.assertIsInstance(hosts, frozenset)
+        for host in ["docs.google.com", "sites.google.com", "github.com", "bit.ly", "t.co", "dropbox.com", "forms.office.com", "qrco.de"]:
+            with self.subTest(host=host):
+                self.assertIn(host, hosts)
+        for host in hosts:
+            with self.subTest(host=host):
+                self.assertEqual(host, host.strip().lower())
+                self.assertFalse(host.startswith("www."))
+                self.assertNotIn("/", host)
+
+    def test_isMultiTenantHost(self):
+        for host in ["docs.google.com", "DOCS.GOOGLE.COM.", "www.dropbox.com", "https://bit.ly/3abc", "//t.co/x", "http://user@github.com:443/a"]:
+            with self.subTest(host=host):
+                self.assertTrue(SpiderFootHelpers.isMultiTenantHost(host))
+        for host in [None, "", "spiderfoot.net", "someone.github.io", "evil-docs.google.com.example", "google.com", 1,
+                     "http://[docs.google.com/x", "//[::1"]:
+            with self.subTest(host=host):
+                self.assertFalse(SpiderFootHelpers.isMultiTenantHost(host))
+
+    def test_accountSites(self):
+        sites = SpiderFootHelpers.accountSites()
+        self.assertEqual(("Steam", "gaming", "https://steamcommunity.com/id/{account}"), sites["steam"])
+        self.assertEqual(("Telegram", "social", "https://t.me/{account}"), sites["telegram"])
+        self.assertIsNone(sites["discord"][2])
+        self.assertIs(sites, SpiderFootHelpers.accountSites())
+        with self.assertRaises(TypeError):
+            sites["new"] = ("New", "social", None)
+        for key, (label, category, template) in sites.items():
+            with self.subTest(key=key):
+                self.assertTrue(label)
+                self.assertNotIn("(User)", label)
+                self.assertEqual(category, category.lower())
+                if template is not None:
+                    self.assertTrue(template.startswith("https://"))
+                    self.assertEqual(1, template.count("{account}"))
+
+    def test_accountEventData(self):
+        self.assertEqual("Steam (Category: gaming)\n<SFURL>https://steamcommunity.com/id/xpaw</SFURL>",
+                         SpiderFootHelpers.accountEventData("steam", "xpaw"))
+        # The name as looked up: case kept, percent-encoded
+        self.assertEqual("Telegram (Category: social)\n<SFURL>https://t.me/BotFather</SFURL>",
+                         SpiderFootHelpers.accountEventData("telegram", "BotFather"))
+        self.assertEqual("Steam (Category: gaming)\n<SFURL>https://steamcommunity.com/id/Bob%20Smith%2F%3F</SFURL>",
+                         SpiderFootHelpers.accountEventData("steam", "Bob Smith/?"))
+        self.assertEqual("Bluesky (Category: social)\n<SFURL>https://bsky.app/profile/alice.bsky.social</SFURL>",
+                         SpiderFootHelpers.accountEventData("bluesky", "alice"))
+        # No public profile page: the name, lower-cased
+        self.assertEqual("Discord (Category: social)\nUsername danny is registered (Discord has no public profile URL)",
+                         SpiderFootHelpers.accountEventData("discord", "Danny"))
+        with self.assertRaises(KeyError):
+            SpiderFootHelpers.accountEventData("myspace", "tom")
+        for name in ["", None, 42]:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                SpiderFootHelpers.accountEventData("steam", name)
+
     def test_countryNameFromTld_argument_tld_should_return_country_as_a_string(self):
         tlds = ['com', 'net', 'org', 'gov', 'mil']
         for tld in tlds:
@@ -305,6 +539,16 @@ class TestSpiderFootHelpers(unittest.TestCase):
         self.assertIsInstance(emails, list)
         self.assertIn('noreply@spiderfoot.net', emails)
         self.assertIn('user@spiderfoot.net', emails)
+
+    def test_extractEmailsFromText_should_strip_sentence_ending_full_stop(self):
+        emails = SpiderFootHelpers.extractEmailsFromText("Write to admin@spiderfoot.net. Or to support@spiderfoot.net.\nThanks")
+        self.assertEqual(['admin@spiderfoot.net', 'support@spiderfoot.net'], emails)
+
+        # An ellipsis may mean the address was cut short
+        self.assertEqual([], SpiderFootHelpers.extractEmailsFromText("contact admin@spiderfoot.ne..."))
+
+        # Dots inside the address are kept
+        self.assertEqual(['first.last@mail.spiderfoot.net'], SpiderFootHelpers.extractEmailsFromText("first.last@mail.spiderfoot.net."))
 
     def test_extractEmailsFromText_invalid_data_should_return_list(self):
         invalid_types = [None, "", bytes(), list(), dict()]
@@ -430,6 +674,47 @@ class TestSpiderFootHelpers(unittest.TestCase):
                 self.assertIsInstance(extract_ibans, list)
                 self.assertNotIn(iban, extract_ibans)
 
+    def test_extractIbansFromText_should_not_join_neighbouring_words(self):
+        cases = {
+            # Grouped IBAN followed by more words on the same line
+            "IBAN DE89 3704 0044 0532 0130 00 BIC COBADEFFXXX": ["DE89370400440532013000"],
+            "Hesap: TR33 0006 1005 1978 6457 8413 26 Şube: 1234": ["TR330006100519786457841326"],
+            # Compact IBAN right after a word and a space
+            "iban DE89370400440532013000 bic COBADEFFXXX": ["DE89370400440532013000"],
+            # Grouped with non-breaking spaces
+            "IBAN&nbsp;BE71&nbsp;0961&nbsp;2345&nbsp;6769 and GB82 WEST 1234 5698 7654 32":
+                ["BE71096123456769", "GB82WEST12345698765432"],
+            # Wrong check digits, even though the next group would make up the length
+            "IBAN DE89 3704 0044 0532 0130 01 BIC COBADEFFXXX": [],
+            # Inside a longer token
+            "xDE89370400440532013000": [],
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(expected, SpiderFootHelpers.extractIbansFromText(text))
+
+    def test_extractIbansFromText_should_find_lowercase_and_widely_spaced_ibans(self):
+        cases = {
+            "iban=de89370400440532013000&bic=cobadeffxxx": ["DE89370400440532013000"],
+            "iban: gb82 west 1234 5698 7654 32 thanks": ["GB82WEST12345698765432"],
+            "IBAN DE89  3704  0044  0532  0130  00   BIC COBADEFFXXX": ["DE89370400440532013000"],
+            "TR33 0006 1005 1978 6457 8413 26 ": ["TR330006100519786457841326"],
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(expected, SpiderFootHelpers.extractIbansFromText(text))
+
+    def test_extractIbansFromText_should_return_ibans_in_order_of_appearance_once(self):
+        text = "GB82WEST12345698765432, BE71 0961 2345 6769, GB82 WEST 1234 5698 7654 32"
+        self.assertEqual(["GB82WEST12345698765432", "BE71096123456769"], SpiderFootHelpers.extractIbansFromText(text))
+
+    def test_validIban(self):
+        self.assertTrue(SpiderFootHelpers.validIban("TR330006100519786457841326"))
+        self.assertTrue(SpiderFootHelpers.validIban("gb82west12345698765432"))
+        for invalid in [None, "", "TR33 0006 1005 1978 6457 8413 26", "TR330006100519786457841327", "ZZ21PACG0000000123456789", "DE8937040044053201300", 1234]:
+            with self.subTest(iban=invalid):
+                self.assertFalse(SpiderFootHelpers.validIban(invalid))
+
     def test_extractCreditCardsFromText_should_return_a_list(self):
         invalid_types = [None, "", bytes(), list(), dict()]
         for invalid_type in invalid_types:
@@ -440,6 +725,52 @@ class TestSpiderFootHelpers(unittest.TestCase):
         cards = SpiderFootHelpers.extractCreditCardsFromText("spiderfoot4111 1111 1111 1111spiderfoot")
         self.assertIsInstance(cards, list)
         self.assertEqual(["4111111111111111"], cards)
+
+    def test_extractCreditCardsFromText_should_find_grouped_and_compact_numbers(self):
+        dump = ('4242-4242-4242-4242|12/27|123\n'           # 4-4-4-4 with dashes, then expiry and CVV
+                '5555 5555 5555 4444 123 12/27\n'           # 4-4-4-4 followed by more digits
+                '3782 822463 10005\n'                       # Amex 4-6-5
+                '3056 930902 5904\n'                        # Diners 4-6-4
+                '6205 5000 0000 0000 004\n'                 # UnionPay 4-4-4-4-3
+                'visa 4242424242424242 again\n')            # compact, repeated
+        self.assertEqual(
+            ['4242424242424242', '5555555555554444', '378282246310005', '30569309025904', '6205500000000000004'],
+            SpiderFootHelpers.extractCreditCardsFromText(dump)
+        )
+
+    def test_extractCreditCardsFromText_should_not_join_neighbouring_numbers(self):
+        # Removing every space would make up the Luhn-valid Visa number 4111111111111111
+        self.assertEqual([], SpiderFootHelpers.extractCreditCardsFromText("order 4111 111 111 111 111 items"))
+        # 13-19 digits inside a longer number are not a card number
+        self.assertEqual([], SpiderFootHelpers.extractCreditCardsFromText("ref 94242424242424242"))
+
+    def test_extractCreditCardsFromText_should_ignore_numbers_outside_card_ranges(self):
+        # Luhn-valid, but a millisecond timestamp and an order number
+        self.assertEqual([], SpiderFootHelpers.extractCreditCardsFromText("created=1795931508018 order=1234567812345670"))
+        # Luhn-invalid
+        self.assertEqual([], SpiderFootHelpers.extractCreditCardsFromText("card 4242 4242 4242 4241 and 5555-5555-5555-4445"))
+        # All zeros
+        self.assertEqual([], SpiderFootHelpers.extractCreditCardsFromText("0000000000000000"))
+
+    def test_creditCardIssuerMatches(self):
+        self.assertTrue(SpiderFootHelpers.creditCardIssuerMatches('9792000000000001'))   # Troy
+        self.assertTrue(SpiderFootHelpers.creditCardIssuerMatches('2200000000000004'))   # Mir
+        self.assertTrue(SpiderFootHelpers.creditCardIssuerMatches('378282246310005'))    # Amex
+        self.assertFalse(SpiderFootHelpers.creditCardIssuerMatches('4242424242424'[:12] + '0' * 8))
+        self.assertFalse(SpiderFootHelpers.creditCardIssuerMatches('378282246310005' + '0'))
+        self.assertFalse(SpiderFootHelpers.creditCardIssuerMatches('1795931508018'))
+        self.assertFalse(SpiderFootHelpers.creditCardIssuerMatches('4242-4242-4242-4242'))
+        self.assertFalse(SpiderFootHelpers.creditCardIssuerMatches(None))
+        self.assertFalse(SpiderFootHelpers.creditCardIssuerMatches('\u00b2' * 16))
+
+    def test_validCreditCard(self):
+        self.assertTrue(SpiderFootHelpers.validCreditCard('4111111111111111'))
+        self.assertTrue(SpiderFootHelpers.validCreditCard('9792000000000003'))
+        # Non-ASCII digits: str.isdigit() accepts them, int() rejects some ('²')
+        for invalid in [None, '', '4111111111111112', '4111 1111 1111 1111', '411111111111', '1234567812345670', '0000000000000000',
+                        '4111111111111111\u00b2', '\u00b2' * 16, '\u0664' + '\u0661' * 15]:
+            with self.subTest(number=invalid):
+                self.assertFalse(SpiderFootHelpers.validCreditCard(invalid))
 
     def test_sslDerToPem_should_return_a_certificate_as_a_string(self):
         pem = SpiderFootHelpers.sslDerToPem(
@@ -466,6 +797,26 @@ class TestSpiderFootHelpers(unittest.TestCase):
         self.assertIn("https://example.spiderfoot.net/path", urls)
         self.assertIn("http://example.spiderfoot.net:1337/path", urls)
 
+    def test_extractUrlsFromText_should_trim_trailing_punctuation(self):
+        cases = {
+            # String literals in source code
+            "url = 'https://spiderfoot.net/download/';": "https://spiderfoot.net/download/",
+            "fetch('https://spiderfoot.net/api/v1/scan'),": "https://spiderfoot.net/api/v1/scan",
+            # Prose and Markdown
+            "See https://spiderfoot.net/docs/install.": "https://spiderfoot.net/docs/install",
+            "(see https://spiderfoot.net/a/b), then": "https://spiderfoot.net/a/b",
+            "[docs](https://spiderfoot.net/docs/);": "https://spiderfoot.net/docs/",
+            "Hosts: https://spiderfoot.net/x:": "https://spiderfoot.net/x",
+            # A ')' closing a '(' inside the URL is part of it
+            "https://en.wikipedia.org/wiki/Example_(disambiguation).": "https://en.wikipedia.org/wiki/Example_(disambiguation)",
+            "(https://en.wikipedia.org/wiki/Example_(disambiguation))": "https://en.wikipedia.org/wiki/Example_(disambiguation)",
+            # Punctuation inside the URL is kept
+            "https://spiderfoot.net/a;b,c/d.html?x=1": "https://spiderfoot.net/a;b,c/d.html",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual([expected], SpiderFootHelpers.extractUrlsFromText(text))
+
     def test_extractUrlsFromRobotsTxt_should_return_list(self):
         invalid_types = [None, "", bytes(), list(), dict()]
         for invalid_type in invalid_types:
@@ -480,6 +831,60 @@ class TestSpiderFootHelpers(unittest.TestCase):
         robots_txt = SpiderFootHelpers.extractUrlsFromRobotsTxt("disallow: /disallowed/path\n")
         self.assertIsInstance(robots_txt, list)
         self.assertIn("/disallowed/path", robots_txt)
+
+    def test_extractUrlsFromRobotsTxt_should_honour_user_agent_groups(self):
+        robots = (
+            "# Block one named crawler completely\n"
+            "User-agent: GPTBot\n"
+            "Disallow: /\n"
+            "\n"
+            "User-agent: Googlebot\n"
+            "User-agent: Bingbot\n"
+            "Disallow: /search\n"
+            "\n"
+            "Sitemap: https://spiderfoot.net/sitemap.xml\n"
+            "User-agent: *\n"
+            "Disallow: /private/  # members only\n"
+            "Allow: /private/public\n"
+            "Disallow:\n"
+            "Disallow: /tmp\n"
+        )
+        self.assertEqual(["/private/", "/tmp"], SpiderFootHelpers.extractUrlsFromRobotsTxt(robots))
+
+        # A group for SpiderFoot replaces the "*" group
+        self.assertEqual(["/admin"], SpiderFootHelpers.extractUrlsFromRobotsTxt(robots + "\nuser-agent: spiderfoot/4.0\ndisallow: /admin\n"))
+
+        # Or for the product token of the User-Agent SpiderFoot sends
+        from spiderfoot.config import DEFAULT_USER_AGENT
+        product = DEFAULT_USER_AGENT.split("/")[0]
+        robots_for_product = f"User-agent: *\nDisallow: /a\nUser-agent: {product}\nDisallow: /\n"
+        self.assertEqual(["/"], SpiderFootHelpers.extractUrlsFromRobotsTxt(robots_for_product, DEFAULT_USER_AGENT))
+        self.assertEqual(["/a"], SpiderFootHelpers.extractUrlsFromRobotsTxt(robots_for_product))
+
+        # A matching group with no Disallow lines allows everything
+        self.assertEqual([], SpiderFootHelpers.extractUrlsFromRobotsTxt("User-agent: *\nDisallow: /\n\nUser-agent: SpiderFoot\nAllow: /\n"))
+
+        # No group for SpiderFoot or "*": nothing is disallowed
+        self.assertEqual([], SpiderFootHelpers.extractUrlsFromRobotsTxt("User-agent: GPTBot\nDisallow: /\n"))
+
+        # Byte order mark and CRLF line endings
+        self.assertEqual(["/x"], SpiderFootHelpers.extractUrlsFromRobotsTxt("﻿User-agent: *\r\nDisallow: /x\r\n"))
+
+        # Every group naming us counts, case-insensitively; groups for others never do
+        merged = ("User-agent: *\nDisallow: /a\nUser-agent: spiderfoot\nDisallow: /b\n\n"
+                  "User-agent: Other\nDisallow: /c\nUser-agent: SPIDERFOOT\nDisallow: /d\n")
+        self.assertEqual(["/b", "/d"], SpiderFootHelpers.extractUrlsFromRobotsTxt(merged))
+
+        # Any other line ends a group's User-agent list, so a later agent starts a group of its own
+        delayed = "User-agent: *\nCrawl-delay: 5\nUser-agent: ExampleCrawler\nDisallow: /x\n"
+        self.assertEqual([], SpiderFootHelpers.extractUrlsFromRobotsTxt(delayed))
+        self.assertEqual(["/x"], SpiderFootHelpers.extractUrlsFromRobotsTxt(delayed, "ExampleCrawler/1.0 (+https://example.org)"))
+
+        # Only the product token is compared, and a blank User-Agent is the same as none
+        tokens = "User-agent: mozilla\nDisallow: /m\nUser-agent: *\nDisallow: /s\n"
+        self.assertEqual(["/m"], SpiderFootHelpers.extractUrlsFromRobotsTxt(tokens, DEFAULT_USER_AGENT))
+        self.assertEqual(["/s"], SpiderFootHelpers.extractUrlsFromRobotsTxt(tokens, "ExampleCrawler/1.0"))
+        self.assertEqual(["/s"], SpiderFootHelpers.extractUrlsFromRobotsTxt(tokens, "  "))
 
     def test_sanitise_input(self):
         safe = SpiderFootHelpers.sanitiseInput("example-string")
@@ -505,3 +910,298 @@ class TestSpiderFootHelpers(unittest.TestCase):
         safe = SpiderFootHelpers.sanitiseInput("12")
         self.assertIsInstance(safe, bool)
         self.assertFalse(safe)
+
+    def test_csv_cell_neutralises_formulas_and_keeps_plain_numbers(self):
+        cases = {
+            '=1+1': "'=1+1", '+1+1': "'+1+1", '-2+3': "'-2+3", '@SUM(A1)': "'@SUM(A1)", '\tx': "'\tx", '\rx': "'\rx",
+            '- 5': "'- 5", '-': "'-", '-5': '-5', '+3.25': '+3.25', '-1.5e3': '-1.5e3', '.5': '.5', '': '',
+            'a=b': 'a=b', "'=1": "'=1", '-١': "'-١", '+１': "'+１",
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(SpiderFootHelpers.csvCell(value), expected)
+        for value in (0, -5, 2.5, None, b'=1'):
+            self.assertEqual(SpiderFootHelpers.csvCell(value), value)
+
+    def test_csv_cell_is_the_rule_of_the_web_ui_and_of_sf_py(self):
+        """sfwebui's CSV exports and sfp__stor_stdout (sf.py -o csv) share one rule; a module never imports sfwebui."""
+        import modules.sfp__stor_stdout
+        import sfwebui
+        self.assertIs(sfwebui.csv_cell, SpiderFootHelpers.csvCell)
+        with open(modules.sfp__stor_stdout.__file__, encoding="utf-8") as f:
+            source = f.read()
+        self.assertIn("SpiderFootHelpers.csvCell", source)
+        self.assertNotIn("sfwebui", source)
+
+
+class TestOfflineTestSupport(unittest.TestCase):
+    """test/conftest.py: tests read no list from the internet and keep out of ~/.spiderfoot."""
+
+    def setUp(self):
+        with open(conftest.PUBLIC_SUFFIX_LIST, encoding='utf-8') as fp:
+            self.tld_data = fp.read()
+
+    def test_spiderfoot_paths_are_this_test_process_own(self):
+        home = os.path.join(str(Path.home()), '.spiderfoot')
+        for name, func in (('SPIDERFOOT_DATA', SpiderFootHelpers.dataPath),
+                           ('SPIDERFOOT_CACHE', SpiderFootHelpers.cachePath),
+                           ('SPIDERFOOT_LOGS', SpiderFootHelpers.logPath)):
+            with self.subTest(name=name):
+                path = func()
+                self.assertEqual(os.environ[name], path)
+                self.assertTrue(path.startswith(conftest.TEST_FOLDER + os.sep), path)
+                self.assertFalse(path.startswith(home), path)
+        self.assertEqual(conftest.TEST_FOLDER, os.path.dirname(conftest.TEST_DATABASE))
+
+    def test_default_test_options_read_the_bundled_tld_list(self):
+        from sflib import SpiderFoot
+
+        opts = conftest.default_test_options()
+        self.assertEqual('@' + conftest.PUBLIC_SUFFIX_LIST, opts['_internettlds'])
+        sf = SpiderFoot(opts)
+        self.assertEqual(self.tld_data, sf.optValueToData(opts['_internettlds']))
+
+        # the trimmed list records where it came from
+        self.assertIn('// Source: https://publicsuffix.org/list/public_suffix_list.dat', self.tld_data)
+        self.assertRegex(self.tld_data, r'// VERSION: \d{4}-\d\d-\d\d')
+        self.assertRegex(self.tld_data, r'// Fetched: \d{4}-\d\d-\d\d')
+
+        # and keeps the suffixes tests use, in the sections SpiderFoot parses
+        tlds = self.tld_data.splitlines()
+        for domain in ('spiderfoot.net', 'example.com', 'example.org', 'example.io', 'example.co.uk',
+                       'example.com.tr', 'example.gov.tr', 'github.io'):
+            with self.subTest(domain=domain):
+                self.assertTrue(sf.isDomain(domain, tlds))
+        self.assertEqual('example.co.uk', sf.hostDomain('www.example.co.uk', tlds))
+        self.assertEqual('example.com.tr', sf.hostDomain('a.b.example.com.tr', tlds))
+        self.assertFalse(sf.isDomain('spiderfoot.not_a_tld', tlds))
+        private = self.tld_data.split('===BEGIN PRIVATE DOMAINS===')[1].splitlines()
+        self.assertIn('github.io', private)
+
+    def test_this_process_cache_holds_the_bundled_tld_list(self):
+        from sflib import SpiderFoot
+
+        hours = conftest.default_test_options()['_internettlds_cache']
+        self.assertEqual(self.tld_data, SpiderFoot({}).cacheGet('internet_tlds', hours))
+
+    def test_seed_offline_cache_writes_what_the_scanner_reads(self):
+        from sflib import SpiderFoot
+
+        before = os.environ['SPIDERFOOT_CACHE']
+        own = sorted(os.listdir(before))
+        with tempfile.TemporaryDirectory(dir=conftest.TEST_FOLDER) as tmp:
+            cache_dir = os.path.join(tmp, 'not', 'yet', 'made')
+            self.assertEqual(cache_dir, conftest.seed_offline_cache(cache_dir))
+            self.assertEqual(before, os.environ['SPIDERFOOT_CACHE'])
+            self.assertEqual(1, len(os.listdir(cache_dir)))
+
+            # read back as sfscan.py does: cacheGet("internet_tlds", _internettlds_cache)
+            hours = conftest.default_test_options()['_internettlds_cache']
+            with mock.patch.dict(os.environ, {'SPIDERFOOT_CACHE': cache_dir}):
+                self.assertEqual(self.tld_data, SpiderFoot({}).cacheGet('internet_tlds', hours))
+        # this process's own cache was not touched
+        self.assertEqual(own, sorted(os.listdir(before)))
+
+    def test_seed_offline_cache_leaves_other_threads_and_the_environment_alone(self):
+        """A web UI or scanner thread of this process keeps its own cache while a test seeds another."""
+        from sflib import SpiderFoot
+
+        own = os.environ['SPIDERFOOT_CACHE']
+        seen = {}
+        cachePut = SpiderFoot.cachePut
+
+        def put(sf, label, data):
+            other = threading.Thread(target=lambda: seen.setdefault('other thread', SpiderFootHelpers.cachePath()))
+            other.start()
+            other.join(10)
+            seen['seeding thread'] = SpiderFootHelpers.cachePath()
+            seen['environment'] = os.environ['SPIDERFOOT_CACHE']
+            return cachePut(sf, label, data)
+
+        with tempfile.TemporaryDirectory(dir=conftest.TEST_FOLDER) as tmp, \
+                mock.patch.object(SpiderFoot, 'cachePut', put):
+            conftest.seed_offline_cache(tmp)
+            self.assertEqual(1, len(os.listdir(tmp)))
+        self.assertEqual({'other thread': own, 'seeding thread': tmp, 'environment': own}, seen)
+        self.assertEqual(own, SpiderFootHelpers.cachePath())
+
+    def test_offline_guard_layers(self):
+        root = os.path.dirname(os.path.dirname(conftest.__file__))
+        for layer, guarded in (('unit', True), ('unit/modules', True), ('unit/mcp', True), ('integration', True),
+                               ('integration/modules', False), ('live', False), ('acceptance', False)):
+            with self.subTest(layer=layer):
+                path = os.path.join(root, 'test', *layer.split('/'), 'test_x.py')
+                self.assertEqual(guarded, conftest._offline_layer(path))
+
+    def test_offline_guard_allows_loopback_and_blocks_the_rest(self):
+        check = conftest.offline_guard.check
+        with socket.socket(socket.AF_INET) as v4, socket.socket(socket.AF_INET6) as v6:
+            for event, args in (
+                ('socket.connect', (v4, ('127.0.0.1', 5001))),
+                ('socket.connect', (v4, ('127.10.0.1', 80))),
+                ('socket.connect', (v4, ('localhost', 80))),
+                ('socket.connect', (v4, ('0.0.0.0', 80))),
+                ('socket.connect', (v6, ('::1', 80, 0, 0))),
+                ('socket.connect', (v6, ('::ffff:127.0.0.1', 80, 0, 0))),
+                ('socket.sendto', (v4, ('127.0.0.1', 5353))),
+                ('socket.getaddrinfo', ('localhost', 80, 0, 0, 0)),
+                ('socket.getaddrinfo', ('LocalHost.', 80, 0, 0, 0)),
+                ('socket.getaddrinfo', (None, 80, 0, 0, 0)),
+                ('socket.getaddrinfo', (b'127.0.0.1', 80, 0, 0, 0)),
+                # a numeric address needs no lookup; connecting to it is checked
+                ('socket.getaddrinfo', ('192.0.2.1', 80, 0, 0, 0)),
+                ('socket.gethostbyname', ('localhost',)),
+                ('socket.gethostbyaddr', ('127.0.0.1',)),
+                ('socket.gethostbyaddr', ('::ffff:127.0.0.1',)),
+                ('socket.getnameinfo', (('::1', 80), 0)),
+                ('socket.bind', (v4, ('0.0.0.0', 0))),
+            ):
+                with self.subTest(event=event, target=args[1] if isinstance(args[0], socket.socket) else args[0]):
+                    self.assertIsNone(check(event, args))
+
+            for event, args, error in (
+                ('socket.connect', (v4, ('192.0.2.1', 443)), OSError),
+                ('socket.connect', (v4, ('example.org', 443)), OSError),
+                ('socket.connect', (v6, ('2001:db8::1', 443, 0, 0)), OSError),
+                # DNS through a loopback stub resolver still asks the internet
+                ('socket.sendto', (v4, ('127.0.0.53', 53)), OSError),
+                ('socket.sendto', (v4, ('192.0.2.53', 53)), OSError),
+                ('socket.getaddrinfo', ('example.org', 443, 0, 0, 0), socket.gaierror),
+                ('socket.gethostbyname', ('one.one.one.one',), socket.gaierror),
+                # glibc asks the DNS server for these unless the hosts file
+                # or a local resolver answers them: online on some machines only
+                ('socket.getaddrinfo', ('api.localhost', 80, 0, 0, 0), socket.gaierror),
+                ('socket.getaddrinfo', ('localhost.localdomain', 80, 0, 0, 0), socket.gaierror),
+                ('socket.gethostbyname', ('ip6-localhost',), socket.gaierror),
+                ('socket.connect', (v4, ('app.localhost', 80)), OSError),
+                ('socket.gethostbyaddr', ('1.1.1.1',), socket.herror),
+                # a PTR query unless the hosts file names the address
+                ('socket.gethostbyaddr', ('127.0.0.5',), socket.herror),
+                ('socket.gethostbyaddr', ('0.0.0.0',), socket.herror),
+                ('socket.getnameinfo', (('192.0.2.1', 80), 0), socket.herror),
+            ):
+                with self.subTest(event=event, target=args[1] if isinstance(args[0], socket.socket) else args[0]):
+                    found = check(event, args)
+                    self.assertIsNotNone(found)
+                    self.assertIsInstance(found[1], error)
+                    self.assertIn('SF_OFFLINE=1 blocked', str(found[1]))
+                    if event == 'socket.connect':
+                        self.assertEqual(errno.ENETUNREACH, found[1].errno)
+
+        with socket.socket(socket.AF_UNIX) as unix:
+            self.assertIsNone(check('socket.connect', (unix, '/run/example.sock')))
+
+    def test_offline_guard_env(self):
+        with mock.patch.object(conftest, 'OFFLINE', False):
+            self.assertEqual({}, conftest.offline_guard_env())
+        env = {'SF_OFFLINE': '1', 'SF_OFFLINE_REPORT': '/tmp/reports', 'PYTHONPATH': conftest.OFFLINE_GUARD_DIR}
+        with mock.patch.object(conftest, 'OFFLINE', True), mock.patch.dict(os.environ, env):
+            self.assertEqual(env, conftest.offline_guard_env())
+
+    def test_offline_guard_covers_python_child_processes(self):
+        """A process started from a test imports the guard through PYTHONPATH and reports what it blocked."""
+        probe = textwrap.dedent("""\
+            import socket
+            try:
+                socket.getaddrinfo('offline-guard-check.invalid', 443)
+            except OSError as e:
+                print(e)
+            with socket.socket() as server:
+                server.bind(('127.0.0.1', 0))
+                server.listen(1)
+                socket.create_connection(('127.0.0.1', server.getsockname()[1]), timeout=5).close()
+            print('loopback ok')
+            """)
+        with tempfile.TemporaryDirectory(dir=conftest.TEST_FOLDER) as tmp:
+            env = dict(os.environ, SF_OFFLINE='1', PYTHONPATH=conftest.OFFLINE_GUARD_DIR, SF_OFFLINE_REPORT=tmp)
+            res = subprocess.run([sys.executable, '-c', probe], env=env, capture_output=True, text=True, timeout=60)
+            reports = os.listdir(tmp)
+            self.assertEqual(1, len(reports), res.stdout + res.stderr)
+            with open(os.path.join(tmp, reports[0]), encoding='utf-8') as fp:
+                report = fp.read()
+
+        self.assertEqual(0, res.returncode, res.stderr)
+        self.assertIn("SF_OFFLINE=1 blocked socket.getaddrinfo of 'offline-guard-check.invalid'", res.stdout)
+        self.assertIn('loopback ok', res.stdout)
+        self.assertEqual(1, len(report.splitlines()))
+        self.assertIn("socket.getaddrinfo 'offline-guard-check.invalid' (child process", report)
+        self.assertIn('python -c', report)
+
+    def test_offline_guard_fails_a_test_that_leaves_the_machine(self):
+        """Run pytest on a small test tree with SF_OFFLINE=1, as CI does."""
+        root = os.path.dirname(os.path.dirname(conftest.__file__))
+        with tempfile.TemporaryDirectory(dir=conftest.TEST_FOLDER) as tmp:
+            for sub in ('unit', 'live'):
+                os.makedirs(os.path.join(tmp, 'test', sub))
+            with open(os.path.join(tmp, 'test', 'conftest.py'), 'w') as fp:
+                fp.write('from test.conftest import *  # noqa: F401,F403\n')
+            with open(os.path.join(tmp, 'test', 'unit', 'test_guarded.py'), 'w') as fp:
+                fp.write(textwrap.dedent("""\
+                    import socket
+                    import subprocess
+                    import sys
+
+
+                    def test_lookup_error_swallowed():
+                        try:
+                            socket.getaddrinfo('offline-guard-check.invalid', 443)
+                        except OSError as e:
+                            assert 'SF_OFFLINE=1 blocked' in str(e)
+
+
+                    def test_loopback():
+                        with socket.socket() as server:
+                            server.bind(('127.0.0.1', 0))
+                            server.listen(1)
+                            socket.create_connection(('localhost', server.getsockname()[1]), timeout=5).close()
+
+
+                    def test_lookup_in_a_child_process():
+                        code = ("import socket\\n"
+                                "try:\\n"
+                                "    socket.getaddrinfo('child-guard-check.invalid', 443)\\n"
+                                "except OSError:\\n"
+                                "    pass\\n")
+                        subprocess.run([sys.executable, '-c', code], check=True, timeout=60)
+
+
+                    def test_request_through_an_inherited_proxy():
+                        # without the guard dropping the caller's proxy settings, this
+                        # would only connect to the proxy on loopback, and pass
+                        import requests
+                        try:
+                            requests.get('http://proxy-guard-check.invalid/', timeout=5)
+                        except requests.RequestException:
+                            pass
+                    """))
+            with open(os.path.join(tmp, 'test', 'live', 'test_live_unguarded.py'), 'w') as fp:
+                fp.write(textwrap.dedent("""\
+                    from test import conftest
+
+
+                    def test_live_layer_is_not_guarded():
+                        assert conftest.OFFLINE
+                        assert conftest._OfflineState.nodeid is None
+                    """))
+
+            # a proxy on loopback in the caller's environment, as behind a local proxy
+            proxy = 'http://127.0.0.1:9'
+            env = dict(os.environ, SF_OFFLINE='1', PYTHONPATH=root, HTTP_PROXY=proxy, https_proxy=proxy, ALL_PROXY=proxy)
+            env.pop('PYTEST_XDIST_WORKER', None)
+            env.pop('PYTEST_ADDOPTS', None)
+            res = subprocess.run(
+                [sys.executable, '-m', 'pytest', '-p', 'no:cacheprovider', '-p', 'no:xdist', '-q', '-rA', 'test'],
+                cwd=tmp, env=env, capture_output=True, text=True, timeout=120,
+            )
+
+        out = res.stdout + res.stderr
+        self.assertEqual(1, res.returncode, out)
+        self.assertIn('FAILED test/unit/test_guarded.py::test_lookup_error_swallowed', out)
+        self.assertIn("socket.getaddrinfo 'offline-guard-check.invalid' (thread MainThread)", out)
+        self.assertIn('FAILED test/unit/test_guarded.py::test_lookup_in_a_child_process', out)
+        self.assertIn("socket.getaddrinfo 'child-guard-check.invalid' (child process", out)
+        self.assertIn('FAILED test/unit/test_guarded.py::test_request_through_an_inherited_proxy', out)
+        self.assertIn("socket.getaddrinfo 'proxy-guard-check.invalid' (thread MainThread)", out)
+        self.assertIn('PASSED test/unit/test_guarded.py::test_loopback', out)
+        self.assertIn('PASSED test/live/test_live_unguarded.py::test_live_layer_is_not_guarded', out)
+        self.assertIn('3 failed, 2 passed', out)

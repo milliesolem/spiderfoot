@@ -11,10 +11,9 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import html
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -31,10 +30,9 @@ class sfp_ahmia(SpiderFootPlugin):
             'website': "https://ahmia.fi/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://ahmia.fi/documentation/",
-                "https://github.com/ahmia/",
-                "http://msydqstlz2kzerdg.onion/",
-                "https://ahmia.fi/stats"
+                "https://ahmia.fi/about/",
+                "https://github.com/ahmia/ahmia-site",
+                "http://juhanurmihxlp77nkq76byazcldy2hlmovfu2epvl5ankdibsot4csyd.onion/"
             ],
             'favIcon': "https://ahmia.fi/static/images/favicon.ico",
             'logo': "https://ahmia.fi/static/images/ahmiafi_black.png",
@@ -62,10 +60,12 @@ class sfp_ahmia(SpiderFootPlugin):
     }
 
     results = None
+    searchToken = None
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.searchToken = None
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -77,6 +77,82 @@ class sfp_ahmia(SpiderFootPlugin):
     # What events this module produces
     def producedEvents(self):
         return ["DARKNET_MENTION_URL", "DARKNET_MENTION_CONTENT"]
+
+    def getSearchToken(self):
+        """Read the hidden field Ahmia's search form carries.
+
+        Searches without it are redirected back to the front page. Its name
+        and value are random and rotate, so they are scraped, not hard coded.
+
+        Returns:
+            dict: hidden field name -> value, or None
+        """
+        res = self.sf.fetchUrl(
+            "https://ahmia.fi/",
+            useragent=self.opts['_useragent'],
+            timeout=15
+        )
+
+        if not res or res['code'] != "200" or not res['content']:
+            self.error("Unable to fetch the Ahmia front page.")
+            return None
+
+        return self.parseSearchToken(res['content'])
+
+    def parseSearchToken(self, content):
+        form = re.search(r'<form[^>]*id="searchForm".*?</form>', content, re.IGNORECASE | re.DOTALL)
+        if not form:
+            return None
+
+        token = dict()
+        for field in re.findall(r'<input[^>]*type="hidden"[^>]*>', form.group(0), re.IGNORECASE):
+            name = re.search(r'name="([^"]+)"', field)
+            value = re.search(r'value="([^"]*)"', field)
+            if name and value:
+                token[html.unescape(name.group(1))] = html.unescape(value.group(1))
+
+        return token or None
+
+    def search(self, qry):
+        """Search Ahmia, fetching a fresh form token when the current one is refused.
+
+        Returns:
+            str: the results page, or None
+        """
+        for attempt in range(2):
+            if not self.searchToken:
+                self.searchToken = self.getSearchToken()
+                if not self.searchToken:
+                    self.error("Unable to find the Ahmia search form token.")
+                    return None
+
+            params = urllib.parse.urlencode({'q': qry, **self.searchToken})
+            res = self.sf.fetchUrl(
+                f"https://ahmia.fi/search/?{params}",
+                useragent=self.opts['_useragent'],
+                timeout=15
+            )
+
+            if not res or not res['content']:
+                return None
+
+            # A refused token redirects to the front page.
+            if "/search/" not in urllib.parse.urlparse(res.get('realurl') or '').path:
+                self.debug("Ahmia refused the search form token, fetching a new one.")
+                self.searchToken = None
+                continue
+
+            if res['code'] != "200":
+                self.error(f"Unexpected HTTP {res['code']} from the Ahmia search.")
+                return None
+
+            # Every results page carries the current token for the next search.
+            self.searchToken = self.parseSearchToken(res['content']) or self.searchToken
+
+            return res['content']
+
+        self.error("Ahmia refused the search, the search form may have changed.")
+        return None
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -95,21 +171,7 @@ class sfp_ahmia(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        params = urllib.parse.urlencode({
-            'q': eventData
-        })
-
-        data = self.sf.fetchUrl(
-            f"https://ahmia.fi/search/?{params}",
-            useragent=self.opts['_useragent'],
-            timeout=15
-        )
-
-        if not data:
-            self.info(f"No results for {eventData} returned from Ahmia.fi.")
-            return
-
-        content = data.get('content')
+        content = self.search(eventData)
 
         if not content:
             self.info(f"No results for {eventData} returned from Ahmia.fi.")
@@ -126,6 +188,8 @@ class sfp_ahmia(SpiderFootPlugin):
         for link in links:
             if self.checkForStop():
                 return
+
+            link = html.unescape(link)
 
             if link in self.results:
                 continue
@@ -149,7 +213,7 @@ class sfp_ahmia(SpiderFootPlugin):
                 verify=False
             )
 
-            if res['content'] is None:
+            if not res or res['content'] is None:
                 self.debug(f"Ignoring {link} as no data returned")
                 continue
 
@@ -160,12 +224,9 @@ class sfp_ahmia(SpiderFootPlugin):
             evt = SpiderFootEvent("DARKNET_MENTION_URL", link, self.__name__, event)
             self.notifyListeners(evt)
 
-            try:
-                startIndex = res['content'].index(eventData) - 120
-                endIndex = startIndex + len(eventData) + 240
-            except Exception:
-                self.debug(f"String '{eventData}' not found in content.")
-                continue
+            index = res['content'].index(eventData)
+            startIndex = max(0, index - 120)
+            endIndex = index + len(eventData) + 120
 
             wdata = res['content'][startIndex:endIndex]
             evt = SpiderFootEvent("DARKNET_MENTION_CONTENT", f"...{wdata}...", self.__name__, evt)

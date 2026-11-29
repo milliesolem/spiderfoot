@@ -10,11 +10,10 @@
 # -------------------------------------------------------------------------------
 
 import base64
+import binascii
 import datetime
 import json
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -29,7 +28,7 @@ class sfp_wigle(SpiderFootPlugin):
         'categories': ["Secondary Networks"],
         'dataSource': {
             'website': "https://wigle.net/",
-            'model': "FREE_AUTH_UNLIMITED",
+            'model': "FREE_AUTH_LIMITED",
             'references': [
                 "https://api.wigle.net/",
                 "https://api.wigle.net/swagger"
@@ -45,7 +44,8 @@ class sfp_wigle(SpiderFootPlugin):
             'logo': "https://wigle.net/images/planet-bubble.png",
             'description': "We consolidate location and information of wireless networks world-wide to a central database, "
             "and have user-friendly desktop and web applications that can map, "
-            "query and update the database via the web.",
+            "query and update the database via the web.\n"
+            "The number of daily API queries allowed per user is throttled based on history and participation.",
         }
     }
 
@@ -89,20 +89,55 @@ class sfp_wigle(SpiderFootPlugin):
     def producedEvents(self):
         return ["WIFI_ACCESS_POINT"]
 
+    def parseCoordinates(self, coords: str):
+        """Parse a PHYSICAL_COORDINATES value ("lat,long") into floats.
+
+        Args:
+            coords (str): coordinates
+
+        Returns:
+            tuple: (latitude, longitude), or None if they are not valid
+        """
+        try:
+            lat, lon = (float(c) for c in coords.replace(" ", "").split(","))
+        except (ValueError, AttributeError):
+            return None
+
+        if not -90 <= lat <= 90 or not -180 <= lon <= 180:
+            return None
+
+        return lat, lon
+
     def getnetworks(self, coords):
+        try:
+            variance = float(self.opts['variance'])
+        except (TypeError, ValueError):
+            variance = 0.01
+        # WiGLE only accepts a variance between 0.001 and 0.2
+        variance = min(max(variance, 0.001), 0.2)
+
+        lat, lon = coords
+
+        # Search the box around the coordinates, nearest networks first.
+        # 'onlymine' is left out on purpose: WiGLE treats any value, even
+        # "false", as a request for the caller's own networks only.
         params = {
-            'onlymine': 'false',
-            'latrange1': str(coords[0]),
-            'latrange2': str(coords[0]),
-            'longrange1': str(coords[1]),
-            'longrange2': str(coords[1]),
-            'freenet': 'false',
-            'paynet': 'false',
-            'variance': self.opts['variance']
+            'latrange1': f"{max(lat - variance, -90):.6f}",
+            'latrange2': f"{min(lat + variance, 90):.6f}",
+            'longrange1': f"{max(lon - variance, -180):.6f}",
+            'longrange2': f"{min(lon + variance, 180):.6f}",
+            'closestLat': str(lat),
+            'closestLong': str(lon)
         }
 
-        if self.opts['days_limit'] != "0":
-            dt = datetime.datetime.now() - datetime.timedelta(days=int(self.opts['days_limit']))
+        try:
+            days_limit = int(self.opts['days_limit'])
+        except (TypeError, ValueError):
+            self.error(f"Invalid days_limit '{self.opts['days_limit']}', expected a number of days; not limiting by age.")
+            days_limit = 0
+
+        if days_limit > 0:
+            dt = datetime.datetime.now() - datetime.timedelta(days=days_limit)
             date_calc = dt.strftime("%Y%m%d")
             params['lastupdt'] = date_calc
 
@@ -118,28 +153,52 @@ class sfp_wigle(SpiderFootPlugin):
             headers=hdrs
         )
 
+        if res['code'] == "401":
+            self.error("WiGLE rejected the API key (HTTP 401).")
+            self.errorState = True
+            return None
+
+        # Only look for the limit message outside a successful search: a 200
+        # body also carries SSIDs, which anyone can set to "too many queries".
+        if res['code'] == "429" or (res['code'] != "200" and "too many queries" in (res['content'] or '')):
+            self.error("Wigle.net query limit reached for the day.")
+            self.errorState = True
+            return None
+
         if res['code'] == "404" or not res['content']:
             return None
 
-        if "too many queries" in res['content']:
-            self.error("Wigle.net query limit reached for the day.")
+        if res['code'] != "200":
+            self.error(f"Unexpected HTTP response code {res['code']} from WiGLE.")
             return None
 
         ret = list()
         try:
             info = json.loads(res['content'])
-
-            if len(info.get('results', [])) == 0:
-                return None
-
-            for r in info['results']:
-                if None not in [r['ssid'], r['netid']]:
-                    ret.append(r['ssid'] + " (Net ID: " + r['netid'] + ")")
-
-            return ret
         except Exception as e:
             self.error(f"Error processing JSON response from WiGLE: {e}")
             return None
+
+        if not isinstance(info, dict):
+            return None
+
+        if info.get('success') is False:
+            message = str(info.get('message') or 'unknown error')
+            self.error(f"WiGLE search failed: {message}")
+            if "too many queries" in message.lower():
+                self.errorState = True
+            return None
+
+        for r in info.get('results') or []:
+            if not isinstance(r, dict):
+                continue
+            ssid = r.get('ssid')
+            netid = r.get('netid')
+            if ssid is None or netid is None:
+                continue
+            ret.append(f"{ssid} (Net ID: {netid})")
+
+        return ret
 
     def validApiKey(self, api_key):
         if not api_key:
@@ -148,7 +207,7 @@ class sfp_wigle(SpiderFootPlugin):
         try:
             if base64.b64encode(base64.b64decode(api_key)).decode('utf-8') != api_key:
                 return False
-        except Exception:
+        except (binascii.Error, ValueError):
             return False
 
         return True
@@ -175,9 +234,14 @@ class sfp_wigle(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        nets = self.getnetworks(eventData.replace(" ", "").split(","))
+        coords = self.parseCoordinates(eventData)
+        if not coords:
+            self.debug(f"Could not parse coordinates: {eventData}")
+            return
+
+        nets = self.getnetworks(coords)
         if not nets:
-            self.error("Couldn't get networks for coordinates from Wigle.net.")
+            self.info(f"No WiFi networks found near {eventData} on Wigle.net.")
             return
 
         for n in nets:

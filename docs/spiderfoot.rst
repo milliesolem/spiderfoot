@@ -4,6 +4,14 @@ spiderfoot package
 Submodules
 ----------
 
+spiderfoot.config module
+------------------------
+
+.. automodule:: spiderfoot.config
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 spiderfoot.db module
 --------------------
 
@@ -32,6 +40,14 @@ spiderfoot.plugin module
 ------------------------
 
 .. automodule:: spiderfoot.plugin
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+spiderfoot.search module
+------------------------
+
+.. automodule:: spiderfoot.search
    :members:
    :undoc-members:
    :show-inheritance:

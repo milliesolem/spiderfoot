@@ -12,9 +12,9 @@
 
 import json
 import time
-import urllib
+import urllib.parse
 
-from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
 
 class sfp_abstractapi(SpiderFootPlugin):
@@ -26,17 +26,19 @@ class sfp_abstractapi(SpiderFootPlugin):
         'useCases': ["Passive", "Footprint", "Investigate"],
         'categories': ["Search Engines"],
         'dataSource': {
-            'website': "https://app.abstractapi.com/",
-            'model': "FREE_NOAUTH_LIMITED",
+            'website': "https://www.abstractapi.com/",
+            'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://app.abstractapi.com/",
+                "https://docs.abstractapi.com/api/company-enrichment",
+                "https://docs.abstractapi.com/api/phone-validation",
+                "https://docs.abstractapi.com/api/ip-geolocation",
             ],
             'apiKeyInstructions': [
                 "Visit https://app.abstractapi.com/users/signup",
                 "Register a free account",
-                "Visit https://app.abstractapi.com/api/",
-                "Visit each API page and click on 'Try it out'",
-                "Your API Key will be listed under 'This is your private API key, specific to this API.'",
+                "Visit https://app.abstractapi.com/dashboard",
+                "Open the Company Enrichment, Phone Validation and IP Geolocation API pages",
+                "Each API has its own private API key, listed on that API's page",
             ],
             'favIcon': "https://app.abstractapi.com/favicon.ico",
             'logo': "https://app.abstractapi.com/logo192.png",
@@ -58,10 +60,20 @@ class sfp_abstractapi(SpiderFootPlugin):
 
     results = None
     errorState = False
+    disabledApis = None
+
+    # Each AbstractAPI product has its own key and quota, so a bad key or an
+    # exhausted quota only stops the API it belongs to.
+    API_KEYS = {
+        'companyenrichment': 'companyenrichment_api_key',
+        'phonevalidation': 'phonevalidation_api_key',
+        'ipgeolocation': 'ipgeolocation_api_key',
+    }
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.errorState = False
+        self.disabledApis = set()
         self.results = self.tempStorage()
 
         for opt in list(userOpts.keys()):
@@ -71,9 +83,30 @@ class sfp_abstractapi(SpiderFootPlugin):
         return ["DOMAIN_NAME", "PHONE_NUMBER", "IP_ADDRESS", "IPV6_ADDRESS"]
 
     def producedEvents(self):
-        return ["COMPANY_NAME", "SOCIAL_MEDIA", "GEOINFO", "PHYSICAL_COORDINATES", "PROVIDER_TELCO", "RAW_RIR_DATA"]
+        return ["COMPANY_NAME", "SOCIAL_MEDIA", "GEOINFO", "PHYSICAL_COORDINATES", "PHYSICAL_ADDRESS",
+                "PHONE_NUMBER", "EMAILADDR", "AFFILIATE_EMAILADDR", "PROVIDER_TELCO", "VPN_HOST",
+                "RAW_RIR_DATA"]
 
-    def parseApiResponse(self, res: dict):
+    def disableApi(self, api: str = None) -> None:
+        """Stop querying one AbstractAPI product, or all of them.
+
+        Args:
+            api (str): product name from API_KEYS, or None for every product
+        """
+        if api is None:
+            self.errorState = True
+            return
+
+        self.disabledApis.add(api)
+
+        configured = {name for name, opt in self.API_KEYS.items() if self.opts.get(opt)}
+        if configured <= self.disabledApis:
+            self.errorState = True
+
+    def apiEnabled(self, api: str) -> bool:
+        return bool(self.opts.get(self.API_KEYS[api])) and api not in self.disabledApis
+
+    def parseApiResponse(self, res: dict, api: str = None):
         if not res:
             self.error("No response from Abstract API.")
             return None
@@ -84,18 +117,18 @@ class sfp_abstractapi(SpiderFootPlugin):
             return None
 
         if res['code'] == '401':
-            self.error("Unauthorized. Invalid AbstractAPI API key.")
-            self.errorState = True
+            self.error(f"Unauthorized. Invalid AbstractAPI {api or ''} API key.")
+            self.disableApi(api)
             return None
 
         if res['code'] == '422':
-            self.error("Usage quota reached. Insufficient API credit.")
-            self.errorState = True
+            self.error(f"AbstractAPI {api or ''} usage quota reached. Insufficient API credit.")
+            self.disableApi(api)
             return None
 
         if res['code'] == '500' or res['code'] == '502' or res['code'] == '503':
-            self.error("Abstract API service is unavailable")
-            self.errorState = True
+            self.error(f"AbstractAPI {api or ''} service is unavailable")
+            self.disableApi(api)
             return None
 
         if res['code'] == '204':
@@ -110,11 +143,16 @@ class sfp_abstractapi(SpiderFootPlugin):
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            self.debug("Unexpected JSON response from AbstractAPI")
+            return None
+
+        return data
 
     def queryCompanyEnrichment(self, qry):
         """Enrich domain with company information.
@@ -135,8 +173,9 @@ class sfp_abstractapi(SpiderFootPlugin):
             'domain': qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
         })
 
+        # https://docs.abstractapi.com/api/company-enrichment
         res = self.sf.fetchUrl(
-            f"https://companyenrichment.abstractapi.com/v1/?{params}",
+            f"https://companyenrichment.abstractapi.com/v2/?{params}",
             useragent=self.opts['_useragent']
         )
 
@@ -146,7 +185,7 @@ class sfp_abstractapi(SpiderFootPlugin):
             self.debug("No response from AbstractAPI Company Enrichment API endpoint")
             return None
 
-        return self.parseApiResponse(res)
+        return self.parseApiResponse(res, 'companyenrichment')
 
     def queryPhoneValidation(self, qry):
         """Verify phone number and enrich with carrier and location information.
@@ -167,6 +206,7 @@ class sfp_abstractapi(SpiderFootPlugin):
             'phone': qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
         })
 
+        # https://docs.abstractapi.com/api/phone-validation
         res = self.sf.fetchUrl(
             f"https://phonevalidation.abstractapi.com/v1/?{params}",
             useragent=self.opts['_useragent']
@@ -178,13 +218,13 @@ class sfp_abstractapi(SpiderFootPlugin):
             self.debug("No response from AbstractAPI Phone Validation API endpoint")
             return None
 
-        return self.parseApiResponse(res)
+        return self.parseApiResponse(res, 'phonevalidation')
 
     def queryIpGeolocation(self, qry):
         """Enrich IP address with geolocation information.
 
         Args:
-            qry (str): IPv4 address
+            qry (str): IPv4 or IPv6 address
 
         Returns:
             dict: location information
@@ -199,6 +239,7 @@ class sfp_abstractapi(SpiderFootPlugin):
             'ip_address': qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
         })
 
+        # https://docs.abstractapi.com/api/ip-geolocation
         res = self.sf.fetchUrl(
             f"https://ipgeolocation.abstractapi.com/v1/?{params}",
             useragent=self.opts['_useragent']
@@ -207,15 +248,18 @@ class sfp_abstractapi(SpiderFootPlugin):
         time.sleep(1)
 
         if not res:
-            self.debug("No response from AbstractAPI Phone Validation API endpoint")
+            self.debug("No response from AbstractAPI IP Geolocation API endpoint")
             return None
 
-        return self.parseApiResponse(res)
+        return self.parseApiResponse(res, 'ipgeolocation')
 
     def handleEvent(self, event):
         eventName = event.eventType
         srcModuleName = event.module
         eventData = event.data
+
+        if self.errorState:
+            return
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
@@ -236,9 +280,9 @@ class sfp_abstractapi(SpiderFootPlugin):
             return
 
         if eventName == "DOMAIN_NAME":
-            if self.opts["companyenrichment_api_key"] == "":
+            if not self.apiEnabled('companyenrichment'):
                 self.info(
-                    f"No API key set for Company Enrichment API endpoint. Ignoring {eventData}"
+                    f"No usable API key for Company Enrichment API endpoint. Ignoring {eventData}"
                 )
                 return
 
@@ -247,8 +291,9 @@ class sfp_abstractapi(SpiderFootPlugin):
             if not data:
                 return
 
-            name = data.get('name')
-            if not name:
+            # v2 renamed 'name' to 'company_name' and 'locality' to 'city'
+            name = data.get('company_name') or data.get('name')
+            if not name or not isinstance(name, str):
                 return
 
             if name == 'To Be Confirmed':
@@ -260,27 +305,63 @@ class sfp_abstractapi(SpiderFootPlugin):
             e = SpiderFootEvent("COMPANY_NAME", name, self.__name__, event)
             self.notifyListeners(e)
 
-            linkedin_url = data.get('linkedin_url')
-            if linkedin_url:
-                if linkedin_url.startswith('linkedin.com'):
-                    linkedin_url = f"https://{linkedin_url}"
-                e = SpiderFootEvent("SOCIAL_MEDIA", f"LinkedIn (Company): <SFURL>{linkedin_url}</SFURL>", self.__name__, event)
+            networks = [
+                ('linkedin_url', 'LinkedIn (Company)'),
+                ('facebook_url', 'Facebook'),
+                ('twitter_url', 'Twitter'),
+                ('instagram_url', 'Instagram'),
+            ]
+            for field, network in networks:
+                url = data.get(field)
+                if not url or not isinstance(url, str):
+                    continue
+                if not url.startswith('http'):
+                    url = f"https://{url}"
+                e = SpiderFootEvent("SOCIAL_MEDIA", f"{network}: <SFURL>{url}</SFURL>", self.__name__, event)
                 self.notifyListeners(e)
 
-            locality = data.get('locality')
-            country = data.get('country')
+            city = data.get('city') or data.get('locality')
             geoinfo = ', '.join(
-                filter(None, [locality, country])
+                filter(None, [city, data.get('state'), data.get('country')])
             )
 
             if geoinfo:
                 e = SpiderFootEvent("GEOINFO", geoinfo, self.__name__, event)
                 self.notifyListeners(e)
 
+            street = data.get('street_address')
+            if street:
+                address = ', '.join(
+                    filter(None, [street, city, data.get('state'), data.get('postal_code'), data.get('country')])
+                )
+                e = SpiderFootEvent("PHYSICAL_ADDRESS", address, self.__name__, event)
+                self.notifyListeners(e)
+
+            latitude = data.get('latitude')
+            longitude = data.get('longitude')
+            if latitude is not None and longitude is not None:
+                e = SpiderFootEvent("PHYSICAL_COORDINATES", f"{latitude}, {longitude}", self.__name__, event)
+                self.notifyListeners(e)
+
+            for phone in data.get('phone_numbers') or []:
+                if phone and isinstance(phone, str):
+                    e = SpiderFootEvent("PHONE_NUMBER", phone, self.__name__, event)
+                    self.notifyListeners(e)
+
+            for email in data.get('email_addresses') or []:
+                if not SpiderFootHelpers.validEmail(email):
+                    continue
+                mail_domain = email.lower().split('@')[1]
+                if self.getTarget().matches(mail_domain):
+                    e = SpiderFootEvent("EMAILADDR", email, self.__name__, event)
+                else:
+                    e = SpiderFootEvent("AFFILIATE_EMAILADDR", email, self.__name__, event)
+                self.notifyListeners(e)
+
         elif eventName == "PHONE_NUMBER":
-            if self.opts["phonevalidation_api_key"] == "":
+            if not self.apiEnabled('phonevalidation'):
                 self.info(
-                    f"No API key set for Phone Validation API endpoint. Ignoring {eventData}"
+                    f"No usable API key for Phone Validation API endpoint. Ignoring {eventData}"
                 )
                 return
 
@@ -304,7 +385,7 @@ class sfp_abstractapi(SpiderFootPlugin):
             location = data.get('location')
             country = data.get('country')
             country_name = None
-            if country:
+            if isinstance(country, dict):
                 country_name = country.get('name')
 
             geoinfo = ', '.join(
@@ -316,9 +397,9 @@ class sfp_abstractapi(SpiderFootPlugin):
                 self.notifyListeners(e)
 
         elif eventName in ['IP_ADDRESS', 'IPV6_ADDRESS']:
-            if self.opts["ipgeolocation_api_key"] == "":
+            if not self.apiEnabled('ipgeolocation'):
                 self.info(
-                    f"No API key set for IP Geolocation API endpoint. Ignoring {eventData}"
+                    f"No usable API key for IP Geolocation API endpoint. Ignoring {eventData}"
                 )
                 return
 
@@ -348,8 +429,13 @@ class sfp_abstractapi(SpiderFootPlugin):
 
             latitude = data.get('latitude')
             longitude = data.get('longitude')
-            if latitude and longitude:
+            if latitude is not None and longitude is not None:
                 e = SpiderFootEvent("PHYSICAL_COORDINATES", f"{latitude}, {longitude}", self.__name__, event)
+                self.notifyListeners(e)
+
+            security = data.get('security')
+            if isinstance(security, dict) and security.get('is_vpn'):
+                e = SpiderFootEvent("VPN_HOST", eventData, self.__name__, event)
                 self.notifyListeners(e)
 
 # End of sfp_abstractapi class

@@ -1,0 +1,47 @@
+{
+ "responseCode": 200,
+ "limit": 2,
+ "offset": 0,
+ "count": 1000,
+ "metaData": {},
+ "messages": [],
+ "data": [
+  {
+   "createdTimestamp": 1774352060218,
+   "lastUpdatedTimestamp": 1795903113086,
+   "times": 169421,
+   "tlp": "white",
+   "query": "google.com",
+   "answer": "142.251.14.138",
+   "minTtl": 13,
+   "maxTtl": 300,
+   "customer": null,
+   "flags": [
+    "partialResult"
+   ],
+   "lastSeenTimestamp": 0,
+   "firstSeenTimestamp": 0,
+   "rrclass": "in",
+   "rrtype": "a"
+  },
+  {
+   "createdTimestamp": 1774352063477,
+   "lastUpdatedTimestamp": 1795903113086,
+   "times": 169422,
+   "tlp": "white",
+   "query": "google.com",
+   "answer": "142.251.14.139",
+   "minTtl": 13,
+   "maxTtl": 300,
+   "customer": null,
+   "flags": [
+    "partialResult"
+   ],
+   "lastSeenTimestamp": 0,
+   "firstSeenTimestamp": 0,
+   "rrclass": "in",
+   "rrtype": "a"
+  }
+ ],
+ "size": 2
+}

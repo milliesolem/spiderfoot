@@ -12,10 +12,8 @@
 
 import json
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 
 from netaddr import IPNetwork
 
@@ -36,6 +34,7 @@ class sfp_alienvault(SpiderFootPlugin):
             'references': [
                 "https://otx.alienvault.com/faq",
                 "https://otx.alienvault.com/api",
+                "https://github.com/AlienVault-OTX/OTX-Python-SDK",
                 "https://otx.alienvault.com/submissions/list",
                 "https://otx.alienvault.com/pulse/create",
                 "https://otx.alienvault.com/endpoint-security/welcome",
@@ -69,7 +68,7 @@ class sfp_alienvault(SpiderFootPlugin):
         "verify": True,
         "reputation_age_limit_days": 30,
         "cohost_age_limit_days": 30,
-        "threat_score_min": 2,
+        "min_pulses": 2,
         'netblocklookup': True,
         'maxnetblock': 24,
         'maxv6netblock': 120,
@@ -85,9 +84,9 @@ class sfp_alienvault(SpiderFootPlugin):
     optdescs = {
         "api_key": "AlienVault OTX API Key.",
         "verify": "Verify co-hosts are valid by checking if they still resolve to the shared IP.",
-        "reputation_age_limit_days": "Ignore any reputation records older than this many days. 0 = unlimited.",
+        "reputation_age_limit_days": "Ignore OTX pulses last modified more than this many days ago. 0 = unlimited.",
         "cohost_age_limit_days": "Ignore any co-hosts older than this many days. 0 = unlimited.",
-        "threat_score_min": "Minimum AlienVault threat score.",
+        "min_pulses": "Minimum number of (recent) OTX pulses that must reference an IP address before it is reported as malicious.",
         'netblocklookup': "Look up all IPs on netblocks deemed to be owned by your target for possible blacklisted hosts on the same target subdomain/domain?",
         'maxnetblock': "If looking up owned netblocks, the maximum IPv4 netblock size to look up all IPs within (CIDR value, 24 = /24, 16 = /16, etc.)",
         'maxv6netblock': "If looking up owned netblocks, the maximum IPv6 netblock size to look up all IPs within (CIDR value, 24 = /24, 16 = /16, etc.)",
@@ -98,6 +97,9 @@ class sfp_alienvault(SpiderFootPlugin):
         'maxcohost': "Stop reporting co-hosted sites after this many are found, as it would likely indicate web hosting.",
         'checkaffiliates': "Apply checks to affiliates?"
     }
+
+    # Seconds to wait for the /general section of an indicator.
+    GENERAL_TIMEOUT = 60
 
     results = None
     errorState = False
@@ -124,8 +126,6 @@ class sfp_alienvault(SpiderFootPlugin):
             "NETBLOCKV6_OWNER",
             "NETBLOCK_MEMBER",
             "NETBLOCKV6_MEMBER",
-            "NETBLOCK_OWNER",
-            "NETBLOCK_MEMBER",
         ]
 
     # What events this module produces
@@ -140,7 +140,6 @@ class sfp_alienvault(SpiderFootPlugin):
             "INTERNET_NAME_UNRESOLVED",
             "MALICIOUS_IPADDR",
             "MALICIOUS_AFFILIATE_IPADDR",
-            "MALICIOUS_NETBLOCK",
             "LINKED_URL_INTERNAL"
         ]
 
@@ -152,7 +151,7 @@ class sfp_alienvault(SpiderFootPlugin):
 
         # Future proofing - AlienVault OTX does not implement rate limiting
         if res['code'] == '429':
-            self.error("You are being rate-limited by AienVault OTX")
+            self.error("You are being rate-limited by AlienVault OTX")
             self.errorState = True
             return None
 
@@ -164,6 +163,10 @@ class sfp_alienvault(SpiderFootPlugin):
         if res['content'] is None or res['code'] == "404":
             return None
 
+        if res['code'] != "200":
+            self.info(f"Unexpected HTTP response code {res['code']} from AlienVault OTX.")
+            return None
+
         try:
             return json.loads(res['content'])
         except Exception as e:
@@ -171,12 +174,28 @@ class sfp_alienvault(SpiderFootPlugin):
 
         return None
 
-    def queryReputation(self, qry):
-        if ":" in qry:
-            target_type = "IPv6"
-        elif self.sf.validIP(qry):
-            target_type = "IPv4"
-        else:
+    def indicatorType(self, qry):
+        if self.sf.validIP(qry):
+            return "IPv4"
+        if self.sf.validIP6(qry):
+            return "IPv6"
+        return None
+
+    def queryGeneral(self, qry):
+        """Query the 'general' section of an IP indicator.
+
+        OTX no longer populates the legacy 'reputation' section (it returns
+        {"reputation": null} even for well-known Tor exits); the pulses that
+        reference an indicator, listed under 'pulse_info', are OTX's threat signal.
+
+        Args:
+            qry (str): IPv4 or IPv6 address
+
+        Returns:
+            dict: API response
+        """
+        target_type = self.indicatorType(qry)
+        if not target_type:
             self.info(f"Could not determine target type for {qry}")
             return None
 
@@ -185,20 +204,45 @@ class sfp_alienvault(SpiderFootPlugin):
             'X-OTX-API-KEY': self.opts['api_key']
         }
 
+        # OTX builds pulse_info on demand: busy indicators (exactly the ones
+        # referenced by many pulses) take 10-35 seconds, far beyond the
+        # default fetch timeout, so give this call more time.
         res = self.sf.fetchUrl(
-            f"https://otx.alienvault.com/api/v1/indicators/{target_type}/{qry}/reputation",
-            timeout=self.opts['_fetchtimeout'],
+            f"https://otx.alienvault.com/api/v1/indicators/{target_type}/{qry}/general",
+            timeout=max(int(self.opts['_fetchtimeout']), self.GENERAL_TIMEOUT),
             useragent="SpiderFoot",
             headers=headers)
 
         return self.parseApiResponse(res)
 
+    @staticmethod
+    def parseDate(value):
+        """Parse an OTX timestamp such as 2026-11-29T06:20:23.354000 (UTC).
+
+        Returns:
+            int: UNIX timestamp, or None
+        """
+        if not value or not isinstance(value, str):
+            return None
+        try:
+            dt = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        except ValueError:
+            return None
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return int(dt.timestamp())
+
+    @staticmethod
+    def isWhitelisted(rec):
+        """OTX marks known-good indicators in 'validation' (e.g. 8.8.8.8)."""
+        for v in rec.get('validation') or []:
+            if isinstance(v, dict) and v.get('source') in ['whitelist', 'false_positive']:
+                return True
+        return False
+
     def queryPassiveDns(self, qry):
-        if ":" in qry:
-            target_type = "IPv6"
-        elif self.sf.validIP(qry):
-            target_type = "IPv4"
-        else:
+        target_type = self.indicatorType(qry)
+        if not target_type:
             self.info(f"Could not determine target type for {qry}")
             return None
 
@@ -288,6 +332,9 @@ class sfp_alienvault(SpiderFootPlugin):
                 data = self.queryHostnameUrlList(eventData, page=page)
                 page += 1
 
+                if not data:
+                    break
+
                 url_list = data.get('url_list')
                 if not url_list:
                     break
@@ -311,6 +358,9 @@ class sfp_alienvault(SpiderFootPlugin):
 
                     data = self.queryDomainUrlList(eventData, page=page)
                     page += 1
+
+                    if not data:
+                        break
 
                     url_list = data.get('url_list')
                     if not url_list:
@@ -385,31 +435,30 @@ class sfp_alienvault(SpiderFootPlugin):
                 passive_dns = ret.get('passive_dns')
                 if passive_dns:
                     self.debug(f"Found passive DNS results for {eventData} in AlienVault OTX")
+                    seen = set()
                     for rec in passive_dns:
                         host = rec.get('hostname')
 
-                        if not host:
+                        if not host or host in seen:
                             continue
 
                         if self.getTarget().matches(host, includeParents=True):
                             evtType = "INTERNET_NAME"
                             if not self.sf.resolveHost(host) and not self.sf.resolveHost6(host):
-                                evtType = "INTERNET_NAME_UNRESOVLED"
+                                evtType = "INTERNET_NAME_UNRESOLVED"
                             evt = SpiderFootEvent(evtType, host, self.__name__, event)
                             self.notifyListeners(evt)
+                            seen.add(host)
                             continue
 
                         if self.opts['cohost_age_limit_days'] > 0:
-                            try:
-                                last = rec.get("last", "")
-                                last_dt = datetime.strptime(last, '%Y-%m-%dT%H:%M:%S')
-                                last_ts = int(time.mktime(last_dt.timetuple()))
-                                age_limit_ts = int(time.time()) - (86400 * self.opts['cohost_age_limit_days'])
-                                if last_ts < age_limit_ts:
-                                    self.debug(f"Passive DNS record {host} found for {eventData} is too old ({last_dt}), skipping.")
-                                    continue
-                            except Exception:
+                            last_ts = self.parseDate(rec.get("last"))
+                            age_limit_ts = int(time.time()) - (86400 * self.opts['cohost_age_limit_days'])
+                            if last_ts is None:
                                 self.info("Could not parse date from AlienVault data, so ignoring cohost_age_limit_days")
+                            elif last_ts < age_limit_ts:
+                                self.debug(f"Passive DNS record {host} found for {eventData} is too old ({rec.get('last')}), skipping.")
+                                continue
 
                         if self.opts["verify"] and not self.sf.validateIP(host, eventData):
                             self.debug(f"Co-host {host} no longer resolves to {eventData}, skipping")
@@ -419,6 +468,7 @@ class sfp_alienvault(SpiderFootPlugin):
                             e = SpiderFootEvent("CO_HOSTED_SITE", host, self.__name__, event)
                             self.notifyListeners(e)
                             self.cohostcount += 1
+                            seen.add(host)
                         else:
                             self.info(f"Maximum co-host threshold exceeded ({self.opts['maxcohost']}), ignoring co-host {host}")
 
@@ -426,11 +476,11 @@ class sfp_alienvault(SpiderFootPlugin):
             evtType = 'MALICIOUS_IPADDR'
         elif eventName in ['AFFILIATE_IPADDR', 'AFFILIATE_IPV6_ADDRESS', 'NETBLOCK_MEMBER', 'NETBLOCKV6_MEMBER']:
             evtType = 'MALICIOUS_AFFILIATE_IPADDR'
-        elif eventName == "INTERNET_NAME":
-            evtType = 'MALICIOUS_INTERNET_NAME'
         else:
             self.debug(f"Unexpected event type {eventName}, skipping")
             return
+
+        age_limit_ts = int(time.time()) - (86400 * self.opts['reputation_age_limit_days'])
 
         for addr in qrylist:
             if self.checkForStop():
@@ -438,61 +488,65 @@ class sfp_alienvault(SpiderFootPlugin):
             if self.errorState:
                 return
 
-            rec = self.queryReputation(addr)
+            rec = self.queryGeneral(addr)
 
             if not rec:
                 continue
 
-            if rec.get("reputation", None):
-                self.debug(f"Found reputation info for {addr} in AlienVault OTX")
-                rec_history = rec['reputation'].get("activities", list())
-                threat_score = rec['reputation']['threat_score']
-                threat_score_min = self.opts['threat_score_min']
+            if self.isWhitelisted(rec):
+                self.debug(f"{addr} is whitelisted by AlienVault OTX, skipping.")
+                continue
 
-                if threat_score < threat_score_min:
-                    self.debug(f"Threat score {threat_score} smaller than {threat_score_min}, skipping.")
+            pulses = (rec.get('pulse_info') or {}).get('pulses') or []
+
+            names = list()
+            for pulse in pulses:
+                if not isinstance(pulse, dict):
                     continue
 
-                descr = f"AlienVault Threat Score: {threat_score}"
+                nm = pulse.get('name')
+                if not nm or nm in names:
+                    continue
 
-                for result in rec_history:
-                    nm = result.get("name", None)
-
-                    if nm is None or nm in descr:
+                if self.opts['reputation_age_limit_days'] > 0:
+                    modified_ts = self.parseDate(pulse.get('modified') or pulse.get('created'))
+                    if modified_ts is not None and modified_ts < age_limit_ts:
+                        self.debug(f"Pulse '{nm}' referencing {addr} is too old, skipping.")
                         continue
 
-                    descr += "\n - " + nm
-                    created = result.get("last_date", "")
-                    if self.opts['reputation_age_limit_days'] > 0:
-                        try:
-                            # 2014-11-06T10:45:00.000
-                            created_dt = datetime.strptime(created, '%Y-%m-%dT%H:%M:%S')
-                            created_ts = int(time.mktime(created_dt.timetuple()))
-                            age_limit_ts = int(time.time()) - (86400 * self.opts['reputation_age_limit_days'])
-                            if created_ts < age_limit_ts:
-                                self.debug(f"Reputation record found for {addr} is too old ({created_dt}), skipping.")
-                                continue
-                        except Exception:
-                            self.info("Could not parse date from AlienVault data, so ignoring reputation_age_limit_days")
+                names.append(nm)
 
-                # For netblocks, we need to create the IP address event so that
-                # the threat intel event is more meaningful.
-                if eventName == 'NETBLOCK_OWNER':
-                    pevent = SpiderFootEvent("IP_ADDRESS", addr, self.__name__, event)
-                    self.notifyListeners(pevent)
-                if eventName == 'NETBLOCKV6_OWNER':
-                    pevent = SpiderFootEvent("IPV6_ADDRESS", addr, self.__name__, event)
-                    self.notifyListeners(pevent)
-                elif eventName == 'NETBLOCK_MEMBER':
-                    pevent = SpiderFootEvent("AFFILIATE_IPADDR", addr, self.__name__, event)
-                    self.notifyListeners(pevent)
-                elif eventName == 'NETBLOCKV6_MEMBER':
-                    pevent = SpiderFootEvent("AFFILIATE_IPV6_ADDRESS", addr, self.__name__, event)
-                    self.notifyListeners(pevent)
-                else:
-                    pevent = event
+            if not names or len(names) < self.opts['min_pulses']:
+                self.debug(f"{addr} is referenced by {len(names)} recent OTX pulses, fewer than {self.opts['min_pulses']}, skipping.")
+                continue
 
-                e = SpiderFootEvent(evtType, descr, self.__name__, pevent)
-                self.notifyListeners(e)
+            self.debug(f"Found {len(names)} recent pulses for {addr} in AlienVault OTX")
+
+            descr = f"AlienVault OTX [{addr}]\n - Recent pulses: {len(names)}"
+            for nm in names[:20]:
+                descr += f"\n - {nm}"
+            if len(names) > 20:
+                descr += f"\n - ... and {len(names) - 20} more"
+            descr += f"\n<SFURL>https://otx.alienvault.com/indicator/ip/{addr}</SFURL>"
+
+            # For netblocks, we need to create the IP address event so that
+            # the threat intel event is more meaningful.
+            if eventName == 'NETBLOCK_OWNER':
+                pevent = SpiderFootEvent("IP_ADDRESS", addr, self.__name__, event)
+                self.notifyListeners(pevent)
+            elif eventName == 'NETBLOCKV6_OWNER':
+                pevent = SpiderFootEvent("IPV6_ADDRESS", addr, self.__name__, event)
+                self.notifyListeners(pevent)
+            elif eventName == 'NETBLOCK_MEMBER':
+                pevent = SpiderFootEvent("AFFILIATE_IPADDR", addr, self.__name__, event)
+                self.notifyListeners(pevent)
+            elif eventName == 'NETBLOCKV6_MEMBER':
+                pevent = SpiderFootEvent("AFFILIATE_IPV6_ADDRESS", addr, self.__name__, event)
+                self.notifyListeners(pevent)
+            else:
+                pevent = event
+
+            e = SpiderFootEvent(evtType, descr, self.__name__, pevent)
+            self.notifyListeners(e)
 
 # End of sfp_alienvault class

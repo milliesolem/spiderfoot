@@ -1,0 +1,82 @@
+{
+ "query": "\"Jane Example\" site:facebook.com",
+ "results": [
+  {
+   "template": "default.html",
+   "title": "Jane Example | Facebook",
+   "content": "Jane Example is on Facebook.",
+   "img_src": "",
+   "iframe_src": "",
+   "audio_src": "",
+   "thumbnail": "",
+   "publishedDate": null,
+   "pubdate": "",
+   "length": null,
+   "views": "",
+   "author": "",
+   "metadata": "",
+   "priority": "",
+   "engines": [
+    "duckduckgo"
+   ],
+   "open_group": false,
+   "close_group": false,
+   "positions": [
+    1
+   ],
+   "score": 1.0,
+   "category": "general",
+   "url": "https://www.facebook.com/jane.example.123",
+   "engine": "duckduckgo",
+   "parsed_url": [
+    "https",
+    "www.facebook.com",
+    "/jane.example.123",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "template": "default.html",
+   "title": "Jane Example profiles | Facebook",
+   "content": "View the profiles of people named Jane Example.",
+   "img_src": "",
+   "iframe_src": "",
+   "audio_src": "",
+   "thumbnail": "",
+   "publishedDate": null,
+   "pubdate": "",
+   "length": null,
+   "views": "",
+   "author": "",
+   "metadata": "",
+   "priority": "",
+   "engines": [
+    "duckduckgo"
+   ],
+   "open_group": false,
+   "close_group": false,
+   "positions": [
+    2
+   ],
+   "score": 0.5,
+   "category": "general",
+   "url": "https://www.facebook.com/public/Jane-Example",
+   "engine": "duckduckgo",
+   "parsed_url": [
+    "https",
+    "www.facebook.com",
+    "/public/Jane-Example",
+    "",
+    "",
+    ""
+   ]
+  }
+ ],
+ "answers": [],
+ "corrections": [],
+ "infoboxes": [],
+ "suggestions": [],
+ "unresponsive_engines": []
+}

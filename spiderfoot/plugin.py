@@ -339,7 +339,12 @@ class SpiderFootPlugin():
         if not eventData:
             return
 
-        if self.checkForStop():
+        # Stop only when the scan is stopping, not when this module has set
+        # its own errorState: a module that fails on page 2 of a paginated
+        # lookup (quota used up, key revoked) still delivers the results it
+        # gathered from page 1. Events are never dispatched *to* a module in
+        # errorState (see below, and SpiderFootScanner.waitForThreads).
+        if self._scanStopRequested():
             return
 
         # Look back to ensure the original notification for an element
@@ -377,41 +382,46 @@ class SpiderFootPlugin():
                 if storeOnly and "__stor" not in listener.__module__:
                     continue
 
+                # A module in errorState handles no more events
+                if listener.errorState:
+                    continue
+
                 listener._currentEvent = sfEvent
 
                 # Check if we've been asked to stop in the meantime, so that
                 # notifications stop triggering module activity.
-                if self.checkForStop():
+                if self._scanStopRequested():
                     return
 
                 try:
                     listener.handleEvent(sfEvent)
                 except Exception as e:
                     self.sf.error(f"Module ({listener.__module__}) encountered an error: {e}")
-                    # set errorState
-                    self.errorState = True
-                    # clear incoming queue
-                    if self.incomingEventQueue:
+                    # The listener failed, not this module: set the
+                    # listener's errorState so it gets no more events.
+                    listener.errorState = True
+                    # clear its incoming queue
+                    if listener.incomingEventQueue:
                         with suppress(queue.Empty):
                             while 1:
-                                self.incomingEventQueue.get_nowait()
+                                listener.incomingEventQueue.get_nowait()
 
-    def checkForStop(self) -> bool:
-        """For modules to use to check for when they should give back control.
+    def _scanStopRequested(self) -> bool:
+        """Check whether the scan is being stopped, whatever this module's errorState.
 
         Returns:
-            bool: True if scan should stop
+            bool: True if the scan is stopping
         """
-        # Stop if module is in error state.
-        if self.errorState:
+        if self._stopScanning:
             return True
 
-        # If threading is enabled, check the _stopScanning attribute instead.
-        # This is to prevent each thread needing its own sqlite db handle.
-        if self.outgoingEventQueue is not None and self.incomingEventQueue is not None:
-            return self._stopScanning
+        # If threading is enabled, the scanner sets the _stopScanning
+        # attribute of every module when the scan stops. This is to prevent
+        # each thread needing its own sqlite db handle.
+        if self.outgoingEventQueue is not None:
+            return False
 
-        if not self.__scanId__:
+        if not self.__scanId__ or self.__sfdb__ is None:
             return False
 
         scanstatus = self.__sfdb__.scanInstanceGet(self.__scanId__)
@@ -424,6 +434,18 @@ class SpiderFootPlugin():
             return True
 
         return False
+
+    def checkForStop(self) -> bool:
+        """For modules to use to check for when they should give back control.
+
+        Returns:
+            bool: True if the module is in errorState or the scan should stop
+        """
+        # Stop if module is in error state.
+        if self.errorState:
+            return True
+
+        return self._scanStopRequested()
 
     @property
     def running(self) -> bool:

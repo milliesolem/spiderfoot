@@ -10,6 +10,8 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+from urllib.parse import parse_qsl, unquote, urlparse
+
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
 
@@ -25,7 +27,8 @@ class sfp_intfiles(SpiderFootPlugin):
 
     # Default options
     opts = {
-        'fileexts': ["doc", "docx", "ppt", "pptx", "pdf", 'xls', 'xlsx', 'zip']
+        'fileexts': ["doc", "docx", "ppt", "pptx", "pdf", 'xls', 'xlsx', 'zip',
+                     'odt', 'ods', 'odp', 'rtf', 'csv', 'sql', '7z', 'rar', 'gz']
     }
 
     # Option descriptions
@@ -53,6 +56,37 @@ class sfp_intfiles(SpiderFootPlugin):
     def producedEvents(self):
         return ["INTERESTING_FILE"]
 
+    def fileExtension(self, url: str) -> str:
+        """Return the configured extension of the file a URL points to.
+
+        The file name is taken from the URL path, or from a query string
+        value for download scripts such as download.php?file=report.pdf.
+        Host names (www.docker.com, www.zipcar.com) are never considered.
+
+        Args:
+            url (str): URL
+
+        Returns:
+            str: matching extension, or None
+        """
+        try:
+            parsed = urlparse(url)
+        except ValueError:
+            return None
+
+        candidates = [unquote(parsed.path)]
+        candidates.extend(v for _, v in parse_qsl(parsed.query))
+
+        # Longest extensions first, so .docx wins over .doc and .tar.gz over .gz
+        exts = sorted({str(e).lower().lstrip('.') for e in self.opts['fileexts'] if e}, key=len, reverse=True)
+        for candidate in candidates:
+            candidate = candidate.lower().rstrip('/')
+            for ext in exts:
+                if candidate.endswith("." + ext):
+                    return ext
+
+        return None
+
     # Handle events sent to this module
     def handleEvent(self, event):
         eventName = event.eventType
@@ -66,10 +100,12 @@ class sfp_intfiles(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        for fileExt in self.opts['fileexts']:
-            if "." + fileExt.lower() in eventData.lower():
-                evt = SpiderFootEvent("INTERESTING_FILE", eventData,
-                                      self.__name__, event)
-                self.notifyListeners(evt)
+        ext = self.fileExtension(eventData)
+        if not ext:
+            return
+
+        self.debug(f"Found interesting {ext} file: {eventData}")
+        evt = SpiderFootEvent("INTERESTING_FILE", eventData, self.__name__, event)
+        self.notifyListeners(evt)
 
 # End of sfp_intfiles class

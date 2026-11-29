@@ -58,9 +58,11 @@ class sfp_creditcard(SpiderFootPlugin):
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
+        # Compact numbers and numbers grouped with spaces or dashes, checked
+        # with Luhn and the card networks' issuer prefixes, in order of appearance.
         creditCards = SpiderFootHelpers.extractCreditCardsFromText(eventData)
 
-        for creditCard in set(creditCards):
+        for creditCard in creditCards:
             self.info(f"Found credit card number: {creditCard}")
             evt = SpiderFootEvent("CREDIT_CARD_NUMBER", creditCard, self.__name__, event)
             if event.moduleDataSource:

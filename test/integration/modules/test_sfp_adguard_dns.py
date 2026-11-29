@@ -1,4 +1,3 @@
-import pytest
 import unittest
 
 from modules.sfp_adguard_dns import sfp_adguard_dns
@@ -6,7 +5,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationAdGuardDns(unittest.TestCase):
 
     def test_handleEvent_event_data_adult_internet_name_blocked_should_return_event(self):

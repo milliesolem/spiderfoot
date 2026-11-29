@@ -1,116 +1,104 @@
 <%include file="HEADER.tmpl"/>
-<script src="${docroot}/static/js/spiderfoot.newscan.js"></script>
-<h2>New Scan</h2>
-<div style='padding-top: 20px'>
-<form class="form" action='${docroot}/startscan' method='POST'>
-<div class='col-sm-3' style='padding: 0'>
-    <label for="scanname">Scan Name</label>
-    <div class="input-group" style='padding-bottom: 10px'>
-        <input class='form-control' type="text" id="scanname" name="scanname" value="${scanname}" placeholder="The name of this scan.">
-    </div>
-    <label for="scantarget">Scan Target</label>
-    <div class="input-group">
-        <input class='form-control' type="text" value="${scantarget}" id="scantarget" name="scantarget" placeholder="The target of your scan.">
-    </div>
+<%
+    mods = modules or {}
+    visible = sorted(
+        [m for m in mods if m not in ('sfp__stor_db', 'sfp__stor_stdout')],
+        key=lambda m: str(mods[m].get('name') or m).upper(),
+    )
+
+    def key_kind(m):
+        # 'required' or 'optional' (the "apikey" or "apikey-optional" flag); a
+        # module without either flag but with an api_key option needs a key
+        labels = mods[m].get('labels') or []
+        if 'apikey-optional' in labels:
+            return 'optional'
+        opts = mods[m].get('opts') or {}
+        if 'apikey' in labels or any('api_key' in k for k in opts):
+            return 'required'
+        return None
+
+    def in_case(m, case):
+        return case == 'all' or case in (mods[m].get('group') or [])
+
+    usecases = [
+        ('all', 'All', 'Get anything and everything about the target.',
+         'Every module is enabled. Slow, but every possible piece of information about the target is obtained and analysed.'),
+        ('Footprint', 'Footprint', 'Understand what information this target exposes to the Internet.',
+         "Maps the target's network perimeter, associated identities and other information through a lot of web crawling and search engine use."),
+        ('Investigate', 'Investigate', 'Best for when you suspect the target to be malicious but need more information.',
+         "Some basic footprinting, plus queries to blocklists and other sources that may know about the target's maliciousness."),
+        ('Passive', 'Passive', "When you don't want the target to even suspect they are being investigated.",
+         'Gathers as much as possible without touching the target or its affiliates: only modules that do not touch the target are enabled.'),
+    ]
+    selected = selectedmods if isinstance(selectedmods, list) else []
+    cloned = bool(selected)
+    typelist = sorted([t for t in (types or []) if t[1] != 'ROOT'], key=lambda t: sc(t[0]).upper())
+%>
+<main class="newscan">
+<form id="scanform" action="${docroot}/startscan" method="post" novalidate data-start="${'module' if cloned else 'use'}">
+<section class="hero" aria-label="Target">
+<h1 class="lockup"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><g class="mark-web" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"><path d="M32 26.4L32 3 M35.95 28.44L52.47 13.57 M37.71 31.8L61.56 30.97 M35.56 36.1L50.45 53.23 M32.29 37.59L33.52 60.96 M28.15 35.59L12.06 50.59 M26.25 32.4L2.2 34.08 M28.27 28.13L12.66 11.97"/><path d="M32 21Q35.26 24.44 39.77 25.01Q39.97 28.9 43.21 31.61Q39.65 35.22 39 40.05Q35.18 40 32.58 42.98Q29.07 39.58 24.44 39.05Q24.08 35.29 20.7 32.79Q24.17 29.14 24.66 24.4Q28.92 24.19 32 21 M32 13.5Q37.49 19.29 45.06 20.24Q45.41 26.78 50.86 31.34Q44.87 37.41 43.77 45.54Q37.35 45.45 32.97 50.47Q27.06 44.74 19.28 43.86Q18.67 37.54 12.99 33.33Q18.83 27.19 19.66 19.22Q26.82 18.86 32 13.5 M32 6Q39.71 14.14 50.36 15.47Q50.84 24.67 58.5 31.07Q50.08 39.61 48.55 51.03Q39.52 50.9 33.36 57.96Q25.06 49.91 14.13 48.67Q13.27 39.79 5.29 33.87Q13.5 25.24 14.66 14.05Q24.72 13.54 32 6"/></g><g class="mark-nodes" fill="currentColor"><circle cx="32" cy="6" r="1.35"/><circle cx="50.36" cy="15.47" r="1.35"/><circle cx="58.5" cy="31.07" r="1.35"/><circle cx="48.55" cy="51.03" r="1.35"/><circle cx="33.36" cy="57.96" r="1.35"/><circle cx="14.13" cy="48.67" r="1.35"/><circle cx="5.29" cy="33.87" r="1.35"/><circle cx="14.66" cy="14.05" r="1.35"/></g><circle class="mark-ring" cx="32" cy="32" r="5.6" fill="none" stroke="var(--accent, #fb3f5f)" stroke-width="1.3"/><circle class="mark-root" cx="32" cy="32" r="2.9" fill="var(--accent, #fb3f5f)"/></svg>SpiderFoot</h1>
+<div class="search" role="search">
+<input id="scantarget" name="scantarget" value="${scantarget}" placeholder="Domain, IP, e-mail, phone or &quot;name&quot;" aria-label="Scan target" aria-describedby="targettype" autocomplete="off" autocapitalize="off" spellcheck="false">
+<button class="clear" type="button" id="btn-clear-target" aria-label="Clear target" hidden><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+<button class="btn primary" id="btn-run-scan" type="submit">Run scan</button>
 </div>
-<div class='col-sm-9' style='font-size: 12px; padding: 0; padding-left: 10px'>
-    <div class='panel panel-default' style='background-color: #f7f7f7'>
-        <div class='panel-body' style='padding: 0; margin: 10px'>
-            <div class='row' style='padding-bottom: 5px'>
-                <div class='col-sm-12'>
-                <i class='glyphicon glyphicon-question-sign'></i>&nbsp;&nbsp;Your scan target may be one of the following. SpiderFoot will automatically detect the target type based on the format of your input:
-                </div>
-            </div>
-            <div class='row'>
-                <div class='col-sm-6'>
-                    <b>Domain Name</b>: e.g. <i>example.com</i><br><b>IPv4 Address</b>: e.g. <i>1.2.3.4</i><br><b>IPv6 Address</b>: e.g. <i>2606:4700:4700::1111</i><br><b>Hostname/Sub-domain</b>: e.g. <i>abc.example.com</i><br><b>Subnet</b>: e.g. <i>1.2.3.0/24</i><br><b>Bitcoin Address</b>: e.g. 1HesYJSP1QqcyPEjnQ9vzBL1wujruNGe7R
-                </div>
-                <div class='col-sm-6'><b>E-mail address</b>: e.g. <i>bob@example.com</i><br><b>Phone Number</b>: e.g. <i>+12345678901</i> (E.164 format)<br><b>Human Name</b>: e.g. <i>&quot;John Smith&quot;</i> (must be in quotes)<br><b>Username</b>: e.g. <i>&quot;jsmith2000&quot;</i> (must be in quotes)<br><b>Network ASN</b>: e.g. <i>1234</i>
-                </div>
-            </div>
-        </div>
-    </div>
+<p class="target-line" id="targettype" aria-live="polite"></p>
+<div class="name-line"><label for="scanname">Scan name</label><input class="field" id="scanname" name="scanname" value="${scanname}" placeholder="Same as the target" autocomplete="off"></div>
+<p class="form-error" id="formerror" role="alert" hidden></p>
+</section>
+
+<section class="options" aria-label="Modules to run">
+<div class="tabs" role="tablist" aria-label="Choose modules">
+<button type="button" role="tab" id="usetab" aria-controls="usetable" aria-selected="true"><svg class="icon" aria-hidden="true"><use href="#i-compass"/></svg>By use case</button>
+<button type="button" role="tab" id="typetab" aria-controls="typetable" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg>By required data</button>
+<button type="button" role="tab" id="moduletab" aria-controls="moduletable" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>By module</button>
+</div>
+<div class="bar" id="selectors" hidden>
+<label class="filter"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="optfilter" placeholder="Filter modules" aria-label="Filter the list" autocomplete="off"></label>
+<div class="toggles"><button type="button" id="btn-select-all">Select all</button><button type="button" id="btn-deselect-all">Select none</button></div>
+<span class="count push" id="selcount" aria-live="polite"></span>
+</div>
+<div class="options-body">
+
+<div id="usetable" role="tabpanel" aria-labelledby="usetab" class="choices">
+% for value, label, lead, body in usecases:
+<% n = len([m for m in visible if in_case(m, value)]) %>\
+<label class="choice"><input type="radio" name="usecase" value="${value}" id="usecase_${value.lower()}"${' checked' if value == 'all' else '' | n}><span class="name">${label}</span><span class="desc"><b>${lead}</b>${body}</span><span class="n">${n} ${'module' if n == 1 else 'modules'}</span></label>
+% endfor
 </div>
 
-    <div class="control-group">
-        <ul class='nav nav-tabs'>
-        <li id='usetab' class="active"><a href='#'>By Use Case</a></li>
-        <li id='typetab'><a href='#'>By Required Data</a></li>
-        <li id='moduletab'><a href='#'>By Module</a></li>
-        <div class='btn-group-sm pull-right' role="group" id='selectors' style='display: none'>
-        <button id="btn-select-all" type="button" class="btn btn-info">Select All</button>&nbsp;&nbsp;
-        <button id="btn-deselect-all" type="button" class="btn btn-info">De-Select All</button>
-        </div>
-        </ul>
-        <table class="table table-striped table-condensed" id="usetable">
-            <tr><td style='width: 50px'><input type=radio name='usecase' value='all' id="usecase_all" checked></td><td>All</td><td><b>Get anything and everything about the target.</b><br><br>All SpiderFoot modules will be enabled (slow) but every possible piece of information about the target will be obtained and analysed.<br><br></td></tr>
-            <tr><td style='width: 50px'><input type=radio name='usecase' value='Footprint' id="usecase_footprint"></td><td>Footprint</td><td><b>Understand what information this target exposes to the Internet.</b><br><br>Gain an understanding about the target's network perimeter, associated identities and other information that is obtained through a lot of web crawling and search engine use.
-             <br><br></td></tr>
-            <tr><td style='width: 50px'><input type=radio name='usecase' value='Investigate' id="usecase_investigate"></td><td>Investigate</td><td><b>Best for when you suspect the target to be malicious but need more information.</b><br><br>Some basic footprinting will be performed in addition to querying of blacklists and other sources that may have information about your target's maliciousness.
-            <br><br></td></tr>
-            <tr><td style='width: 50px'><input type=radio name='usecase' value='Passive' id="usecase_passive"></td><td>Passive</td><td><b>When you don't want the target to even suspect they are being investigated.</b><br><br>As much information will be gathered without touching the target or their affiliates, therefore only modules that do not touch the target will be enabled.
+<div id="typetable" role="tabpanel" aria-labelledby="typetab" class="type-grid" hidden>
+% for item in typelist:
+<label class="type-row" data-text="${(sc(item[0]) + ' ' + item[1]).lower()}"><input type="checkbox" id="type_${item[1]}" checked><span title="${item[1]}">${sc(item[0])}</span></label>
+% endfor
+</div>
 
-        </td></tr>
-        </table>
-
-        <table class="table table-striped table-condensed" id="moduletable" style="display: none">
-            <%
-            modlist = dict()
-            for item in modules:
-                modlist[modules[item]['name']] = item
-            %>
-            % for it in sorted(modlist, key=lambda v: v.upper()):
-                <% item = modlist[it] %>
-                <% keylist = dict((k, v) for k, v in modules[item]['opts'].items() if not k.startswith('_')) %>
-                <% keyicon = "" %>
-                % if len(keylist) > 0:
-                    <% apikeylist = dict((k, v) for k, v in modules[item]['opts'].items() if k.find("api_key") >= 0) %>
-                    <%
-                    if len(apikeylist) > 0:
-                        keyicon = "&nbsp;&nbsp;<i class=\"glyphicon glyphicon-lock\" rel='tooltip' title='Needs API key'></i>"
-                    %>
-                % endif
-
-                % if item != "sfp__stor_db" and item != "sfp__stor_stdout":
-                    <tr><td><input type=checkbox id="module_${item}" checked></td><td>${modules[item]['name']}${keyicon}</td><td>${modules[item]['descr']}</td></tr>
-                % endif
-            % endfor
-        </table>
-        <table class="table table-striped table-condensed" id="typetable" style="display: none">
-            <% count = 0 %>
-            % for item in sorted(types):
-                % if count % 2 == 0:
-                    <tr>
-                % endif
-                <td><input type=checkbox id="type_${item[1]}" checked></td><td>${item[0]}</td>
-                % if not count % 2 == 0:
-                    </tr>
-                % endif
-                <% count = count + 1 %>
-            % endfor
-        </table>
-    </div>
-    <div class="control-group">
-        <div class="controls">
-            <input type=hidden id='modulelist' name='modulelist' value=''>
-            <input type=hidden id='typelist' name='typelist' value=''>
-            <button id="btn-run-scan" class="btn btn-danger">Run Scan Now</button>
-        </div>
-    </div>
+<div id="moduletable" role="tabpanel" aria-labelledby="moduletab" hidden>
+% for m in visible:
+<%
+    info = mods[m]
+    name = str(info.get('name') or m)
+    descr = str(info.get('descr') or '')
+    on = (m in selected) if cloned else True
+%>\
+<label class="choice module-row" data-text="${(name + ' ' + m + ' ' + descr).lower()}"><input type="checkbox" id="module_${m}"${' checked' if on else '' | n}><span class="name">${name}\
+<% kk = key_kind(m) %>\
+% if kk == 'optional':
+<svg class="icon key-optional" role="img" aria-label="API key optional"><title>API key optional: works without one, a key raises its limits</title><use href="#i-key"/></svg>\
+% elif kk:
+<svg class="icon" role="img" aria-label="Needs an API key"><title>Needs an API key</title><use href="#i-key"/></svg>\
+% endif
+</span><span class="desc">${descr}</span></label>
+% endfor
+</div>
+<p class="no-match" id="nomatch" hidden>Nothing matches the filter.</p>
+</div>
+</section>
+<input type="hidden" id="modulelist" name="modulelist" value="">
+<input type="hidden" id="typelist" name="typelist" value="">
 </form>
-</div>
-
-<script type='text/javascript'>
-  if ("${selectedmods}" != "") {
-          switchTab("module");
-
-          $("input[id^=module_]").each(function(id, obj) {
-              if ("${selectedmods}".indexOf(obj.id.replace("module_", "")) >= 0) {
-                  $("#" + obj.id).attr("checked", true);
-              } else {
-                  $("#" + obj.id).attr("checked", false);
-              }
-          });
-  }
-</script>
+</main>
+<script type="module" src="${docroot}/static/gaia/js/field.js"></script>
+<script defer src="${docroot}/static/js/spiderfoot.newscan.js"></script>
 <%include file="FOOTER.tmpl"/>

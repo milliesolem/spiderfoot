@@ -1,0 +1,32 @@
+{
+  "_source": "sf.resolveHost() answers captured 2026-11-29 from the system resolver. 'captured' entries are real; 'documented' entries keep the captured answer shape with listing codes from https://dronebl.org/classes.",
+  "captured": {
+    "2.0.0.127.dnsbl.dronebl.org": [
+      "127.0.0.1",
+      "2.0.0.127.dnsbl.dronebl.org"
+    ],
+    "1.0.0.127.dnsbl.dronebl.org": []
+  },
+  "documented": {
+    "9.2.0.192.dnsbl.dronebl.org": [
+      "127.0.0.9",
+      "9.2.0.192.dnsbl.dronebl.org"
+    ],
+    "19.2.0.192.dnsbl.dronebl.org": [
+      "19.2.0.192.dnsbl.dronebl.org",
+      "127.0.0.19"
+    ],
+    "3.2.0.192.dnsbl.dronebl.org": [
+      "127.0.0.3",
+      "3.2.0.192.dnsbl.dronebl.org"
+    ],
+    "2.2.0.192.dnsbl.dronebl.org": [
+      "127.0.0.2",
+      "2.2.0.192.dnsbl.dronebl.org"
+    ],
+    "77.2.0.192.dnsbl.dronebl.org": [
+      "127.0.0.77",
+      "77.2.0.192.dnsbl.dronebl.org"
+    ]
+  }
+}

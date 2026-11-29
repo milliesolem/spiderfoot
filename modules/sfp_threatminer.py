@@ -29,7 +29,7 @@ class sfp_threatminer(SpiderFootPlugin):
         'categories': ["Search Engines"],
         'dataSource': {
             'website': "https://www.threatminer.org/",
-            'model': "FREE_NOAUTH_UNLIMITED",
+            'model': "FREE_NOAUTH_LIMITED",
             'references': [
                 "https://www.threatminer.org/api.php",
                 "https://www.threatminer.org/features.php"
@@ -51,7 +51,8 @@ class sfp_threatminer(SpiderFootPlugin):
         'subnetlookup': False,
         'maxsubnet': 24,
         'maxcohost': 100,
-        "age_limit_days": 90
+        "age_limit_days": 90,
+        "delay": 6
     }
 
     # Option descriptions
@@ -62,13 +63,15 @@ class sfp_threatminer(SpiderFootPlugin):
         'subnetlookup': "Look up all IPs on subnets which your target is a part of?",
         'maxsubnet': "If looking up subnets, the maximum subnet size to look up all the IPs within (CIDR value, 24 = /24, 16 = /16, etc.)",
         'maxcohost': "Stop reporting co-hosted sites after this many are found, as it would likely indicate web hosting.",
-        "age_limit_days": "Ignore records older than this many days. 0 = Unlimited."
+        "age_limit_days": "Ignore records older than this many days. 0 = Unlimited.",
+        "delay": "Delay between requests, in seconds. ThreatMiner allows 10 queries per minute."
     }
 
     # Be sure to completely clear any class variables in setup()
     # or you run the risk of data persisting between scan runs.
 
     results = None
+    errorState = False
     cohostcount = 0
     reportedhosts = None
     checkedips = None
@@ -79,6 +82,7 @@ class sfp_threatminer(SpiderFootPlugin):
         self.reportedhosts = self.tempStorage()
         self.checkedips = self.tempStorage()
         self.cohostcount = 0
+        self.errorState = False
 
         # Clear / reset any other class member variables here
         # or you risk them persisting between threads.
@@ -93,7 +97,7 @@ class sfp_threatminer(SpiderFootPlugin):
 
     # What events this module produces
     def producedEvents(self):
-        return ["INTERNET_NAME", "CO_HOSTED_SITE"]
+        return ["INTERNET_NAME", "INTERNET_NAME_UNRESOLVED", "CO_HOSTED_SITE"]
 
     def query(self, qry, querytype):
         if self.sf.validIP(qry):
@@ -110,26 +114,50 @@ class sfp_threatminer(SpiderFootPlugin):
         url = threatminerurl + queryurl.format(qry)
         res = self.sf.fetchUrl(url, timeout=10, useragent="SpiderFoot")
 
-        if res['content'] is None:
-            self.info("No ThreatMiner info found for " + qry)
+        time.sleep(self.opts['delay'])
+
+        code = res['code']
+        if code is None or code.startswith('5'):
+            # Unreachable, or Cloudflare reporting the origin down (52x):
+            # give up for this scan instead of timing out on every event.
+            self.error(f"ThreatMiner is unavailable (HTTP {code}).")
+            self.errorState = True
             return None
 
-        if len(res['content']) == 0:
+        if code == '429':
+            self.error("You are being rate-limited by ThreatMiner.")
+            self.errorState = True
+            return None
+
+        if not res['content']:
             self.info("No ThreatMiner info found for " + qry)
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.error(f"Error processing JSON response from ThreatMiner: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            self.error("Unexpected response from ThreatMiner.")
+            return None
+
+        # status_code is "200" when results are found and "404" when not.
+        if str(data.get('status_code', '200')) != '200':
+            self.info("No ThreatMiner info found for " + qry)
+            return None
+
+        return data
 
     # Handle events sent to this module
     def handleEvent(self, event):
         eventName = event.eventType
         srcModuleName = event.module
         eventData = event.data
+
+        if self.errorState:
+            return
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
@@ -168,32 +196,42 @@ class sfp_threatminer(SpiderFootPlugin):
 
         # qrylist now contains all IPs we want to look up
         for qry in qrylist:
+            if self.checkForStop() or self.errorState:
+                return
+
             evtType = "CO_HOSTED_SITE"
             ret = self.query(qry, "passive")
             if ret is None:
                 self.info("No Passive DNS info for " + qry)
-                return
-
-            if "results" not in ret:
                 continue
-            if len(ret['results']) == 0:
+
+            res = ret.get("results")
+            if not res or not isinstance(res, list):
                 continue
 
             self.debug("Found passive DNS results in ThreatMiner")
-            res = ret["results"]
             for rec in res:
-                # Skip stuff with no date
-                if rec.get('last_seen') == '':
+                if not isinstance(rec, dict):
                     continue
-                last_seen = datetime.strptime(rec.get('last_seen', "1970-01-01 00:00:00"), '%Y-%m-%d %H:%M:%S')
+
+                # Skip stuff with no date
+                if not rec.get('last_seen'):
+                    continue
+
+                try:
+                    last_seen = datetime.strptime(rec['last_seen'], '%Y-%m-%d %H:%M:%S')
+                except (TypeError, ValueError):
+                    self.debug(f"Unparseable last_seen date: {rec['last_seen']}")
+                    continue
+
                 last_ts = int(time.mktime(last_seen.timetuple()))
                 age_limit_ts = int(time.time()) - (86400 * self.opts['age_limit_days'])
                 if self.opts['age_limit_days'] > 0 and last_ts < age_limit_ts:
                     self.debug("Record found but too old, skipping.")
                     continue
 
-                host = rec['domain']
-                if host == eventData:
+                host = rec.get('domain')
+                if not host or host == eventData:
                     continue
                 if self.getTarget().matches(host, includeParents=True):
                     if self.opts['verify'] and not self.sf.resolveHost(host) and not self.sf.resolveHost6(host):
@@ -210,20 +248,28 @@ class sfp_threatminer(SpiderFootPlugin):
                     self.cohostcount += 1
 
         if eventName == "DOMAIN_NAME":
-            evtType = "INTERNET_NAME"
             ret = self.query(eventData, "subs")
             if ret is None:
                 self.debug("No hosts found")
                 return
 
-            if len(ret.get("results", list())) == 0:
+            hosts = ret.get("results")
+            if not hosts or not isinstance(hosts, list):
                 self.debug("No hosts found")
                 return
 
-            for host in ret.get("results"):
-                self.debug("Found host results in ThreatMiner")
+            self.debug("Found host results in ThreatMiner")
 
-                if host in self.reportedhosts:
+            for host in hosts:
+                if not isinstance(host, str) or not host:
+                    continue
+
+                host = host.lower().rstrip('.')
+
+                if host in self.reportedhosts or host == eventData:
+                    continue
+
+                if not self.getTarget().matches(host, includeParents=True):
                     continue
 
                 self.reportedhosts[host] = True
@@ -232,7 +278,6 @@ class sfp_threatminer(SpiderFootPlugin):
                     evt = SpiderFootEvent("INTERNET_NAME_UNRESOLVED", host, self.__name__, event)
                 else:
                     evt = SpiderFootEvent("INTERNET_NAME", host, self.__name__, event)
-                evt = SpiderFootEvent(evtType, host, self.__name__, event)
                 self.notifyListeners(evt)
 
 # End of sfp_threatminer class

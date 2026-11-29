@@ -1,0 +1,114 @@
+{
+ "poc": {
+  "@xmlns": {
+   "$": "http://www.arin.net/whoisrws/core/v1",
+   "ns2": "http://www.arin.net/whoisrws/rdns/v1",
+   "ns3": "http://www.arin.net/whoisrws/netref/v2",
+   "ns4": "http://www.arin.net/whoisrws/pft/v1"
+  },
+  "@copyrightNotice": "Copyright 1997-2026, American Registry for Internet Numbers, Ltd.",
+  "@inaccuracyReportUrl": "https://www.arin.net/resources/registry/whois/inaccuracy_reporting/",
+  "@termsOfUse": "https://www.arin.net/resources/registry/whois/tou/",
+  "registrationDate": {
+   "$": "2000-11-30T13:54:08-05:00"
+  },
+  "rdapRef": {
+   "$": "https://rdap.arin.net/registry/entity/DOEJA-ARIN"
+  },
+  "ref": {
+   "$": "https://whois.arin.net/rest/poc/DOEJA-ARIN"
+  },
+  "city": {
+   "$": "Mountain View"
+  },
+  "companyName": {
+   "$": "Google LLC"
+  },
+  "iso3166-1": {
+   "code2": {
+    "$": "US"
+   },
+   "code3": {
+    "$": "USA"
+   },
+   "name": {
+    "$": "United States"
+   },
+   "e164": {
+    "$": "1"
+   }
+  },
+  "handle": {
+   "$": "DOEJA-ARIN"
+  },
+  "isRoleAccount": {
+   "$": "N"
+  },
+  "lastName": {
+   "$": "Doe"
+  },
+  "emails": {
+   "email": {
+    "$": "jane.doe@example.com"
+   }
+  },
+  "resources": {
+   "@copyrightNotice": "Copyright 1997-2026, American Registry for Internet Numbers, Ltd.",
+   "@inaccuracyReportUrl": "https://www.arin.net/resources/registry/whois/inaccuracy_reporting/",
+   "@termsOfUse": "https://www.arin.net/resources/registry/whois/tou/",
+   "limitExceeded": {
+    "@limit": "256",
+    "$": "false"
+   }
+  },
+  "phones": {
+   "phone": {
+    "number": {
+     "$": "+1-555-0100"
+    },
+    "type": {
+     "description": {
+      "$": "Office"
+     },
+     "code": {
+      "$": "O"
+     }
+    }
+   }
+  },
+  "pocType": {
+   "description": {
+    "$": "General use"
+   },
+   "type": {
+    "$": "G"
+   }
+  },
+  "postalCode": {
+   "$": "94043"
+  },
+  "iso3166-2": {
+   "$": "CA"
+  },
+  "status": {
+   "description": {
+    "$": "Unverified"
+   },
+   "code": {
+    "$": "PU"
+   }
+  },
+  "streetAddress": {
+   "line": {
+    "@number": "0",
+    "$": "1600 Amphitheatre Parkway"
+   }
+  },
+  "updateDate": {
+   "$": "2026-11-10T07:16:42-05:00"
+  },
+  "firstName": {
+   "$": "Jane"
+  }
+ }
+}

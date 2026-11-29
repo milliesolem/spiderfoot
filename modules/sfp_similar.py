@@ -119,21 +119,39 @@ class sfp_similar(SpiderFootPlugin):
         if self.opts['skipwildcards'] and self.sf.checkDnsWildcard(tld[1:]):
             return
 
+        for d in self.permutations(dom):
+            # A long keyword yields a few hundred lookups; honour a scan abort.
+            if self.checkForStop():
+                return
+
+            try:
+                for domain in [f"{d}{tld}", f"www.{d}{tld}"]:
+                    if self.sf.resolveHost(domain) or self.sf.resolveHost6(domain):
+                        self.debug(f"Resolved {domain}")
+                        evt = SpiderFootEvent("SIMILARDOMAIN", f"{d}{tld}", self.__name__, event)
+                        self.notifyListeners(evt)
+                        break
+            except Exception:
+                continue
+
+    @staticmethod
+    def permutations(dom: str) -> list:
+        """Typo-squatting candidates for a domain keyword (the domain without its TLD).
+
+        Args:
+            dom (str): domain keyword, e.g. "google" for google.com
+
+        Returns:
+            list: candidate keywords, without duplicates or the keyword itself
+        """
         domlist = list()
 
-        # Search for typos
-        pos = 0
-        for c in dom:
-            if c not in nearchars:
-                continue
-            if len(nearchars[c]) == 0:
-                continue
-            npos = pos + 1
-            for xc in nearchars[c]:
-                newdom = dom[0:pos] + xc + dom[npos:len(dom)]
-                domlist.append(newdom)
-
-            pos += 1
+        # Search for typos: replace each character with a nearby key.
+        # (Characters without neighbours, such as "-", used to shift every
+        # later replacement one position to the left.)
+        for pos, c in enumerate(dom):
+            for xc in nearchars.get(c, []):
+                domlist.append(dom[0:pos] + xc + dom[pos + 1:])
 
         # Search for common double-letter re
         for p in pairs:
@@ -150,15 +168,14 @@ class sfp_similar(SpiderFootPlugin):
         for pos, c in enumerate(dom):
             domlist.append(dom[0:pos] + c + c + dom[(pos + 1):len(dom)])
 
-        for d in domlist:
-            try:
-                for domain in [f"{d}{tld}", f"www.{d}{tld}"]:
-                    if self.sf.resolveHost(domain) or self.sf.resolveHost6(domain):
-                        self.debug(f"Resolved {domain}")
-                        evt = SpiderFootEvent("SIMILARDOMAIN", f"{d}{tld}", self.__name__, event)
-                        self.notifyListeners(evt)
-                        break
-            except Exception:
-                continue
+        # Search for omitted characters (gogle) and swapped neighbours (googel)
+        if len(dom) > 2:
+            for pos in range(len(dom)):
+                domlist.append(dom[0:pos] + dom[pos + 1:])
+        for pos in range(len(dom) - 1):
+            domlist.append(dom[0:pos] + dom[pos + 1] + dom[pos] + dom[pos + 2:])
+
+        return [d for d in dict.fromkeys(domlist)
+                if d and d != dom and not d.startswith('-') and not d.endswith('-')]
 
 # End of sfp_similar class

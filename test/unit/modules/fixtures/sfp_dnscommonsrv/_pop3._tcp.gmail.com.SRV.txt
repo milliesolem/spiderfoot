@@ -1,0 +1,10 @@
+id 16531
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+_pop3._tcp.gmail.com. IN SRV
+;ANSWER
+_pop3._tcp.gmail.com. 86400 IN SRV 0 0 0 .
+;AUTHORITY
+;ADDITIONAL

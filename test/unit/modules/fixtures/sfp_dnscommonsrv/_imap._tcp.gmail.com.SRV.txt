@@ -1,0 +1,10 @@
+id 5360
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+_imap._tcp.gmail.com. IN SRV
+;ANSWER
+_imap._tcp.gmail.com. 86400 IN SRV 0 0 0 .
+;AUTHORITY
+;ADDITIONAL

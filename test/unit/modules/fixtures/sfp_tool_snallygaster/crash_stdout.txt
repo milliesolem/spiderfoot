@@ -1,0 +1,6 @@
+Oh oh... an unhandled exception has happened. This shouldn't be.
+Please report a bug and include all output.
+
+called with
+/usr/local/bin/snallygaster --nowww -j www.example.com
+

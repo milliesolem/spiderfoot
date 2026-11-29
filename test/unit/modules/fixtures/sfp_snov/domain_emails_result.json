@@ -1,0 +1,17 @@
+{
+  "data": [
+    {"email": "admin@snov.io"},
+    {"email": "help@snov.io"}
+  ],
+  "meta": {
+    "domain": "snov.io",
+    "tab": "emails",
+    "task_hash": "36fce9ac2667a827f6c5ab954e288bed",
+    "next": "4ae6ca51c056c584db03c618dfe80dedb82ec37ab4667fa189386c82288a7422e8f4ab1010d84a13f2728d8f1b12b2ff139e3cb81108dc48",
+    "total_count": 108
+  },
+  "links": {
+    "next": "https://api.snov.io/v2/domain-search/domain-emails/start?domain=snov.io&next=4ae6ca51c056c584db03c618dfe80dedb82ec37ab4667fa189386c82288a7422e8f4ab1010d84a13f2728d8f1b12b2ff139e3cb81108dc48"
+  },
+  "status": "completed"
+}

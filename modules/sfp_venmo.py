@@ -11,6 +11,7 @@
 
 import json
 import time
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -60,7 +61,7 @@ class sfp_venmo(SpiderFootPlugin):
 
     # Query Venmo API
     def query(self, qry):
-        res = self.sf.fetchUrl('https://api.venmo.com/v1/users/' + qry,
+        res = self.sf.fetchUrl('https://api.venmo.com/v1/users/' + urllib.parse.quote(qry, safe=''),
                                timeout=self.opts['_fetchtimeout'],
                                useragent=self.opts['_useragent'])
 
@@ -76,9 +77,17 @@ class sfp_venmo(SpiderFootPlugin):
             self.debug(f"Error processing JSON response: {e}")
             return None
 
+        if not isinstance(data, dict):
+            return None
+
+        # Unknown users come back as HTTP 400 {"error": {"message": "Resource not found.", "code": 283}}
+        if data.get('error'):
+            self.debug(f"{qry} is not a valid Venmo username: {data['error'].get('message')}")
+            return None
+
         json_data = data.get('data')
 
-        if not json_data:
+        if not json_data or not isinstance(json_data, dict):
             self.debug(qry + " is not a valid Venmo username")
             return None
 
@@ -102,18 +111,25 @@ class sfp_venmo(SpiderFootPlugin):
         if not data:
             return
 
-        display_name = data.get('display_name')
+        # Business and charity profiles carry a brand name, not a person's name.
+        identity_type = data.get('identity_type')
+        if identity_type and identity_type != 'personal':
+            self.debug(f"Skipping {eventData}, a Venmo {identity_type} account")
+            return
+
+        display_name = (data.get('display_name') or '').strip()
         if " " not in display_name:
-            if not data.get('first_name') or not data.get('last_name'):
+            first_name = (data.get('first_name') or '').strip()
+            last_name = (data.get('last_name') or '').strip()
+            if not first_name or not last_name:
                 return
-            display_name = data['first_name'] + " " + data['last_name']
+            display_name = f"{first_name} {last_name}"
 
-        if display_name:
-            evt = SpiderFootEvent('HUMAN_NAME', display_name, self.__name__, event)
-            self.notifyListeners(evt)
+        evt = SpiderFootEvent('HUMAN_NAME', display_name, self.__name__, event)
+        self.notifyListeners(evt)
 
-            evt = SpiderFootEvent('RAW_RIR_DATA', str(data),
-                                  self.__name__, event)
-            self.notifyListeners(evt)
+        evt = SpiderFootEvent('RAW_RIR_DATA', str(data),
+                              self.__name__, event)
+        self.notifyListeners(evt)
 
 # End of sfp_venmo class

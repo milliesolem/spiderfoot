@@ -1,0 +1,15 @@
+// Trimmed from https://publicsuffix.org/list/public_suffix_list.dat (2026-11-29): only the suffixes
+// the sfp_sslcert tests need, inside the ICANN section markers the parser looks for.
+
+// ===BEGIN ICANN DOMAINS===
+
+// com : https://en.wikipedia.org/wiki/.com
+com
+
+// net : https://en.wikipedia.org/wiki/.net
+net
+
+// org : https://en.wikipedia.org/wiki/.org
+org
+
+// ===END ICANN DOMAINS===

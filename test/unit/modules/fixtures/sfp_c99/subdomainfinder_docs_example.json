@@ -1,0 +1,22 @@
+{
+ "success": true,
+ "subdomains": [
+  {
+   "subdomain": "autodiscover.example.com",
+   "ip": "none",
+   "cloudflare": false
+  },
+  {
+   "subdomain": "mail.example.com",
+   "ip": "none",
+   "cloudflare": false
+  },
+  {
+   "subdomain": "www.example.com",
+   "ip": "23.77.197.7",
+   "cloudflare": false
+  }
+ ],
+ "cached": true,
+ "cache_time": "2025-06-18 03:54:11"
+}

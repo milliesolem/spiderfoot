@@ -22,25 +22,26 @@ class sfp_abusix(SpiderFootPlugin):
 
     meta = {
         'name': "Abusix Mail Intelligence",
-        'summary': "Check if a netblock or IP address is in the Abusix Mail Intelligence blacklist.",
+        'summary': "Check if a netblock, IP address or domain is in the Abusix Mail Intelligence blacklists.",
         'flags': ['apikey'],
         'useCases': ["Investigate", "Passive"],
         'categories': ["Reputation Systems"],
         'dataSource': {
-            'website': "https://abusix.org/",
+            'website': "https://abusix.com/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://abusix.com/products/abusix-mail-intelligence/",
-                "https://docs.abusix.com/105726-setup-abusix-mail-intelligence/ami%2Fsetup%2Fexample-queries",
-                "https://docs.abusix.com/105725-detailed-list-information/ami%2Freturn-codes",
+                "https://abusix.com/abusix-mail/",
+                "https://docs.abusix.com/docs/abusix-mail/getting-started",
+                "https://docs.abusix.com/docs/abusix-mail/production-zones",
+                "https://docs.abusix.com/docs/abusix-mail/return-codes",
             ],
             'apiKeyInstructions': [
-                "Visit https://app.abusix.com/signup",
+                "Visit https://app.abusix.com/",
                 "Register a free account",
-                "Browse to 'Account Settings' page",
-                "The API key is listed on the 'Email protection' page."
+                "The API key is shown as 'Your API key' in the Abusix Mail section of app.abusix.com",
             ],
-            'logo': "https://abusix.com/wp-content/uploads/2020/10/Footer_logo.png",
+            'favIcon': "https://abusix.com/favicon.ico",
+            'logo': "https://abusix.com/favicon.ico",
             'description': "Abusix Mail Intelligence is an innovative set of blocklists (RBL/DNSBL) "
             "that adds real-time threat data to your existing email protection. "
             "Considered as the first line of defense, blocklists help to prevent email-borne threats "
@@ -74,10 +75,15 @@ class sfp_abusix(SpiderFootPlugin):
 
     results = None
     errorState = False
+    keyChecked = False
 
+    # Return codes, https://docs.abusix.com/docs/abusix-mail/return-codes
+    # IP addresses are looked up in the "combined" zone (black, exploit and
+    # policy lists), host names in the "dblack" domain zone.
     checks = {
         "127.0.0.2": "black",
         "127.0.0.3": "black (composite/heuristic)",
+        "127.0.0.200": "black (manual listings)",
         "127.0.0.4": "exploit / authbl",
         "127.0.0.5": "forged",
         "127.0.0.6": "backscatter",
@@ -94,9 +100,32 @@ class sfp_abusix(SpiderFootPlugin):
         "127.0.5.1": "attachhash",
     }
 
+    # Lists of hosts seen spamming or exploited.
+    maliciousCodes = [
+        "127.0.0.2",
+        "127.0.0.3",
+        "127.0.0.200",
+        "127.0.0.4",
+        "127.0.1.1",
+        "127.0.1.2",
+        "127.0.1.3",
+    ]
+
+    # The policy and noip lists, and the beta forged/backscatter lists, do not
+    # show the host itself is malicious: blacklisted only. Abusix notes it is
+    # normal for non-SMTP hosts to be on the policy list.
+    policyCodes = [
+        "127.0.0.5",
+        "127.0.0.6",
+        "127.0.0.11",
+        "127.0.0.12",
+        "127.0.0.100",
+    ]
+
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.errorState = False
+        self.keyChecked = False
         self.results = self.tempStorage()
 
         for opt in list(userOpts.keys()):
@@ -151,7 +180,7 @@ class sfp_abusix(SpiderFootPlugin):
         """Query Abusix Mail Intelligence DNS.
 
         Args:
-            qaddr (str): Host name or IPv4 address.
+            qaddr (str): Host name, IPv4 or IPv6 address.
 
         Returns:
             list: Abusix DNS entries
@@ -161,16 +190,36 @@ class sfp_abusix(SpiderFootPlugin):
         elif self.sf.validIP6(qaddr):
             lookup = f"{self.reverseIp6Address(qaddr)}.{self.opts['api_key']}.combined.mail.abusix.zone"
         else:
-            lookup = f"{qaddr}.{self.opts['api_key']}.combined.mail.abusix.zone"
+            lookup = f"{qaddr}.{self.opts['api_key']}.dblack.mail.abusix.zone"
 
-        self.debug(f"Checking Abusix Mail Intelligence blacklist: {lookup}")
+        self.debug(f"Checking Abusix Mail Intelligence blacklist for {qaddr}")
 
         try:
-            return self.sf.resolveHost(lookup)
+            # The query name carries the API key: keep it out of sflib's log lines.
+            return self.sf.resolveHost(lookup, quiet=True)
         except Exception as e:
-            self.debug(f"Abusix Mail Intelligence did not resolve {qaddr} / {lookup}: {e}")
+            self.debug(f"Abusix Mail Intelligence did not resolve {qaddr}: {e}")
 
         return None
+
+    def checkKey(self):
+        """Look up the 127.0.0.2 test point once per scan.
+
+        Abusix answers SERVFAIL for an unknown or disabled API key, which
+        would otherwise look like a clean result for every lookup.
+
+        Returns:
+            bool: True if the API key works
+        """
+        self.keyChecked = True
+        res = [str(r) for r in self.query('127.0.0.2') or []]
+
+        if '127.0.0.2' not in res:
+            self.error("Abusix Mail Intelligence did not return its test point for 127.0.0.2. Check the API key.")
+            self.errorState = True
+            return False
+
+        return True
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -246,6 +295,9 @@ class sfp_abusix(SpiderFootPlugin):
             self.debug(f"Unexpected event type {eventName}, skipping")
             return
 
+        if not self.keyChecked and not self.checkKey():
+            return
+
         addrs = list()
         if eventName.startswith("NETBLOCK"):
             for addr in IPNetwork(eventData):
@@ -278,10 +330,17 @@ class sfp_abusix(SpiderFootPlugin):
                         self.error(f"Abusix Mail Intelligence resolved address {addr} to unknown IP address {result} not found in Abusix Mail Intelligence list.")
                     continue
 
-                text = f"Abusix Mail Intelligence - {self.checks[k]} [{addr}]\n<SFURL>https://lookup.abusix.com/search?q={addr}</SFURL>"
+                if k not in self.maliciousCodes and k not in self.policyCodes:
+                    self.debug(f"Abusix Mail Intelligence returned {self.checks[k]} for {addr}, ignoring")
+                    continue
+
+                text = f"Abusix Mail Intelligence - {self.checks[k]} [{addr}]\n<SFURL>https://app.abusix.com/lookup/results?q={addr}</SFURL>"
 
                 evt = SpiderFootEvent(blacklist_type, text, self.__name__, event)
                 self.notifyListeners(evt)
+
+                if k not in self.maliciousCodes:
+                    continue
 
                 evt = SpiderFootEvent(malicious_type, text, self.__name__, event)
                 self.notifyListeners(evt)

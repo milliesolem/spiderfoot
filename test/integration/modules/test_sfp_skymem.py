@@ -1,4 +1,3 @@
-import pytest
 import unittest
 
 from modules.sfp_skymem import sfp_skymem
@@ -6,7 +5,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationSkymem(unittest.TestCase):
 
     @unittest.skip("todo")

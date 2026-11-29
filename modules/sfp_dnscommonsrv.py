@@ -66,11 +66,61 @@ class sfp_dnscommonsrv(SpiderFootPlugin):
         '_turn._udp',
         '_turns._tcp',
 
+        # Microsoft Teams / Skype for Business federation
+        '_sipfederationtls._tcp',
+        '_sipinternaltls._tcp',
+
         # XMPP
         # http://xmpp.org/rfcs/rfc6120.html
+        # https://tools.ietf.org/html/rfc7590 (direct TLS)
         '_jabber._tcp',
         '_xmpp-client._tcp',
-        '_xmpp-server._tcp'
+        '_xmpp-server._tcp',
+        '_xmpps-client._tcp',
+        '_xmpps-server._tcp',
+
+        # Mail submission and access
+        # https://tools.ietf.org/html/rfc6186
+        # https://tools.ietf.org/html/rfc8314
+        '_submission._tcp',
+        '_submissions._tcp',
+        '_imap._tcp',
+        '_imaps._tcp',
+        '_pop3._tcp',
+        '_pop3s._tcp',
+        # Exchange / Outlook autodiscover
+        '_autodiscover._tcp',
+        # JMAP
+        # https://tools.ietf.org/html/rfc8620
+        '_jmap._tcp',
+
+        # CalDAV / CardDAV
+        # https://tools.ietf.org/html/rfc6764
+        '_caldav._tcp',
+        '_caldavs._tcp',
+        '_carddav._tcp',
+        '_carddavs._tcp',
+
+        # LDAP over TLS, Microsoft KMS activation
+        '_ldaps._tcp',
+        '_vlmcs._tcp',
+
+        # Matrix federation
+        # https://spec.matrix.org/latest/server-server-api/#resolving-server-names
+        '_matrix-fed._tcp',
+        '_matrix._tcp',
+
+        # Cisco Jabber / Webex collaboration edge
+        '_cisco-uds._tcp',
+        '_collab-edge._tls',
+
+        # Game and voice servers
+        '_minecraft._tcp',
+        '_ts3._udp',
+        '_tsdns._tcp',
+
+        # MongoDB seed lists (mongodb+srv://)
+        '_mongodb._tcp'
     ]
 
     def setup(self, sfc, userOpts=dict()):
@@ -85,7 +135,7 @@ class sfp_dnscommonsrv(SpiderFootPlugin):
         return ['INTERNET_NAME', 'DOMAIN_NAME']
 
     def producedEvents(self):
-        return ["INTERNET_NAME", "AFFILIATE_INTERNET_NAME"]
+        return ["DNS_SRV", "INTERNET_NAME", "AFFILIATE_INTERNET_NAME"]
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -112,6 +162,11 @@ class sfp_dnscommonsrv(SpiderFootPlugin):
 
         self.debug("Iterating through possible SRV records.")
 
+        # Hosts already reported for this name. Several services often
+        # point at one host (_caldav and _caldavs, _xmpp-client and
+        # _xmpp-server), and the name itself is not a new host.
+        reported = {eventData.lower().rstrip(".")}
+
         # Try resolving common names
         for srv in self.commonsrv:
             if self.checkForStop():
@@ -122,13 +177,26 @@ class sfp_dnscommonsrv(SpiderFootPlugin):
             # Skip hosts we've processed already
             if self.sf.hashstring(name) in self.events:
                 continue
+            self.events[self.sf.hashstring(name)] = True
 
             try:
-                answers = res.query(name, 'SRV', timeout=10)
-            except Exception:
-                answers = []
+                # dnspython 2.x takes the overall time budget as lifetime=;
+                # the old query(..., timeout=) call raised TypeError on
+                # every lookup, so nothing was ever found.
+                answers = res.resolve(name, 'SRV', lifetime=10)
+            except Exception as e:
+                self.debug(f"No SRV record for {name} ({type(e).__name__})")
+                continue
 
-            if not answers:
+            # A target of "." means the service is decidedly not
+            # available at this domain (RFC 2782), so it is not a host.
+            targets = list()
+            for a in answers:
+                tgt_clean = a.target.to_text().rstrip(".").lower()
+                if tgt_clean and tgt_clean not in targets:
+                    targets.append(tgt_clean)
+
+            if not targets:
                 continue
 
             evt = SpiderFootEvent(
@@ -139,9 +207,10 @@ class sfp_dnscommonsrv(SpiderFootPlugin):
             )
             self.notifyListeners(evt)
 
-            for a in answers:
-                # Strip off the trailing .
-                tgt_clean = a.target.to_text().rstrip(".")
+            for tgt_clean in targets:
+                if tgt_clean in reported:
+                    continue
+                reported.add(tgt_clean)
 
                 if self.getTarget().matches(tgt_clean):
                     evt_type = "INTERNET_NAME"

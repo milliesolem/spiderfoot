@@ -1,0 +1,271 @@
+# Live source checks: test/live against the real third-party services.
+#
+# A failure means a source changed its response shape, moved or went away;
+# the offline tests in test/unit/modules keep each module's parsing pinned
+# meanwhile. Keyed checks read SF_KEY_<NAME> and skip when the repository
+# secret of that name is not set (an unset secret arrives as an empty
+# string, which live_key() treats as missing). Settings that are not secret
+# (SF_SEARXNG_ENGINES) come from repository variables of the same name.
+# test/README.md lists every secret and variable and the module it unlocks;
+# the lint job in tests.yaml fails when a live test reads a key, or an SF_*
+# setting outside its allowlist, that is not mapped below.
+name: Live sources
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"  # Mondays 05:17 UTC
+  workflow_dispatch:
+    inputs:
+      pytest-args:
+        description: "Extra pytest arguments, split like shell words, e.g. -k 'shodan or censys'"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-sources
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.13.10"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  live:
+    name: Live source checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run live checks
+        # Secrets are scoped to this step only.
+        env:
+          SF_LIVE: "1"
+          PYTEST_ARGS: ${{ inputs.pytest-args }}
+          # Forum sessions: the contents of the operator's cookies.txt (the
+          # tests get the path of a private copy as SF_FORUM_COOKIES), the
+          # User-Agent of the browser that made it, and an optional SOCKS5
+          # proxy (<host>:<port>) on the egress its clearance cookies are bound to.
+          FORUM_COOKIES_TXT: ${{ secrets.SF_FORUM_COOKIES }}
+          SF_FORUM_UA: ${{ secrets.SF_FORUM_UA }}
+          SF_FORUM_SOCKS: ${{ secrets.SF_FORUM_SOCKS }}
+          # The API domain Social Links issued with SF_KEY_SOCIALLINKS, when it
+          # is not osint.rest (sfp_sociallinks' api_domain option).
+          SF_SOCIALLINKS_DOMAIN: ${{ secrets.SF_SOCIALLINKS_DOMAIN }}
+          # Settings that are not secret come from repository variables: the
+          # results scrubber below replaces every SF_KEY_* value, which for a
+          # value such as "google" would mangle test names and messages.
+          # The SearXNG engines to ask, comma-separated (sfp_searxng's engines option).
+          SF_SEARXNG_ENGINES: ${{ vars.SF_SEARXNG_ENGINES }}
+          # API keys, one per live_key() name or SF_KEY_* read in test/live.
+          SF_KEY_ABSTRACTAPI_COMPANY: ${{ secrets.SF_KEY_ABSTRACTAPI_COMPANY }}
+          SF_KEY_ABSTRACTAPI_IPGEO: ${{ secrets.SF_KEY_ABSTRACTAPI_IPGEO }}
+          SF_KEY_ABSTRACTAPI_PHONE: ${{ secrets.SF_KEY_ABSTRACTAPI_PHONE }}
+          SF_KEY_ABUSECH: ${{ secrets.SF_KEY_ABUSECH }}
+          SF_KEY_ABUSEIPDB: ${{ secrets.SF_KEY_ABUSEIPDB }}
+          SF_KEY_ABUSIX: ${{ secrets.SF_KEY_ABUSIX }}
+          SF_KEY_BITCOINWHOSWHO: ${{ secrets.SF_KEY_BITCOINWHOSWHO }}
+          SF_KEY_BUFFEROVER: ${{ secrets.SF_KEY_BUFFEROVER }}
+          SF_KEY_BUILTWITH: ${{ secrets.SF_KEY_BUILTWITH }}
+          SF_KEY_C99: ${{ secrets.SF_KEY_C99 }}
+          SF_KEY_CENSYS: ${{ secrets.SF_KEY_CENSYS }}
+          SF_KEY_CERTSPOTTER: ${{ secrets.SF_KEY_CERTSPOTTER }}
+          SF_KEY_CHAINABUSE: ${{ secrets.SF_KEY_CHAINABUSE }}
+          SF_KEY_CIRCLLU_LOGIN: ${{ secrets.SF_KEY_CIRCLLU_LOGIN }}
+          SF_KEY_CIRCLLU_PASSWORD: ${{ secrets.SF_KEY_CIRCLLU_PASSWORD }}
+          SF_KEY_CLEANTALK: ${{ secrets.SF_KEY_CLEANTALK }}
+          SF_KEY_CLEARBIT: ${{ secrets.SF_KEY_CLEARBIT }}
+          SF_KEY_DEHASHED: ${{ secrets.SF_KEY_DEHASHED }}
+          SF_KEY_DISCORD_BOT: ${{ secrets.SF_KEY_DISCORD_BOT }}
+          SF_KEY_DNSDB: ${{ secrets.SF_KEY_DNSDB }}
+          SF_KEY_EMAILABLE: ${{ secrets.SF_KEY_EMAILABLE }}
+          SF_KEY_EMAILREP: ${{ secrets.SF_KEY_EMAILREP }}
+          SF_KEY_ETHERSCAN: ${{ secrets.SF_KEY_ETHERSCAN }}
+          SF_KEY_FLICKR: ${{ secrets.SF_KEY_FLICKR }}
+          SF_KEY_FOCSEC: ${{ secrets.SF_KEY_FOCSEC }}
+          SF_KEY_FRAUDGUARD_PASSWORD: ${{ secrets.SF_KEY_FRAUDGUARD_PASSWORD }}
+          SF_KEY_FRAUDGUARD_USER: ${{ secrets.SF_KEY_FRAUDGUARD_USER }}
+          SF_KEY_FULLCONTACT: ${{ secrets.SF_KEY_FULLCONTACT }}
+          SF_KEY_FULLHUNT: ${{ secrets.SF_KEY_FULLHUNT }}
+          SF_KEY_GITHUB: ${{ secrets.SF_KEY_GITHUB }}
+          SF_KEY_GOOGLE: ${{ secrets.SF_KEY_GOOGLE }}
+          SF_KEY_GOOGLEMAPS: ${{ secrets.SF_KEY_GOOGLEMAPS }}
+          SF_KEY_GOOGLESAFEBROWSING: ${{ secrets.SF_KEY_GOOGLESAFEBROWSING }}
+          SF_KEY_GOOGLE_CX: ${{ secrets.SF_KEY_GOOGLE_CX }}
+          SF_KEY_GRAVATAR: ${{ secrets.SF_KEY_GRAVATAR }}
+          SF_KEY_GRAYHATWARFARE: ${{ secrets.SF_KEY_GRAYHATWARFARE }}
+          SF_KEY_GREYNOISE: ${{ secrets.SF_KEY_GREYNOISE }}
+          SF_KEY_HAVEIBEENPWNED: ${{ secrets.SF_KEY_HAVEIBEENPWNED }}
+          SF_KEY_HOSTIO: ${{ secrets.SF_KEY_HOSTIO }}
+          SF_KEY_HUNTER: ${{ secrets.SF_KEY_HUNTER }}
+          SF_KEY_HYBRID_ANALYSIS: ${{ secrets.SF_KEY_HYBRID_ANALYSIS }}
+          SF_KEY_IKNOWWHATYOUDOWNLOAD: ${{ secrets.SF_KEY_IKNOWWHATYOUDOWNLOAD }}
+          SF_KEY_INTELX: ${{ secrets.SF_KEY_INTELX }}
+          SF_KEY_IPAPICOM: ${{ secrets.SF_KEY_IPAPICOM }}
+          SF_KEY_IPINFO: ${{ secrets.SF_KEY_IPINFO }}
+          SF_KEY_IPQUALITYSCORE: ${{ secrets.SF_KEY_IPQUALITYSCORE }}
+          SF_KEY_IPREGISTRY: ${{ secrets.SF_KEY_IPREGISTRY }}
+          SF_KEY_IPSTACK: ${{ secrets.SF_KEY_IPSTACK }}
+          SF_KEY_JSONWHOISCOM: ${{ secrets.SF_KEY_JSONWHOISCOM }}
+          SF_KEY_KOODOUS: ${{ secrets.SF_KEY_KOODOUS }}
+          SF_KEY_LEAKIX: ${{ secrets.SF_KEY_LEAKIX }}
+          SF_KEY_LEAKLOOKUP: ${{ secrets.SF_KEY_LEAKLOOKUP }}
+          SF_KEY_MALWAREPATROL: ${{ secrets.SF_KEY_MALWAREPATROL }}
+          SF_KEY_METADEFENDER: ${{ secrets.SF_KEY_METADEFENDER }}
+          SF_KEY_MOJEEK: ${{ secrets.SF_KEY_MOJEEK }}
+          SF_KEY_NAMEAPI: ${{ secrets.SF_KEY_NAMEAPI }}
+          SF_KEY_NETWORKSDB: ${{ secrets.SF_KEY_NETWORKSDB }}
+          SF_KEY_NEUTRINOAPI: ${{ secrets.SF_KEY_NEUTRINOAPI }}
+          SF_KEY_NEUTRINOAPI_USER: ${{ secrets.SF_KEY_NEUTRINOAPI_USER }}
+          SF_KEY_NUMVERIFY: ${{ secrets.SF_KEY_NUMVERIFY }}
+          SF_KEY_ONYPHE: ${{ secrets.SF_KEY_ONYPHE }}
+          SF_KEY_OPENCORPORATES: ${{ secrets.SF_KEY_OPENCORPORATES }}
+          SF_KEY_PHISHSTATS: ${{ secrets.SF_KEY_PHISHSTATS }}
+          SF_KEY_PROJECTDISCOVERY: ${{ secrets.SF_KEY_PROJECTDISCOVERY }}
+          SF_KEY_SEARXNG_AUTH_HEADER: ${{ secrets.SF_KEY_SEARXNG_AUTH_HEADER }}
+          SF_KEY_SEARXNG_PASSWORD: ${{ secrets.SF_KEY_SEARXNG_PASSWORD }}
+          SF_KEY_SEARXNG_URL: ${{ secrets.SF_KEY_SEARXNG_URL }}
+          SF_KEY_SEARXNG_USERNAME: ${{ secrets.SF_KEY_SEARXNG_USERNAME }}
+          SF_KEY_SECURITYTRAILS: ${{ secrets.SF_KEY_SECURITYTRAILS }}
+          SF_KEY_SEON: ${{ secrets.SF_KEY_SEON }}
+          SF_KEY_SHODAN: ${{ secrets.SF_KEY_SHODAN }}
+          SF_KEY_SNOV_ID: ${{ secrets.SF_KEY_SNOV_ID }}
+          SF_KEY_SNOV_SECRET: ${{ secrets.SF_KEY_SNOV_SECRET }}
+          SF_KEY_SOCIALLINKS: ${{ secrets.SF_KEY_SOCIALLINKS }}
+          SF_KEY_SPAMHAUS_DQS: ${{ secrets.SF_KEY_SPAMHAUS_DQS }}
+          SF_KEY_SPUR: ${{ secrets.SF_KEY_SPUR }}
+          SF_KEY_TELEGRAM_BOT: ${{ secrets.SF_KEY_TELEGRAM_BOT }}
+          SF_KEY_TEXTMAGIC: ${{ secrets.SF_KEY_TEXTMAGIC }}
+          SF_KEY_TEXTMAGIC_USERNAME: ${{ secrets.SF_KEY_TEXTMAGIC_USERNAME }}
+          SF_KEY_TWILIO_SID: ${{ secrets.SF_KEY_TWILIO_SID }}
+          SF_KEY_TWILIO_TOKEN: ${{ secrets.SF_KEY_TWILIO_TOKEN }}
+          SF_KEY_VIEWDNS: ${{ secrets.SF_KEY_VIEWDNS }}
+          SF_KEY_VIRUSTOTAL: ${{ secrets.SF_KEY_VIRUSTOTAL }}
+          SF_KEY_WHATCMS: ${{ secrets.SF_KEY_WHATCMS }}
+          SF_KEY_WHOISOLOGY: ${{ secrets.SF_KEY_WHOISOLOGY }}
+          SF_KEY_WHOXY: ${{ secrets.SF_KEY_WHOXY }}
+          SF_KEY_WIGLE: ${{ secrets.SF_KEY_WIGLE }}
+          SF_KEY_XFORCE: ${{ secrets.SF_KEY_XFORCE }}
+          SF_KEY_XFORCE_PASSWORD: ${{ secrets.SF_KEY_XFORCE_PASSWORD }}
+          SF_KEY_YOUTUBE: ${{ secrets.SF_KEY_YOUTUBE }}
+          SF_KEY_ZETALYTICS: ${{ secrets.SF_KEY_ZETALYTICS }}
+        # PYTEST_ARGS is split like shell words (shlex) but never run by a
+        # shell. Secret values are scrubbed from live-results.xml before it is
+        # uploaded: the log is masked, artifacts are not.
+        run: |
+          uv run python - <<'PY'
+          import base64
+          import os
+          import shlex
+          import sys
+          import tempfile
+          import urllib.parse
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          import pytest
+
+          cookies = os.environ.pop('FORUM_COOKIES_TXT', '')
+          cookie_file = None
+          if cookies.strip():
+              fd, cookie_file = tempfile.mkstemp(prefix='forum-cookies-', suffix='.txt', dir=os.environ.get('RUNNER_TEMP'))
+              with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                  f.write(cookies.rstrip('\n') + '\n')
+              os.environ['SF_FORUM_COOKIES'] = cookie_file
+
+          args = ['test/live', '-n', '8', '-rfEs', '--junitxml=live-results.xml']
+          try:
+              status = pytest.main(args + shlex.split(os.environ.get('PYTEST_ARGS', '')))
+          finally:
+              if cookie_file:
+                  os.unlink(cookie_file)
+
+          secrets = {v for k, v in os.environ.items()
+                     if (k.startswith('SF_KEY_') or k in ('SF_FORUM_SOCKS', 'SF_SOCIALLINKS_DOMAIN')) and len(v) >= 4}
+          # SearXNG: the value of the 'Name: value' header and its parts (a
+          # token after "Bearer"), and the basic-auth token (from the options
+          # or from user:password@ in the URL), can each appear without the
+          # rest; spiderfoot.search masks the same forms.
+          header_value = os.environ.get('SF_KEY_SEARXNG_AUTH_HEADER', '').partition(':')[2].strip()
+          secrets |= {header_value} if len(header_value) >= 4 else set()
+          secrets |= {part for part in header_value.split() if len(part) >= 8}
+          user = os.environ.get('SF_KEY_SEARXNG_USERNAME', '')
+          password = os.environ.get('SF_KEY_SEARXNG_PASSWORD', '')
+          if not (user or password):
+              try:
+                  url = urllib.parse.urlsplit(os.environ.get('SF_KEY_SEARXNG_URL', ''))
+                  user, password = urllib.parse.unquote(url.username or ''), urllib.parse.unquote(url.password or '')
+              except ValueError:
+                  pass
+          if user or password:
+              secrets.add(base64.b64encode(f'{user}:{password}'.encode('utf-8')).decode('ascii'))
+              secrets |= {password} if len(password) >= 4 else set()
+          for line in cookies.splitlines():
+              fields = line.split('\t')
+              if len(fields) >= 7 and len(fields[6]) >= 4:
+                  secrets.add(fields[6])
+          forms = sorted({f for v in secrets for f in (v, urllib.parse.quote(v, safe=''), urllib.parse.quote_plus(v))},
+                         key=len, reverse=True)
+
+          def scrub(text):
+              for form in forms:
+                  text = text.replace(form, '***')
+              return text
+
+          results = Path('live-results.xml')
+          if forms and results.exists():
+              tree = ET.parse(results)
+              for el in tree.iter():
+                  el.text = el.text and scrub(el.text)
+                  el.tail = el.tail and scrub(el.tail)
+                  for name, value in el.attrib.items():
+                      el.attrib[name] = scrub(value)
+              tree.write(results, encoding='utf-8', xml_declaration=True)
+          sys.exit(int(status))
+          PY
+
+      - name: Summarise results
+        if: always()
+        run: |
+          uv run python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import pathlib
+          import xml.etree.ElementTree as ET
+
+          path = pathlib.Path('live-results.xml')
+          if not path.exists():
+              print('No live-results.xml was written.')
+              raise SystemExit
+          cases = list(ET.parse(path).getroot().iter('testcase'))
+          failed = [c for c in cases if c.find('failure') is not None or c.find('error') is not None]
+          skipped = [c for c in cases if c.find('skipped') is not None]
+          print('## Live sources')
+          print(f'{len(cases)} checks: {len(cases) - len(failed) - len(skipped)} passed, '
+                f'{len(failed)} failed, {len(skipped)} skipped.')
+          if failed:
+              print('\n### Failed (source drift or outage)\n')
+              for c in failed:
+                  print(f"- `{c.get('classname')}.{c.get('name')}`")
+          PY
+
+      - name: Upload JUnit results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: live-results
+          path: live-results.xml
+          if-no-files-found: warn
+          retention-days: 30

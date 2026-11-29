@@ -1,0 +1,15 @@
+{
+ "data": {
+  "id": "www.spiderfoot.net",
+  "type": "domain",
+  "links": {"self": "https://www.virustotal.com/api/v3/domains/www.spiderfoot.net"},
+  "attributes": {
+   "reputation": -3,
+   "last_analysis_stats": {"harmless": 60, "malicious": 2, "suspicious": 0, "timeout": 0, "undetected": 32}
+  },
+  "relationships": {
+   "subdomains": {"data": [{"type": "domain", "id": "cdn.www.spiderfoot.net"}]},
+   "siblings": {"data": [{"type": "domain", "id": "docs.spiderfoot.net"}, {"type": "domain", "id": "spiderfoot.net"}]}
+  }
+ }
+}

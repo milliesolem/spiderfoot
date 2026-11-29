@@ -1,0 +1,40 @@
+{
+  "data": [
+    {
+      "type": "autocompletions",
+      "attributes": {
+        "value": "Global Legal Entity Identifier Foundation",
+        "highlighting": "<b>Global</b> <b>Legal</b> <b>Entity</b> <b>Identifier</b> <b>Foundation</b>"
+      },
+      "relationships": {
+        "lei-records": {
+          "data": {
+            "type": "lei-records",
+            "id": "506700GE1G29325QX363"
+          },
+          "links": {
+            "related": "https://api.gleif.org/api/v1/lei-records/506700GE1G29325QX363"
+          }
+        }
+      }
+    },
+    {
+      "type": "autocompletions",
+      "attributes": {
+        "value": "Global Legal Entity Identifier Foundation Singapore Branch",
+        "highlighting": "<b>Global</b> <b>Legal</b> <b>Entity</b> <b>Identifier</b> <b>Foundation</b> Singapore Branch"
+      },
+      "relationships": {
+        "lei-records": {
+          "data": {
+            "type": "lei-records",
+            "id": "875500ELOZEL05BVXV37"
+          },
+          "links": {
+            "related": "https://api.gleif.org/api/v1/lei-records/875500ELOZEL05BVXV37"
+          }
+        }
+      }
+    }
+  ]
+}

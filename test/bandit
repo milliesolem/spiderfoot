@@ -1,7 +1,15 @@
-#!/bin/sh
-# Run bandit static analysis checks
+#!/usr/bin/env bash
+# Run bandit static analysis over the shipped code: the top-level scripts,
+# spiderfoot/ (spiderfoot/mcp included) and modules/. Tests are not scanned.
 #
-# Must be run from SpiderFoot root directory; ie:
-# ./test/bandit
+# Run from anywhere; extra arguments go to bandit, e.g.
+#   ./test/bandit -ll        # medium severity and above
+#
+# bandit comes with the dev group (flake8-bandit). Set UV if uv is not on
+# your PATH.
+set -euo pipefail
 
-python3 -m bandit *.py spiderfoot/* modules/*.py
+UV="${UV:-uv}"
+cd "$(dirname "$0")/.."
+
+"$UV" run bandit "$@" -r ./*.py spiderfoot modules

@@ -1,0 +1,10 @@
+{
+    "total": 4,
+    "page": 1,
+    "results": [
+        "example.com",
+        "example.edu",
+        "example.net",
+        "example.org"
+    ]
+}

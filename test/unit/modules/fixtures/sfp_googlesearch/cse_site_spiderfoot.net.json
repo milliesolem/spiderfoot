@@ -1,0 +1,15 @@
+{
+ "kind": "customsearch#search",
+ "url": {"type": "application/json", "template": "https://www.googleapis.com/customsearch/v1?q={searchTerms}&num={count?}&start={startIndex?}&cx={cx?}&key={key?}&alt=json"},
+ "queries": {
+  "request": [{"title": "Google Custom Search - site:spiderfoot.net", "totalResults": "4", "searchTerms": "site:spiderfoot.net", "count": 4, "startIndex": 1, "inputEncoding": "utf8", "outputEncoding": "utf8", "safe": "off", "cx": "013611106330597893267:tfgl3wxdtbp"}]
+ },
+ "context": {"title": "SpiderFoot"},
+ "searchInformation": {"searchTime": 0.21, "formattedSearchTime": "0.21", "totalResults": "4", "formattedTotalResults": "4"},
+ "items": [
+  {"kind": "customsearch#result", "title": "SpiderFoot", "htmlTitle": "<b>SpiderFoot</b>", "link": "https://www.spiderfoot.net/", "displayLink": "www.spiderfoot.net", "snippet": "SpiderFoot automates OSINT.", "htmlSnippet": "<b>SpiderFoot</b> automates OSINT.", "formattedUrl": "https://www.spiderfoot.net/", "htmlFormattedUrl": "https://www.<b>spiderfoot</b>.net/"},
+  {"kind": "customsearch#result", "title": "Documentation", "htmlTitle": "Documentation", "link": "https://www.spiderfoot.net/documentation/", "displayLink": "www.spiderfoot.net", "snippet": "Documentation.", "htmlSnippet": "Documentation.", "formattedUrl": "https://www.spiderfoot.net/documentation/", "htmlFormattedUrl": "https://www.<b>spiderfoot</b>.net/documentation/"},
+  {"kind": "customsearch#result", "title": "Look-alike", "htmlTitle": "Look-alike", "link": "https://notspiderfoot.net/page", "displayLink": "notspiderfoot.net", "snippet": "Not the target.", "htmlSnippet": "Not the target.", "formattedUrl": "https://notspiderfoot.net/page", "htmlFormattedUrl": "https://notspiderfoot.net/page"},
+  {"kind": "customsearch#result", "title": "Mirror", "htmlTitle": "Mirror", "link": "https://github.com/smicallef/spiderfoot", "displayLink": "github.com", "snippet": "Source.", "htmlSnippet": "Source.", "formattedUrl": "https://github.com/smicallef/spiderfoot", "htmlFormattedUrl": "https://github.com/smicallef/spiderfoot"}
+ ]
+}

@@ -1,0 +1,59 @@
+{
+ "response": {
+  "status": "OK",
+  "head": {
+   "query": "site:spiderfoot.net spiderfoot",
+   "nword": 1,
+   "words": [
+    {
+     "full": "spiderfoot",
+     "stem": "spiderfoot",
+     "plus": 1,
+     "hits": 1200
+    }
+   ],
+   "timer": 0.61,
+   "start": 1,
+   "return": 4,
+   "exact": true,
+   "results": 4,
+   "rankm": 169,
+   "dups": 0,
+   "more|excluded": 0
+  },
+  "results": [
+   {
+    "url": "https://www.spiderfoot.net/",
+    "title": "SpiderFoot",
+    "desc": "SpiderFoot automates OSINT\n so you can focus on what is important.",
+    "mres": 0,
+    "score": 20.36,
+    "cfs": 5
+   },
+   {
+    "url": "https://www.spiderfoot.net/documentation/",
+    "title": "Documentation - SpiderFoot",
+    "desc": "Install SpiderFoot and run your first scan.",
+    "mres": 0,
+    "score": 18.2,
+    "cfs": 5
+   },
+   {
+    "url": "https://notspiderfoot.net/page",
+    "title": "Look-alike",
+    "desc": "Not the target.",
+    "mres": 0,
+    "score": 9.1,
+    "cfs": 5
+   },
+   {
+    "url": "https://github.com/smicallef/spiderfoot",
+    "title": "smicallef/spiderfoot",
+    "desc": "SpiderFoot automates OSINT.",
+    "mres": 0,
+    "score": 7.5,
+    "cfs": 5
+   }
+  ]
+ }
+}

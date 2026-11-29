@@ -1,0 +1,5 @@
+{"rrtype": "A", "rrname": "misp-project.org", "rdata": "185.194.93.128", "count": "412", "time_first": "1696798385", "time_last": "1795000000"}
+{"rrtype": "A", "rrname": "www.misp-project.org.", "rdata": "185.194.93.128", "count": "87", "time_first": "1696798385", "time_last": "1795000000"}
+{"rrtype": "A", "rrname": "ail-project.org", "rdata": "185.194.93.128", "count": "120", "time_first": "1696798385", "time_last": "1795000000"}
+{"rrtype": "A", "rrname": "www.circl.lu", "rdata": "185.194.93.128", "count": "6", "time_first": "1696798385", "time_last": "1795000000"}
+{"rrtype": "A", "rrname": "retired.example.org", "rdata": "185.194.93.128", "count": "3", "time_first": "1600000000", "time_last": "1600100000"}

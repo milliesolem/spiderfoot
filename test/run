@@ -1,12 +1,50 @@
-#!/bin/bash
-# Run unit and integration tests (excluding module integration tests).
-# These same tests are run on all pull requests automatically.
+#!/usr/bin/env bash
+# Lint and run the offline test layers the way CI does (.github/workflows/tests.yaml):
+# unit and integration tests, without the module integration tests and the
+# live source checks, which need the network.
 #
-# Must be run from SpiderFoot root directory; ie:
-# ./test/run
+# Must be run from the SpiderFoot root directory; ie:
+#   ./test/run                      # lint (blocking errors) + tests
+#   ./test/run --full-lint          # also report the full flake8 rule set (advisory)
+#   ./test/run --no-lint -k harness # skip lint; remaining arguments go to pytest
+#   ./test/run --cov --cov-report=html
+#
+# Needs uv (https://docs.astral.sh/uv/). Set UV=/path/to/uv if it is not on PATH.
+set -euo pipefail
 
-echo Running flake8 ...
-time python3 -m flake8 . --count --show-source --statistics || exit
+UV=${UV:-$(command -v uv || true)}
+if [[ -z $UV ]]; then
+  echo "uv not found; install it or set UV=/path/to/uv" >&2
+  exit 2
+fi
 
-echo Running pytest ...
-time python3 -m pytest -n auto --dist loadfile --ignore=test/integration/modules/ --durations=5 --cov-report html --cov=. .
+lint=1
+full_lint=0
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --no-lint) lint=0; shift ;;
+    --full-lint) full_lint=1; shift ;;
+    *) break ;;
+  esac
+done
+
+# `uv run --locked` installs anything the lock adds (dev group included) and
+# fails if uv.lock is out of date with pyproject.toml.
+run() { "$UV" run --locked "$@"; }
+
+if (( lint )); then
+  echo "flake8: syntax errors and pyflakes (blocking) ..."
+  run flake8 . --select=E9,F --count --show-source --statistics
+fi
+
+if (( full_lint )); then
+  echo "flake8: full setup.cfg rule set (advisory) ..."
+  run flake8 . --count --statistics || echo "flake8: the violations above are advisory (see test/README.md)"
+fi
+
+# Same offline guard as CI (test/README.md, "Offline guard"); SF_OFFLINE=0 turns it off.
+export SF_OFFLINE=${SF_OFFLINE:-1}
+
+echo "pytest ..."
+run pytest -n auto --dist loadfile test/unit test/integration \
+  --ignore=test/integration/modules --ignore=test/live --durations=5 "$@"

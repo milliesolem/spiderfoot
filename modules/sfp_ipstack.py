@@ -28,17 +28,17 @@ class sfp_ipstack(SpiderFootPlugin):
             'website': "https://ipstack.com/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://ipstack.com/documentation",
-                "https://ipstack.com/faq"
+                "https://docs.apilayer.com/ipstack/docs/getting-started",
+                "https://docs.apilayer.com/ipstack/docs/quickstart-guide"
             ],
             'apiKeyInstructions': [
-                "Visit https://ipstack.com/product",
-                "Click on 'Get Free API Key'",
-                "Click on 'Dashboard'",
+                "Visit https://dashboard.ipstack.com/signup/free",
+                "Register a free account",
+                "Log in at https://dashboard.ipstack.com/",
                 "The API key is listed under 'Your API Access Key'"
             ],
-            'favIcon': "https://ipstack.com/ipstack_images/ipstack_logo.svg",
-            'logo': "https://ipstack.com/ipstack_images/ipstack_logo.svg",
+            'favIcon': "https://ipstack.com/wp-content/uploads/2025/10/ipstack_ico.png",
+            'logo': "https://ipstack.com/wp-content/uploads/2025/08/ipstack-logo-new.png",
             'description': "Locate and identify website visitors by IP address.\n"
             "ipstack offers one of the leading IP to geolocation APIS "
             "and global IP database services worldwide.",
@@ -65,13 +65,58 @@ class sfp_ipstack(SpiderFootPlugin):
 
     # What events is this module interested in for input
     def watchedEvents(self):
-        return ['IP_ADDRESS']
+        return ['IP_ADDRESS', 'IPV6_ADDRESS']
 
     # What events this module produces
     # This is to support the end user in selecting modules based on events
     # produced.
     def producedEvents(self):
-        return ["GEOINFO"]
+        return ["GEOINFO", "PHYSICAL_COORDINATES"]
+
+    # https://docs.apilayer.com/ipstack/docs/getting-started (error codes)
+    # Codes after which no further request can succeed with this key.
+    fatal_errors = {
+        101: "invalid or missing API key",
+        102: "inactive or blocked account",
+        104: "monthly request allowance used up",
+        105: "function not included in your subscription",
+    }
+
+    def query(self, qry):
+        # All plans, the free one included, support HTTPS.
+        res = self.sf.fetchUrl(f"https://api.ipstack.com/{qry}?access_key={self.opts['api_key']}",
+                               timeout=self.opts['_fetchtimeout'], useragent=self.opts['_useragent'])
+
+        if res['code'] == "429":
+            self.error("You are being rate-limited by ipstack.com.")
+            self.errorState = True
+            return None
+
+        if res['content'] is None:
+            self.info(f"No GeoIP info found for {qry}")
+            return None
+
+        try:
+            data = json.loads(res['content'])
+        except Exception as e:
+            self.debug(f"Error processing JSON response: {e}")
+            return None
+
+        if not isinstance(data, dict):
+            return None
+
+        # Errors come back as {"success": false, "error": {"code": .., "type": .., "info": ..}}
+        if data.get('success') is False:
+            error = data.get('error') or {}
+            code = error.get('code')
+            if code in self.fatal_errors:
+                self.error(f"ipstack.com error {code} ({error.get('type')}): {self.fatal_errors[code]}.")
+                self.errorState = True
+            else:
+                self.debug(f"ipstack.com could not look up {qry}: {error.get('type')} {error.get('info')}")
+            return None
+
+        return data
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -96,25 +141,22 @@ class sfp_ipstack(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        res = self.sf.fetchUrl("http://api.ipstack.com/" + eventData + "?access_key=" + self.opts['api_key'],
-                               timeout=self.opts['_fetchtimeout'], useragent=self.opts['_useragent'])
-        if res['content'] is None:
-            self.info("No GeoIP info found for " + eventData)
-
-        try:
-            hostip = json.loads(res['content'])
-            if 'success' in hostip and hostip['success'] is False:
-                self.error("Invalid ipstack.com API key or usage limits exceeded.")
-                self.errorState = True
-                return
-        except Exception as e:
-            self.debug(f"Error processing JSON response: {e}")
+        hostip = self.query(eventData)
+        if not hostip:
             return
 
-        geoinfo = hostip.get('country_name')
-        if geoinfo:
-            self.info(f"Found GeoIP for {eventData}: {geoinfo}")
-            evt = SpiderFootEvent("GEOINFO", geoinfo, self.__name__, event)
+        # Unknown addresses come back with every location field null
+        if not hostip.get('country_name'):
+            self.info(f"No GeoIP info found for {eventData}")
+            return
+
+        geoinfo = ', '.join(filter(None, [hostip.get('city'), hostip.get('region_name'), hostip.get('country_name')]))
+        self.info(f"Found GeoIP for {eventData}: {geoinfo}")
+        evt = SpiderFootEvent("GEOINFO", geoinfo, self.__name__, event)
+        self.notifyListeners(evt)
+
+        if hostip.get('latitude') is not None and hostip.get('longitude') is not None:
+            evt = SpiderFootEvent("PHYSICAL_COORDINATES", f"{hostip['latitude']}, {hostip['longitude']}", self.__name__, event)
             self.notifyListeners(evt)
 
 # End of sfp_ipstack class

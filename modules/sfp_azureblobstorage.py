@@ -11,11 +11,21 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-import random
+import re
 import threading
-import time
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+
+# Storage account names are 3-24 lowercase letters and digits; anything else
+# can never resolve, see
+# https://learn.microsoft.com/en-us/azure/storage/common/storage-account-overview#storage-account-name
+ACCOUNT_NAME = re.compile(r"^[a-z0-9]{3,24}$")
+# Container names, plus the special $root and $web containers, see
+# https://learn.microsoft.com/en-us/rest/api/storageservices/naming-and-referencing-containers--blobs--and-metadata
+CONTAINER_NAME = re.compile(r"^(?:\$root|\$web|[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,62})$")
+# Anonymous List Blobs needs an explicit service version
+MS_VERSION = "2021-08-06"
 
 
 class sfp_azureblobstorage(SpiderFootPlugin):
@@ -27,10 +37,14 @@ class sfp_azureblobstorage(SpiderFootPlugin):
         'useCases': ["Footprint", "Passive"],
         'categories': ["Crawling and Scanning"],
         'dataSource': {
-            'website': "https://azure.microsoft.com/en-in/services/storage/blobs/",
+            'website': "https://azure.microsoft.com/en-us/products/storage/blobs/",
             'model': "FREE_NOAUTH_UNLIMITED",
-            'favIcon': 'https://azurecomcdn.azureedge.net/cvt-4fd6fa9ffb60246fd6387e4b34f89dc454cdf3df85d2b5d3215846066fceb0b6/images/icon/favicon.ico',
-            'logo': 'https://azurecomcdn.azureedge.net/cvt-4fd6fa9ffb60246fd6387e4b34f89dc454cdf3df85d2b5d3215846066fceb0b6/images/icon/favicon.ico',
+            'references': [
+                "https://learn.microsoft.com/en-us/rest/api/storageservices/list-blobs",
+                "https://learn.microsoft.com/en-us/azure/storage/blobs/anonymous-read-access-configure"
+            ],
+            'favIcon': 'https://azure.microsoft.com/favicon.ico',
+            'logo': 'https://azure.microsoft.com/favicon.ico',
             'description': "Massively scalable and secure object storage for cloud-native workloads,"
             "archives, data lakes, high-performance computing and machine learning."
         }
@@ -53,7 +67,7 @@ class sfp_azureblobstorage(SpiderFootPlugin):
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
-        self.s3results = self.tempStorage()
+        self.s3results = dict()
         self.results = self.tempStorage()
         self.lock = threading.Lock()
 
@@ -68,68 +82,87 @@ class sfp_azureblobstorage(SpiderFootPlugin):
     # This is to support the end user in selecting modules based on events
     # produced.
     def producedEvents(self):
-        return ["CLOUD_STORAGE_BUCKET"]
+        return ["CLOUD_STORAGE_BUCKET", "CLOUD_STORAGE_BUCKET_OPEN"]
 
     def checkSite(self, url):
-        res = self.sf.fetchUrl(url, timeout=10, useragent="SpiderFoot", noLog=True)
+        # Unknown account names do not resolve. Resolve first: fetchUrl logs
+        # every failed connection as an error, and nearly every candidate
+        # name is a miss.
+        host = self.sf.urlFQDN(url)
+        if not self.sf.resolveHost(host) and not self.sf.resolveHost6(host):
+            return
 
-        if res['code']:
-            with self.lock:
-                self.s3results[url] = True
+        # Any answer from the blob service (typically 400
+        # InvalidQueryParameterValue for the account root) means the account
+        # exists. Answers from anything else (a resolver that rewrites
+        # NXDOMAIN, a proxy error page) do not count.
+        res = self.sf.fetchUrl(url, timeout=10, useragent="SpiderFoot", noLog=True)
+        if not res or not res['code']:
+            return
+
+        headers = res.get('headers') or dict()
+        if 'x-ms-request-id' not in headers and '<Error>' not in (res.get('content') or ''):
+            self.debug(f"Not an Azure blob service answer: {url}")
+            return
+
+        with self.lock:
+            self.s3results[url] = True
 
     def threadSites(self, siteList):
         self.s3results = dict()
-        running = True
-        i = 0
-        t = []
+        threads = list()
 
         for site in siteList:
             if self.checkForStop():
                 return None
 
             self.info("Spawning thread to check bucket: " + site)
-            tname = str(random.SystemRandom().randint(0, 999999999))
-            t.append(threading.Thread(name='thread_sfp_azureblobstorages_' + tname,
-                                      target=self.checkSite, args=(site,)))
-            t[i].start()
-            i += 1
+            t = threading.Thread(name=f"thread_sfp_azureblobstorages_{len(threads)}",
+                                 target=self.checkSite, args=(site,))
+            t.start()
+            threads.append(t)
 
         # Block until all threads are finished
-        while running:
-            found = False
-            for rt in threading.enumerate():
-                if rt.name.startswith("thread_sfp_azureblobstorages_"):
-                    found = True
-
-            if not found:
-                running = False
-
-            time.sleep(0.25)
+        for t in threads:
+            t.join()
 
         # Return once the scanning has completed
-        return self.s3results
+        with self.lock:
+            return dict(self.s3results)
 
     def batchSites(self, sites):
-        i = 0
-        res = list()
-        siteList = list()
+        res = dict()
+        size = max(1, int(self.opts['_maxthreads']))
 
-        for site in sites:
-            if i >= self.opts['_maxthreads']:
-                data = self.threadSites(siteList)
-                if data is None:
-                    return res
+        for i in range(0, len(sites), size):
+            data = self.threadSites(sites[i:i + size])
+            if data is None:
+                break
+            res.update(data)
 
-                for ret in list(data.keys()):
-                    if data[ret]:
-                        res.append(ret)
-                i = 0
-                siteList = list()
+        return [site for site in sites if res.get(site)]
 
-            siteList.append(site)
-            i += 1
+    def listContainer(self, account, container):
+        """List an anonymously readable container.
 
-        return res
+        Returns:
+            int: number of blobs listed, or None if the container cannot be listed.
+        """
+        res = self.sf.fetchUrl(
+            f"https://{account}/{container}?restype=container&comp=list",
+            timeout=10,
+            useragent="SpiderFoot",
+            headers={'x-ms-version': MS_VERSION},
+            noLog=True
+        )
+
+        if not res or res['code'] != "200" or not res['content']:
+            return None
+
+        if "<EnumerationResults" not in res['content']:
+            return None
+
+        return res['content'].count("<Blob>")
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -145,9 +178,28 @@ class sfp_azureblobstorage(SpiderFootPlugin):
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
         if eventName == "LINKED_URL_EXTERNAL":
-            if ".blob.core.windows.net" in eventData:
-                b = self.sf.urlFQDN(eventData)
+            b = self.sf.urlFQDN(eventData)
+            if not b or not b.endswith(".blob.core.windows.net"):
+                return
+
+            if f"account:{b}" not in self.results:
+                self.results[f"account:{b}"] = True
                 evt = SpiderFootEvent("CLOUD_STORAGE_BUCKET", b, self.__name__, event)
+                self.notifyListeners(evt)
+                self.results[f"account:{b}"] = evt
+
+            container = urllib.parse.urlparse(eventData).path.lstrip('/').split('/')[0].lower()
+            if not CONTAINER_NAME.match(container):
+                return
+
+            if f"container:{b}/{container}" in self.results:
+                return
+            self.results[f"container:{b}/{container}"] = True
+
+            count = self.listContainer(b, container)
+            if count:
+                evt = SpiderFootEvent("CLOUD_STORAGE_BUCKET_OPEN", f"{b}/{container}: {count} files found.",
+                                      self.__name__, self.results[f"account:{b}"])
                 self.notifyListeners(evt)
             return
 
@@ -163,9 +215,13 @@ class sfp_azureblobstorage(SpiderFootPlugin):
                 if self.checkForStop():
                     return
 
-                b = t + s + ".blob.core.windows.net"
-                url = "https://" + b
-                urls.append(url)
+                name = (t + s.strip()).lower()
+                if not ACCOUNT_NAME.match(name):
+                    continue
+
+                url = "https://" + name + ".blob.core.windows.net"
+                if url not in urls:
+                    urls.append(url)
 
         # Batch the scans
         ret = self.batchSites(urls)

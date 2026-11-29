@@ -1,0 +1,92 @@
+{
+ "iid": 111601,
+ "indicator": "8.8.8.8",
+ "type": "ip",
+ "risk": "none",
+ "risk_recommended": "none",
+ "stamp_added": "2017-10-18 04:03:08",
+ "stamp_updated": "2026-11-28 07:55:06",
+ "stamp_seen": "2026-11-28 07:55:06",
+ "threats": [
+  {
+   "tid": 431,
+   "name": "CryptoMining",
+   "category": "general",
+   "risk": "low",
+   "stamp_linked": "2020-10-15 13:23:37"
+  },
+  {
+   "tid": 108,
+   "name": "JS Crypto Miner",
+   "category": "general",
+   "risk": "unknown",
+   "stamp_linked": "2018-07-16 07:16:42"
+  },
+  {
+   "tid": 109,
+   "name": "Monero",
+   "category": "abuse",
+   "risk": "unknown",
+   "stamp_linked": "2018-05-02 06:48:24"
+  },
+  {
+   "tid": 67,
+   "name": "Phishing",
+   "category": "general",
+   "risk": "high",
+   "stamp_linked": "2018-02-20 03:51:59"
+  },
+  {
+   "tid": 39,
+   "name": "SSH Brute Force",
+   "category": "general",
+   "risk": "low",
+   "stamp_linked": "2018-01-21 17:17:46"
+  }
+ ],
+ "feeds": [
+  {
+   "fid": 69,
+   "name": "Brute Force Hosts",
+   "category": "botnet",
+   "organization": "James Brine",
+   "pricing": null,
+   "stamp_linked": "2023-10-19 10:03:11"
+  },
+  {
+   "fid": 65,
+   "name": "Zerodot1's Mining IPs Feed",
+   "category": "abuse",
+   "organization": "ZeroDot1",
+   "pricing": null,
+   "stamp_linked": "2020-10-15 13:23:37"
+  }
+ ],
+ "attributes": {
+  "hosttype": [
+   "Name Server"
+  ],
+  "port": [
+   "443",
+   "53",
+   "80"
+  ],
+  "protocol": [
+   "DNS",
+   "DNS-over-TLS",
+   "FILE",
+   "FTP",
+   "HTTP",
+   "HTTPS",
+   "RTSP",
+   "SSH",
+   "Telnet"
+  ],
+  "technology": [
+   "Apache",
+   "Google Web Server",
+   "HSTS",
+   "HTTP/3"
+  ]
+ }
+}

@@ -1,0 +1,17 @@
+{
+  "address": "1MX96CwmUJABMwAiU4PjSxjm1Avr2cDHPd",
+  "scams": [
+    {
+      "id": "1",
+      "date": "2026-01-01",
+      "scam_type": "Placeholder report",
+      "description": "Placeholder scam report"
+    },
+    {
+      "id": "2",
+      "date": "2026-02-01",
+      "scam_type": "Placeholder report",
+      "description": "Placeholder scam report"
+    }
+  ]
+}

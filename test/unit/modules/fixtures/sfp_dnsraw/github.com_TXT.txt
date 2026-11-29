@@ -1,0 +1,12 @@
+id 3802
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+github.com. IN TXT
+;ANSWER
+github.com. 59 IN TXT "apple-domain-verification=RyQhdzTl6Z6x8ZP4"
+github.com. 59 IN TXT "atlassian-domain-verification=jjgw98AKv2aeoYFxiL/VFaoyPkn3undEssTRuMg6C/3Fp/iqhkV4HVV7WjYlVeF8"
+github.com. 59 IN TXT "v=spf1 ip4:192.30.252.0/22 ip4:172.170.10.240/28 ip4:40.78.162.192/28 ip4:172.170.3.48/28 include:spf.protection.outlook.com include:_netblocks.google.com include:_netblocks2.google.com include:mail.zendesk.com include:_spf.salesforce.com include:servers." "mcsv.net include:mktomail.com include:sendgrid.net ip4:62.253.227.114 ip4:166.78.69.169 ip4:166.78.69.170 ip4:166.78.71.131 ~all"
+;AUTHORITY
+;ADDITIONAL

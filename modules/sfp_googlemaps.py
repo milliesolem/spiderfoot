@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 # -------------------------------------------------------------------------------
 # Name:         sfp_googlemaps
-# Purpose:      SpiderFoot plug-in to identify historical certificates for a domain
-#               from googlemaps.sh, and from this identify hostnames.
+# Purpose:      SpiderFoot plug-in to geocode physical addresses with the
+#               Google Maps Platform Geocoding API, identifying the formatted
+#               address and latitude/longitude coordinates.
 #
 # Author:      Steve Micallef <steve@binarypool.com>
 #
@@ -12,7 +13,7 @@
 # -------------------------------------------------------------------------------
 
 import json
-import urllib
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -26,26 +27,24 @@ class sfp_googlemaps(SpiderFootPlugin):
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Real World"],
         'dataSource': {
-            'website': "https://cloud.google.com/maps-platform/",
+            'website': "https://mapsplatform.google.com/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://developers.google.com/maps/documentation/?_ga=2.135220017.1220421370.1587340370-900596925.1587340370"
+                "https://developers.google.com/maps/documentation/geocoding/guides-v3/requests-geocoding",
+                "https://developers.google.com/maps/documentation/geocoding/guides-v3/get-api-key"
             ],
             'apiKeyInstructions': [
-                "Visit https://cloud.google.com/maps-platform/",
-                "Register a free Google account",
-                "Click on 'Get Started'",
-                "Click on 'API'",
-                "Select the type of API",
+                "Visit https://console.cloud.google.com/google/maps-apis/start",
+                "Sign in with a Google account and create (or select) a project with billing enabled",
+                "Enable the 'Geocoding API' for the project",
                 "Navigate to https://console.cloud.google.com/apis/credentials",
-                "Click on 'Credentials'",
+                "Click on 'Create credentials' and select 'API key'",
                 "The API Key will be listed under 'API Keys'"
             ],
             'favIcon': "https://www.gstatic.com/devrel-devsite/prod/v2210deb8920cd4a55bd580441aa58e7853afc04b39a9d9ac4198e1cd7fbe04ef/cloud/images/favicons/onecloud/favicon.ico",
             'logo': "https://www.gstatic.com/devrel-devsite/prod/v2210deb8920cd4a55bd580441aa58e7853afc04b39a9d9ac4198e1cd7fbe04ef/cloud/images/cloud-logo.svg",
             'description': "Explore where real-world insights and immersive location experiences can take your business.\n"
             "Build with reliable, comprehensive data for over 200 countries and territories.\n"
-            "has been done here. If line breaks are needed for breaking up\n"
             "Scale confidently, backed by our infrastructure.",
         }
     }
@@ -68,15 +67,24 @@ class sfp_googlemaps(SpiderFootPlugin):
             self.opts[opt] = userOpts[opt]
 
     def watchedEvents(self):
-        return ['DOMAIN_NAME', 'PHYSICAL_ADDRESS']
+        return ['PHYSICAL_ADDRESS']
 
     def producedEvents(self):
         return ["PHYSICAL_ADDRESS", "PHYSICAL_COORDINATES", "RAW_RIR_DATA"]
 
+    # https://developers.google.com/maps/documentation/geocoding/guides-v3/requests-geocoding
     def query(self, address):
+        """Geocode an address.
+
+        Args:
+            address (str): free-form postal address
+
+        Returns:
+            dict: the first geocoding result and the raw response, or None
+        """
         params = urllib.parse.urlencode({
             'key': self.opts['api_key'],
-            'address': address.encode('raw_unicode_escape').decode("ascii", errors='replace')
+            'address': address
         })
 
         res = self.sf.fetchUrl(
@@ -85,11 +93,49 @@ class sfp_googlemaps(SpiderFootPlugin):
             useragent=self.opts['_useragent']
         )
 
-        if res['content'] is None:
+        if not res or res['content'] is None:
             self.info(f"No location info found for {address}")
             return None
 
-        return res
+        if res['code'] != '200':
+            self.error(f"Unexpected HTTP response code {res['code']} from Google Maps")
+            return None
+
+        try:
+            data = json.loads(res['content'])
+        except Exception as e:
+            self.debug(f"Error processing JSON response: {e}")
+            return None
+
+        if not isinstance(data, dict):
+            self.debug("Unexpected response from Google Maps")
+            return None
+
+        status = data.get('status')
+
+        if status == 'ZERO_RESULTS':
+            self.debug(f"No location info found for {address}")
+            return None
+
+        if status in ['REQUEST_DENIED', 'OVER_DAILY_LIMIT']:
+            # Invalid or missing key, billing disabled or usage cap exceeded
+            self.error(f"Google Maps rejected the request ({status}): {data.get('error_message', '')}")
+            self.errorState = True
+            return None
+
+        if status == 'OVER_QUERY_LIMIT':
+            self.error("Google Maps API rate limit exceeded.")
+            return None
+
+        if status != 'OK':
+            self.error(f"Google Maps returned status {status}: {data.get('error_message', '')}")
+            return None
+
+        results = data.get('results')
+        if not results or not isinstance(results[0], dict):
+            return None
+
+        return {'raw': res['content'], 'result': results[0]}
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -97,6 +143,11 @@ class sfp_googlemaps(SpiderFootPlugin):
         eventData = event.data
 
         if self.errorState:
+            return
+
+        # Do not geocode the formatted addresses this module produced itself
+        if srcModuleName == "sfp_googlemaps":
+            self.debug(f"Ignoring {eventName}, from self.")
             return
 
         if eventData in self.results:
@@ -122,28 +173,21 @@ class sfp_googlemaps(SpiderFootPlugin):
 
         evt = SpiderFootEvent(
             "RAW_RIR_DATA",
-            res['content'],
+            res['raw'],
             self.__name__,
             event
         )
         self.notifyListeners(evt)
 
-        try:
-            data = json.loads(res['content'])['results'][0]
-        except Exception as e:
-            self.debug(f"Error processing JSON response: {e}")
-            return
-
-        if srcModuleName == "sfp_googlemaps":
-            return
+        data = res['result']
 
         geometry = data.get('geometry')
-        if geometry:
-            location = data.get('location')
-            if location:
+        if isinstance(geometry, dict):
+            location = geometry.get('location')
+            if isinstance(location, dict):
                 lat = location.get('lat')
                 lng = location.get('lng')
-                if lat and lng:
+                if lat is not None and lng is not None:
                     evt = SpiderFootEvent(
                         "PHYSICAL_COORDINATES",
                         f"{lat},{lng}",
@@ -153,10 +197,10 @@ class sfp_googlemaps(SpiderFootPlugin):
                     self.notifyListeners(evt)
 
         formatted_address = data.get('formatted_address')
-        if formatted_address:
+        if formatted_address and formatted_address != eventData:
             evt = SpiderFootEvent(
                 "PHYSICAL_ADDRESS",
-                data['formatted_address'],
+                formatted_address,
                 self.__name__,
                 event
             )

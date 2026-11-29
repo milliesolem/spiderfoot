@@ -11,10 +11,8 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-import importlib
-import random
+import importlib.resources
 import threading
-import time
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -66,16 +64,18 @@ class sfp_dnsbrute(SpiderFootPlugin):
             self.opts[opt] = userOpts[opt]
 
         if self.opts['commons']:
-            with importlib.resources.open_text('spiderfoot.dicts', 'subdomains.txt') as f:
-                for s in f.readlines():
-                    s = s.strip()
-                    self.sublist[s] = True
+            self.loadWordlist('subdomains.txt')
 
         if self.opts['top10000']:
-            with importlib.resources.open_text('spiderfoot.dicts', 'subdomains-10000.txt') as f:
-                for s in f.readlines():
-                    s = s.strip()
-                    self.sublist[s] = True
+            self.loadWordlist('subdomains-10000.txt')
+
+    def loadWordlist(self, filename):
+        """Add the sub-domain names in one of the bundled spiderfoot/dicts files to the list."""
+        words = importlib.resources.files('spiderfoot.dicts').joinpath(filename).read_text(encoding='utf-8')
+        for s in words.splitlines():
+            s = s.strip()
+            if s and not s.startswith('#'):
+                self.sublist[s] = True
 
     # What events is this module interested in for input
     def watchedEvents(self):
@@ -101,31 +101,23 @@ class sfp_dnsbrute(SpiderFootPlugin):
 
     def tryHostWrapper(self, hostList, sourceEvent):
         self.hostResults = dict()
-        running = True
-        i = 0
-        t = []
 
         # Spawn threads for scanning
-        self.info("Spawning threads to check hosts: " + str(hostList))
+        self.info(f"Spawning threads to check {len(hostList)} hosts")
+        threads = []
         for name in hostList:
-            tn = 'thread_sfp_dnsbrute_' + str(random.SystemRandom().randint(1, 999999999))
-            t.append(threading.Thread(name=tn, target=self.tryHost, args=(name,)))
-            t[i].start()
-            i += 1
+            t = threading.Thread(name=f"sfp_dnsbrute_{name}", target=self.tryHost, args=(name,))
+            t.start()
+            threads.append(t)
 
-        # Block until all threads are finished
-        while running:
-            found = False
-            for rt in threading.enumerate():
-                if rt.name.startswith("thread_sfp_dnsbrute_"):
-                    found = True
+        # Block until this batch's threads are finished. Joining our own
+        # threads (rather than polling threading.enumerate() by name) keeps
+        # concurrent scans from waiting on each other.
+        for t in threads:
+            t.join()
 
-            if not found:
-                running = False
-
-            time.sleep(0.05)
-
-        for res in self.hostResults:
+        # Report in the order the names were tried so results are stable.
+        for res in hostList:
             if self.hostResults.get(res, False):
                 self.sendEvent(sourceEvent, res)
 
@@ -157,6 +149,10 @@ class sfp_dnsbrute(SpiderFootPlugin):
                 return
 
             if self.checkForStop():
+                return
+
+            if "." not in eventData:
+                self.debug(f"Not a fully qualified host name, skipping number suffixes: {eventData}")
                 return
 
             h, dom = eventData.split(".", 1)
@@ -198,13 +194,13 @@ class sfp_dnsbrute(SpiderFootPlugin):
             if self.checkForStop():
                 return
 
-            name = f"{sub}.{eventData}"
-
-            if len(targetList) <= self.opts['_maxthreads']:
-                targetList.append(name)
-            else:
+            # Flush a full batch first so that no name is dropped at the
+            # batch boundary.
+            if len(targetList) >= self.opts['_maxthreads']:
                 self.tryHostWrapper(targetList, event)
                 targetList = list()
+
+            targetList.append(f"{sub}.{eventData}")
 
         # Scan whatever may be left over.
         if len(targetList) > 0:

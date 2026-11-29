@@ -1,0 +1,52 @@
+{
+  "reports": [
+    {
+      "id": "52907745-7672-470e-a803-a2f8feb52944",
+      "trusted": true,
+      "checked": true,
+      "scamCategory": "RUG_PULL",
+      "createdAt": "2022-09-09T04:53:16.591Z",
+      "addresses": [
+        {
+          "address": "12QeMLzSrB8XH8FvEzPMVoRxVAzTr5XM2y",
+          "chain": "BTC",
+          "domain": null
+        },
+        {
+          "address": null,
+          "chain": null,
+          "domain": "scammer.com"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "trusted": false,
+      "checked": false,
+      "scamCategory": "SEXTORTION",
+      "createdAt": "2023-02-01T10:00:00.000Z",
+      "addresses": [
+        {
+          "address": "12QeMLzSrB8XH8FvEzPMVoRxVAzTr5XM2y",
+          "chain": "BTC",
+          "domain": null
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "trusted": false,
+      "checked": false,
+      "scamCategory": "PHISHING",
+      "createdAt": "2023-03-01T10:00:00.000Z",
+      "addresses": [
+        {
+          "address": "1PlaceholderAddressForTests00000",
+          "chain": "BTC",
+          "domain": null
+        }
+      ]
+    }
+  ],
+  "count": 3
+}

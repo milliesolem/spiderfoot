@@ -1,45 +1,37 @@
 <%include file="HEADER.tmpl"/>
-    <h2>Scans &nbsp;<img id="loader" src="${docroot}/static/img/loader.gif"></h2>
-<div id="scancontent">
-% if newscan:
-<div class="alert alert-success">
- <button type="button" class="close" data-dismiss="alert">&times;</button>
- <h4>Success!</h4>
- Scan '${newscan}' has successfully been initiated. Reload this page for up-to-date status on the scan.
+<%
+    notice = 'The scans were started again as new scans.' if context.get('rerunscans') else ''
+%>
+<main class="scans" data-notice="${notice}">
+<h1 class="sr-only">Scans</h1>
+<div class="bar" role="toolbar" aria-label="Scans">
+<label class="filter"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="scanfilter" placeholder="Filter by name or target" aria-label="Filter scans" autocomplete="off"></label>
+<div class="toggles" id="statusfilter" role="group" aria-label="Status">
+<button type="button" data-status="all" aria-pressed="true">All <span class="n" data-count="all"></span></button>
+<button type="button" data-status="running" aria-pressed="false">Running <span class="n" data-count="running"></span></button>
+<button type="button" data-status="finished" aria-pressed="false">Finished <span class="n" data-count="finished"></span></button>
+<button type="button" data-status="failed" aria-pressed="false">Failed<span class="wide-only"> or aborted</span> <span class="n" data-count="failed"></span></button>
 </div>
-% endif
-% if rerunscans:
-<div class="alert alert-success">
- <button type="button" class="close" data-dismiss="alert">&times;</button>
- <h4>Success!</h4>
- Scans have successfully been re-initiated as separate instances. Reload this page for up-to-date status on the scans.
+<div class="group push selection-actions">
+<span class="selection" id="selection" aria-live="polite"></span>
+<button class="btn quiet" type="button" id="btn-rerun" aria-label="Rerun" title="Rerun the selected scans" disabled><svg class="icon" aria-hidden="true"><use href="#i-repeat"/></svg><span class="word">Rerun</span></button>
+<button class="btn quiet" type="button" id="btn-stop" aria-label="Stop" title="Stop the selected scans" disabled><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg><span class="word">Stop</span></button>
+<button class="btn quiet" type="button" id="btn-delete" aria-label="Delete" disabled><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span class="word">Delete</span></button>
+<div class="menu-wrap">
+<button class="btn quiet" type="button" id="btn-export" data-menu aria-haspopup="menu" aria-expanded="false" aria-label="Export" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span class="word">Export</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
+<div class="menu" role="menu" hidden>
+<button type="button" role="menuitem" data-export="csv">CSV <span class="hint">all events</span></button>
+<button type="button" role="menuitem" data-export="excel">Excel <span class="hint">all events</span></button>
+<button type="button" role="menuitem" data-export="json">JSON <span class="hint">all events</span></button>
+<button type="button" role="menuitem" data-export="gexf">GEXF <span class="hint">graph</span></button>
 </div>
-% endif
-% if stoppedscan and len(errors) == 0:
-<div class="alert alert-warning">
- <button type="button" class="close" data-dismiss="alert">&times;</button>
- <h4>Scan aborted.</h4>
- Please allow a minute or two for the scan to cleanly shut itself down.
 </div>
-% endif
-
-% if stoppedscan and len(errors) > 0:
-<div class="alert alert-warning">
- <button type="button" class="close" data-dismiss="alert">&times;</button>
- <h4>Error</h4>
- Some or all of the scans could not be aborted:<br>
-<ul>
-    % for err in errors:
-        <li>${err}</li>
-    % endfor
-</ul>
+<button class="icon-btn" type="button" id="btn-refresh" title="Refresh" aria-label="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
 </div>
-
-% endif
-
-<script type='text/javascript' src="${docroot}/static/js/spiderfoot.scanlist.js"></script>
 </div>
-
-<iframe class='hidden' id='exportframe'></iframe>
-
+<div id="scancontent" class="content">
+<div class="loading" role="status"><span class="spinner" aria-hidden="true"></span>Loading scans</div>
+</div>
+</main>
+<script defer src="${docroot}/static/js/spiderfoot.scanlist.js"></script>
 <%include file="FOOTER.tmpl"/>

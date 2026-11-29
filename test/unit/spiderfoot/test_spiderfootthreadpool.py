@@ -1,11 +1,9 @@
 # test_spiderfootplugin.py
-import pytest
 import unittest
 
 from spiderfoot import SpiderFootThreadPool
 
 
-@pytest.mark.usefixtures
 class TestSpiderFootThreadPool(unittest.TestCase):
     """
     Test SpiderFoot

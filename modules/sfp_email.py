@@ -11,7 +11,19 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import html
+import re
+
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
+
+# Modules whose RAW_RIR_DATA is a public profile looked up only because its
+# name equals a USERNAME. Such a profile is often someone else's who shares the
+# name, so an address in it would be attributed to the target and searched by
+# other modules (those modules hold back namesakes' details for the same reason,
+# see their username_details option). Their RAW_RIR_DATA is not searched.
+NAMESAKE_SOURCES = frozenset([
+    "sfp_forumaccounts", "sfp_gamingprofiles", "sfp_telegram", "sfp_tool_userscanner", "sfp_youtube",
+])
 
 
 class sfp_email(SpiderFootPlugin):
@@ -48,6 +60,32 @@ class sfp_email(SpiderFootPlugin):
     def producedEvents(self):
         return ["EMAILADDR", "EMAILADDR_GENERIC", "AFFILIATE_EMAILADDR"]
 
+    @staticmethod
+    def unescape(data: str) -> str:
+        """Undo the escaping that hides e-mail addresses in web content.
+
+        JSON embedded in pages escapes characters as \\u003c (<), \\u003e (>)
+        and \\u0040 (@), which would otherwise end up in the local part
+        ("u003cinfo@example.com"); HTML entities are also used to obfuscate
+        addresses ("info&#64;example.com").
+
+        Args:
+            data (str): content
+
+        Returns:
+            str: content with escapes decoded
+        """
+        if not isinstance(data, str):
+            return data
+
+        if '\\u00' in data:
+            data = re.sub(r"\\u00([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), data)
+
+        if '&' in data:
+            data = html.unescape(data)
+
+        return data
+
     # Handle events sent to this module
     def handleEvent(self, event):
         eventName = event.eventType
@@ -56,10 +94,13 @@ class sfp_email(SpiderFootPlugin):
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
-        emails = SpiderFootHelpers.extractEmailsFromText(eventData)
-        for email in set(emails):
+        if eventName == "RAW_RIR_DATA" and srcModuleName in NAMESAKE_SOURCES:
+            self.debug(f"Ignoring RAW_RIR_DATA from {srcModuleName}: profiles found by name may be someone else's.")
+            return
+
+        emails = SpiderFootHelpers.extractEmailsFromText(self.unescape(eventData))
+        for email in sorted(set(email.lower() for email in emails)):
             evttype = "EMAILADDR"
-            email = email.lower()
 
             # Get the domain and strip potential ending .
             mailDom = email.split('@')[1].strip('.')

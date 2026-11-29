@@ -1,4 +1,3 @@
-import pytest
 import unittest
 
 from modules.sfp_quad9 import sfp_quad9
@@ -6,7 +5,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationQuad9(unittest.TestCase):
 
     def test_handleEvent_event_data_safe_internet_name_not_blocked_should_not_return_event(self):

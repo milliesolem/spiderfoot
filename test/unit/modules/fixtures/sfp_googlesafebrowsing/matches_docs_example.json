@@ -1,0 +1,24 @@
+{
+  "matches": [
+    {
+      "threatType": "MALWARE",
+      "platformType": "WINDOWS",
+      "threatEntryType": "URL",
+      "threat": {"url": "http://www.urltocheck1.org/"},
+      "threatEntryMetadata": {
+        "entries": [{"key": "bWFsd2FyZV90aHJlYXRfdHlwZQ==", "value": "TGFuZGluZw=="}]
+      },
+      "cacheDuration": "300.000s"
+    },
+    {
+      "threatType": "MALWARE",
+      "platformType": "WINDOWS",
+      "threatEntryType": "URL",
+      "threat": {"url": "http://www.urltocheck2.org/"},
+      "threatEntryMetadata": {
+        "entries": [{"key": "bWFsd2FyZV90aHJlYXRfdHlwZQ==", "value": "TGFuZGluZw=="}]
+      },
+      "cacheDuration": "300.000s"
+    }
+  ]
+}

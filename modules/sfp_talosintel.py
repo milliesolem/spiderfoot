@@ -28,18 +28,17 @@ class sfp_talosintel(SpiderFootPlugin):
             'website': "https://talosintelligence.com/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://talosintelligence.com/vulnerability_info",
-                "https://talosintelligence.com/reputation"
+                "https://talosintelligence.com/reputation",
+                "https://snort.org/downloads/ip-block-list/terms",
+                "https://blog.snort.org/2024/09/changes-to-snort-sample-ip-block-list.html"
             ],
             'favIcon': "https://talosintelligence.com/assets/favicons/favicon-49c9b25776778ff43873cf5ebde2e1ffcd0747ad1042ac5a5306cdde3ffca8cd.ico",
             'logo': "https://talosintelligence.com/assets/favicons/favicon-49c9b25776778ff43873cf5ebde2e1ffcd0747ad1042ac5a5306cdde3ffca8cd.ico",
-            'description': "Cisco Talos Incident Response provides a full suite of proactive and reactive services "
-            "to help you prepare, respond and recover from a breach. "
-            "With Talos IR, you have direct access to the same threat intelligence available "
-            "to Cisco and world-class emergency response capabilities — "
-            "in addition to more than 350 threat researchers for questions and analysis. "
-            "Let our experts work with you to evaluate existing plans, develop a new plan, "
-            "and provide rapid assistance when you need it most.",
+            'description': "Cisco Talos publishes a free sample IP block list through snort.org. "
+            "Since 26 September 2024 the list can only be downloaded after accepting Cisco's "
+            "Testing IP Block List Terms and Conditions in a browser, so this module cannot fetch it "
+            "unattended from snort.org. Accept the terms, download the list and point the "
+            "'blocklist_url' option at a copy you host to use it.",
         }
     }
 
@@ -47,14 +46,17 @@ class sfp_talosintel(SpiderFootPlugin):
         'checkaffiliates': True,
         'cacheperiod': 18,
         'checknetblocks': True,
-        'checksubnets': True
+        'checksubnets': True,
+        'blocklist_url': "https://snort.org/downloads/ip-block-list"
     }
 
     optdescs = {
         'checkaffiliates': "Apply checks to affiliates?",
         'cacheperiod': "Hours to cache list data before re-fetching.",
         'checknetblocks': "Report if any malicious IPs are found within owned netblocks?",
-        'checksubnets': "Check if any malicious IPs are found within the same subnet of the target?"
+        'checksubnets': "Check if any malicious IPs are found within the same subnet of the target?",
+        'blocklist_url': "URL of the Talos IP block list (one IP per line). snort.org only serves it after "
+        "accepting Cisco's terms in a browser, so point this at your own copy to use the module."
     }
 
     results = None
@@ -109,16 +111,36 @@ class sfp_talosintel(SpiderFootPlugin):
 
         return False
 
-    def retrieveBlacklist(self):
-        blacklist = self.sf.cacheGet('talosintel', 24)
+    @staticmethod
+    def isTermsGate(content, realurl=None):
+        """Check whether a response is snort.org's terms page instead of the list.
 
-        if blacklist is not None:
+        Args:
+            content (str): response body
+            realurl (str): final URL after redirects
+
+        Returns:
+            bool: True if the response is an HTML page rather than the plain text list
+        """
+        if realurl and '/ip-block-list/terms' in realurl:
+            return True
+        if not content:
+            return False
+        head = content[:2048].lstrip().lower()
+        return head.startswith('<!doctype html') or head.startswith('<html') or '<html' in head
+
+    def retrieveBlacklist(self):
+        blacklist = self.sf.cacheGet('talosintel', self.opts.get('cacheperiod', 18))
+
+        if blacklist is not None and not self.isTermsGate(blacklist):
             return self.parseBlacklist(blacklist)
+
+        url = self.opts['blocklist_url']
 
         # https://talosintelligence.com/documents/ip-blacklist redirects to:
         # https://snort.org/downloads/ip-block-list
         res = self.sf.fetchUrl(
-            "https://snort.org/downloads/ip-block-list",
+            url,
             timeout=self.opts['_fetchtimeout'],
             useragent=self.opts['_useragent'],
         )
@@ -130,6 +152,16 @@ class sfp_talosintel(SpiderFootPlugin):
 
         if res['content'] is None:
             self.error("Received no content from Talos Intelligence")
+            self.errorState = True
+            return None
+
+        if self.isTermsGate(res['content'], res.get('realurl')):
+            self.error(
+                f"{url} returned an HTML page instead of the IP block list. Since 2024-09-26 snort.org "
+                "only serves the list after accepting Cisco's Testing IP Block List terms in a browser "
+                "(https://snort.org/downloads/ip-block-list/terms). Download it manually and set "
+                "'blocklist_url' to a copy you host, or disable this module."
+            )
             self.errorState = True
             return None
 
@@ -209,7 +241,7 @@ class sfp_talosintel(SpiderFootPlugin):
         if not self.queryBlacklist(eventData, targetType):
             return
 
-        url = "https://snort.org/downloads/ip-block-list"
+        url = self.opts['blocklist_url']
         text = f"Talos Intelligence [{eventData}]\n<SFURL>{url}</SFURL>"
 
         evt = SpiderFootEvent(malicious_type, text, self.__name__, event)

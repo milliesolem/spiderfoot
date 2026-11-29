@@ -1,0 +1,22 @@
+{
+ "query": "site:spiderfoot.net",
+ "results": [],
+ "answers": [],
+ "corrections": [],
+ "infoboxes": [],
+ "suggestions": [],
+ "unresponsive_engines": [
+  [
+   "brave",
+   "Suspended: too many requests"
+  ],
+  [
+   "duckduckgo",
+   "timeout"
+  ],
+  [
+   "google",
+   "CAPTCHA"
+  ]
+ ]
+}

@@ -1,0 +1,34 @@
+{
+ "kind": "customsearch#search",
+ "queries": {
+  "request": [
+   {
+    "title": "Google Custom Search - \"Jane Example\" site:linkedin.com",
+    "totalResults": "1",
+    "searchTerms": "\"Jane Example\" site:linkedin.com",
+    "count": 1,
+    "startIndex": 1,
+    "cx": "013611106330597893267:tfgl3wxdtbp"
+   }
+  ]
+ },
+ "searchInformation": {
+  "searchTime": 0.2,
+  "formattedSearchTime": "0.20",
+  "totalResults": "1",
+  "formattedTotalResults": "1"
+ },
+ "items": [
+  {
+   "kind": "customsearch#result",
+   "title": "Jane Example - SpiderFoot | LinkedIn",
+   "htmlTitle": "Jane Example - SpiderFoot | LinkedIn",
+   "link": "https://www.linkedin.com/in/jane-example-0a1b2c",
+   "displayLink": "www.linkedin.com",
+   "snippet": "Jane Example - SpiderFoot | LinkedIn",
+   "htmlSnippet": "Jane Example - SpiderFoot | LinkedIn",
+   "formattedUrl": "https://www.linkedin.com/in/jane-example-0a1b2c",
+   "htmlFormattedUrl": "https://www.linkedin.com/in/jane-example-0a1b2c"
+  }
+ ]
+}

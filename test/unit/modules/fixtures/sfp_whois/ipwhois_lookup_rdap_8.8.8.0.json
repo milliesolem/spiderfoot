@@ -1,0 +1,24 @@
+{
+ "nir": null,
+ "asn_registry": "arin",
+ "asn": "15169",
+ "asn_cidr": "8.8.8.0/24",
+ "asn_country_code": "US",
+ "asn_date": "2023-12-28",
+ "asn_description": "GOOGLE - Google LLC, US",
+ "query": "8.8.8.0",
+ "network": {
+  "handle": "NET-8-8-8-0-2",
+  "name": "GOGL",
+  "cidr": "8.8.8.0/24",
+  "start_address": "8.8.8.0",
+  "end_address": "8.8.8.255",
+  "ip_version": "v4",
+  "country": null,
+  "type": "DIRECT ALLOCATION",
+  "parent_handle": "NET-8-0-0-0-0"
+ },
+ "entities": [
+  "GOGL"
+ ]
+}

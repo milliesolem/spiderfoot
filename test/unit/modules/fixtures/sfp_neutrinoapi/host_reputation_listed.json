@@ -1,0 +1,10 @@
+{
+  "host": "104.244.72.115",
+  "is-listed": true,
+  "list-count": 2,
+  "lists": [
+    {"is-listed": true, "list-name": "Spamhaus ZEN", "list-host": "zen.spamhaus.org", "list-rating": 1, "txt-record": "https://www.spamhaus.org/query/ip/104.244.72.115", "return-code": "127.0.0.4", "response-time": 12},
+    {"is-listed": true, "list-name": "DroneBL", "list-host": "dnsbl.dronebl.org", "list-rating": 2, "txt-record": "", "return-code": "127.0.0.3", "response-time": 25},
+    {"is-listed": false, "list-name": "SORBS", "list-host": "dnsbl.sorbs.net", "list-rating": 2, "txt-record": "", "return-code": "", "response-time": 30}
+  ]
+}

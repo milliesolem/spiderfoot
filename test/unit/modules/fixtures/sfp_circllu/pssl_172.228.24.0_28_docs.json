@@ -1,0 +1,92 @@
+{
+ "172.228.24.7": {
+  "certificates": [
+   "37221925980c05deefac014f9a72b4765e716341",
+   "3209cc3ce4f1c22ab64b2e4284100b0022ad2739",
+   "4d34ea92764b3a3149119952f41930ca11348361",
+   "6ad2b04e2196e48bf685752890e811cd2ed60606",
+   "c43b30bf08bfb0b92c070f42f51b6980c8ada064",
+   "30d1fd4a296ab1a8831cd56b4110a227f557bfff",
+   "79068f16776372aa6b12b83dd2b7288298727f54"
+  ],
+  "subjects": {
+   "37221925980c05deefac014f9a72b4765e716341": {
+    "values": [
+     "C=JP, ST=Tokyo, L=Minato-ku, O=Sony corporation, OU=NPS, CN=psn-rsc.prod.dl.playstation.net"
+    ]
+   },
+   "3209cc3ce4f1c22ab64b2e4284100b0022ad2739": {
+    "values": [
+     "C=NL, L=Amsterdam, O=Verizon Enterprise Solutions, OU=Cybertrust, CN=Verizon Akamai SureServer CA G14-SHA1"
+    ]
+   },
+   "4d34ea92764b3a3149119952f41930ca11348361": {
+    "values": [
+     "C=IE, O=Baltimore, OU=CyberTrust, CN=Baltimore CyberTrust Root"
+    ]
+   },
+   "c43b30bf08bfb0b92c070f42f51b6980c8ada064": {
+    "values": [
+     "C=CY, ST=Cyprus, L=Limassol, O=Blue Capital Markets Limited, OU=IT, CN=www.easy-forex.com"
+    ]
+   },
+   "6ad2b04e2196e48bf685752890e811cd2ed60606": {
+    "values": [
+     "C=NL, L=Amsterdam, O=Verizon Enterprise Solutions, OU=Cybertrust, CN=Verizon Akamai SureServer CA G14-SHA2"
+    ]
+   },
+   "30d1fd4a296ab1a8831cd56b4110a227f557bfff": {
+    "values": [
+     "O=Cybertrust Inc, CN=Cybertrust Public SureServer SV CA"
+    ]
+   },
+   "79068f16776372aa6b12b83dd2b7288298727f54": {
+    "values": [
+     "C=CY, ST=Cyprus, L=Limassol, O=Easy Forex, OU=IT, CN=www.easy-forex.com"
+    ]
+   }
+  }
+ },
+ "172.228.24.8": {
+  "certificates": [
+   "4ab70b97decd784aa60395a351daf4274fd37fca",
+   "e3fc0ad84f2f5a83ed6f86f567f8b14b40dcbf12",
+   "c46fed822dadac3f31f9bb4d1a78a1d9eae4567b",
+   "4d34ea92764b3a3149119952f41930ca11348361",
+   "30d1fd4a296ab1a8831cd56b4110a227f557bfff",
+   "32f30882622b87cf8856c63db873df0853b4dd27"
+  ],
+  "subjects": {
+   "4ab70b97decd784aa60395a351daf4274fd37fca": {
+    "values": [
+     "C=US, ST=MARYLAND, L=Hanover, O=Allegis Group Inc, OU=IT, CN=*.apac.allegisgroup.com"
+    ]
+   },
+   "e3fc0ad84f2f5a83ed6f86f567f8b14b40dcbf12": {
+    "values": [
+     "C=US, O=Symantec Corporation, OU=Symantec Trust Network, CN=Symantec Class 3 EV SSL CA - G3"
+    ]
+   },
+   "c46fed822dadac3f31f9bb4d1a78a1d9eae4567b": {
+    "values": [
+     "1.3.6.1.4.1.311.60.2.1.3=AU/businessCategory=Private Organization/serialNumber=85 092 445 442, C=AU/postalCode=1230, ST=NSW, L=Sydney/street=680 George Street, O=HotelClub Pty. Ltd., OU=Engineering, CN=www.hotelclub.cn"
+    ]
+   },
+   "4d34ea92764b3a3149119952f41930ca11348361": {
+    "values": [
+     "C=IE, O=Baltimore, OU=CyberTrust, CN=Baltimore CyberTrust Root"
+    ]
+   },
+   "30d1fd4a296ab1a8831cd56b4110a227f557bfff": {
+    "values": [
+     "O=Cybertrust Inc, CN=Cybertrust Public SureServer SV CA"
+    ]
+   },
+   "32f30882622b87cf8856c63db873df0853b4dd27": {
+    "values": [
+     "C=US, O=VeriSign, Inc., OU=VeriSign Trust Network, OU=(c) 2006 VeriSign, Inc. - For authorized use only, CN=VeriSign Class 3 Public Primary Certification Authority - G5"
+    ]
+   }
+  }
+ }
+}

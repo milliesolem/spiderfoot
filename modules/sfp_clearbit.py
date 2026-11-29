@@ -10,10 +10,8 @@
 # -------------------------------------------------------------------------------
 
 import base64
-import urllib.error
-import urllib.parse
-import urllib.request
 import json
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -28,18 +26,23 @@ class sfp_clearbit(SpiderFootPlugin):
         'categories': ["Search Engines"],
         'dataSource': {
             'website': "https://clearbit.com/",
-            'model': "FREE_AUTH_LIMITED",
+            # The free Clearbit platform was discontinued on 2025-04-30; the
+            # Enrichment API is only sold to existing Clearbit customers.
+            'model': "COMMERCIAL_ONLY",
             'references': [
-                "https://clearbit.com/docs"
+                "https://dashboard.clearbit.com/docs#enrichment-api-combined-api",
+                "https://clearbit.com/changelog/2025-02-13",
+                "https://help.clearbit.com/hc/en-us"
             ],
             'apiKeyInstructions': [
-                "Visit https://clearbit.com",
-                "Register account for a Free Trial",
+                "Clearbit is now part of HubSpot (Breeze Intelligence); the standalone "
+                "Enrichment API is only available to existing Clearbit API customers",
+                "Log in at https://dashboard.clearbit.com",
                 "Navigate to https://dashboard.clearbit.com/api",
                 "The API key is listed under 'Your API Key'"
             ],
-            'favIcon': "https://clearbit.com/assets/site/logo.png",
-            'logo': "https://clearbit.com/assets/site/logo.png",
+            'favIcon': "https://clearbit.com/favicon.ico",
+            'logo': "https://clearbit.com/favicon-192.png",
             'description': "Clearbit is the marketing data engine for all of your customer interactions. "
             "Deeply understand your customers, identify future prospects, "
             "and personalize every single marketing and sales interaction.\n"
@@ -79,6 +82,7 @@ class sfp_clearbit(SpiderFootPlugin):
             "RAW_RIR_DATA",
             "PHONE_NUMBER",
             "PHYSICAL_ADDRESS",
+            "GEOINFO",
             "AFFILIATE_INTERNET_NAME",
             "EMAILADDR",
             "EMAILADDR_GENERIC",
@@ -100,9 +104,14 @@ class sfp_clearbit(SpiderFootPlugin):
             'email': email
         }
 
+        # The streaming endpoint blocks until the lookup completes instead of
+        # answering 202 (queued) for records that are not cached yet.
+        # https://dashboard.clearbit.com/docs#streaming
         res = self.sf.fetchUrl(
-            f"https://person.clearbit.com/v2/combined/find?{urllib.parse.urlencode(params)}",
-            timeout=self.opts['_fetchtimeout'],
+            f"https://person-stream.clearbit.com/v2/combined/find?{urllib.parse.urlencode(params)}",
+            # Uncached lookups usually take 2-4 seconds, but Clearbit may hold
+            # a streaming request open for up to a minute.
+            timeout=max(int(self.opts['_fetchtimeout']), 60),
             useragent="SpiderFoot",
             headers=headers
         )
@@ -116,6 +125,14 @@ class sfp_clearbit(SpiderFootPlugin):
 
         if res['code'] == '404':
             self.debug("No results from Clearbit.")
+            return None
+
+        if res['code'] == '202':
+            self.debug("Clearbit lookup queued, no data available yet.")
+            return None
+
+        if res['code'] == '422':
+            self.debug("Clearbit rejected the e-mail address as invalid.")
             return None
 
         if res['code'] == "401":
@@ -176,111 +193,77 @@ class sfp_clearbit(SpiderFootPlugin):
         self.results[eventData] = True
 
         data = self.query(eventData)
-        if not data:
+        if not isinstance(data, dict):
             return
 
-        try:
-            # Get the name associated with the e-mail
-            person = data.get('person')
-            if person:
-                name = person.get('name')
-                if name:
-                    fullName = name.get('fullName')
-                    if fullName:
-                        evt = SpiderFootEvent(
-                            "RAW_RIR_DATA",
-                            f"Possible full name: {fullName}",
-                            self.__name__,
-                            event
-                        )
-                        self.notifyListeners(evt)
-        except Exception:
-            self.debug("Unable to extract person name from JSON.")
-            pass
+        # The combined API answers {"person": {...}, "company": {...}};
+        # either attribute is null when Clearbit has no record for it.
+        person = data.get('person')
+        if isinstance(person, dict):
+            name = person.get('name') or {}
+            full_name = name.get('fullName') if isinstance(name, dict) else None
+            if full_name:
+                evt = SpiderFootEvent("RAW_RIR_DATA", f"Possible full name: {full_name}", self.__name__, event)
+                self.notifyListeners(evt)
 
-        # Get the location of the person, also indicating
-        # the location of the employer.
-        try:
-            geo = data.get('geo')
-            if geo:
-                location = ', '.join(
-                    filter(
-                        None,
-                        [
-                            geo.get('streetNumber'),
-                            geo.get('streetName'),
-                            geo.get('city'),
-                            geo.get('postalCode'),
-                            geo.get('state'),
-                            geo.get('country')
-                        ]
-                    )
-                )
-
+            # A person's geo only carries city, state and country.
+            geo = person.get('geo')
+            if isinstance(geo, dict):
+                location = ', '.join(filter(None, [geo.get('city'), geo.get('state'), geo.get('country')]))
                 if location:
-                    evt = SpiderFootEvent("PHYSICAL_ADDRESS", location, self.__name__, event)
+                    evt = SpiderFootEvent("GEOINFO", location, self.__name__, event)
                     self.notifyListeners(evt)
-        except Exception:
-            self.debug("Unable to extract location from JSON.")
-            pass
 
-        try:
-            company = data.get('company')
-            if company:
-                domainAliases = company.get('domainAliases')
-                if domainAliases:
-                    for d in domainAliases:
-                        if self.getTarget().matches(d):
-                            t = "INTERNET_NAME"
-                        else:
-                            t = "AFFILIATE_INTERNET_NAME"
-                        evt = SpiderFootEvent(
-                            t,
-                            d,
-                            self.__name__,
-                            event
-                        )
-                        self.notifyListeners(evt)
+        company = data.get('company')
+        if not isinstance(company, dict):
+            return
 
-                site = company.get('site')
-                if site:
-                    if 'phoneNumbers' in site:
-                        for p in site['phoneNumbers']:
-                            evt = SpiderFootEvent("PHONE_NUMBER", p, self.__name__, event)
-                            self.notifyListeners(evt)
+        for d in company.get('domainAliases') or []:
+            if not d:
+                continue
+            if self.getTarget().matches(d):
+                t = "INTERNET_NAME"
+            else:
+                t = "AFFILIATE_INTERNET_NAME"
+            evt = SpiderFootEvent(t, d, self.__name__, event)
+            self.notifyListeners(evt)
 
-                    if 'emailAddresses' in company['site']:
-                        for e in site['emailAddresses']:
-                            if e.split("@")[0] in self.opts['_genericusers'].split(","):
-                                evttype = "EMAILADDR_GENERIC"
-                            else:
-                                evttype = "EMAILADDR"
-                            evt = SpiderFootEvent(evttype, e, self.__name__, event)
-                            self.notifyListeners(evt)
+        site = company.get('site')
+        if isinstance(site, dict):
+            for p in site.get('phoneNumbers') or []:
+                if p:
+                    evt = SpiderFootEvent("PHONE_NUMBER", p, self.__name__, event)
+                    self.notifyListeners(evt)
 
-                # Get the location of the person, also indicating
-                # the location of the employer.
-                company_geo = company.get('geo')
-                if company_geo:
-                    location = ', '.join(
-                        filter(
-                            None,
-                            [
-                                company_geo.get('streetNumber'),
-                                company_geo.get('streetName'),
-                                company_geo.get('city'),
-                                company_geo.get('postalCode'),
-                                company_geo.get('state'),
-                                company_geo.get('country')
-                            ]
-                        )
-                    )
+            for e in site.get('emailAddresses') or []:
+                if not e or '@' not in e:
+                    continue
+                if e.split("@")[0] in self.opts['_genericusers'].split(","):
+                    evttype = "EMAILADDR_GENERIC"
+                else:
+                    evttype = "EMAILADDR"
+                evt = SpiderFootEvent(evttype, e, self.__name__, event)
+                self.notifyListeners(evt)
 
-                    if location:
-                        evt = SpiderFootEvent("PHYSICAL_ADDRESS", location, self.__name__, event)
-                        self.notifyListeners(evt)
-        except Exception:
-            self.debug("Unable to extract company info from JSON.")
-            pass
+        # The employer's street address.
+        company_geo = company.get('geo')
+        if isinstance(company_geo, dict):
+            location = ', '.join(
+                filter(
+                    None,
+                    [
+                        company_geo.get('streetAddress') or ' '.join(filter(None, [company_geo.get('streetNumber'), company_geo.get('streetName')])),
+                        company_geo.get('subPremise'),
+                        company_geo.get('city'),
+                        company_geo.get('postalCode'),
+                        company_geo.get('state'),
+                        company_geo.get('country')
+                    ]
+                )
+            )
+
+            if location:
+                evt = SpiderFootEvent("PHYSICAL_ADDRESS", location, self.__name__, event)
+                self.notifyListeners(evt)
 
 # End of sfp_clearbit class

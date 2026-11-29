@@ -22,7 +22,7 @@ class sfp_spur(SpiderFootPlugin):
 
     meta = {
         'name': "spur.us",
-        'summary': "Obtain information about any malicious activities involving IP addresses found",
+        'summary': "Identify VPN, proxy and Tor exits and other anonymous infrastructure behind IP addresses found, using the spur.us Context API.",
         'flags': ["apikey"],
         'useCases': ["Investigate", "Passive"],
         'categories': ["Reputation Systems"],
@@ -30,14 +30,15 @@ class sfp_spur(SpiderFootPlugin):
             'website': "https://spur.us/",
             'model': "COMMERCIAL_ONLY",
             'references': [
-                "https://spur.us/api"
+                "https://docs.spur.us/context-api",
+                "https://docs.spur.us/context-api/endpoints"
             ],
             'apiKeyInstructions': [
                 "Visit https://spur.us",
                 "Register an account",
                 "Pay for a subscription",
-                "Navigate to https://spur.us/app/context/tokens",
-                "The API key is listed under 'Token'"
+                "Navigate to https://app.spur.us/ and open the Context API tokens page",
+                "Create a token with the Context API permission and copy it"
             ],
             'favIcon': "https://www.google.com/s2/favicons?domain=https://spur.us",
             'logo': "https://spur.us/app/horizontal_logo.svg",
@@ -73,6 +74,7 @@ class sfp_spur(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -82,9 +84,11 @@ class sfp_spur(SpiderFootPlugin):
     def watchedEvents(self):
         return [
             "IP_ADDRESS",
+            "IPV6_ADDRESS",
             "NETBLOCK_OWNER",
             "NETBLOCK_MEMBER",
-            "AFFILIATE_IPADDR"
+            "AFFILIATE_IPADDR",
+            "AFFILIATE_IPV6_ADDRESS"
         ]
 
     # What events this module produces
@@ -95,20 +99,23 @@ class sfp_spur(SpiderFootPlugin):
             "RAW_RIR_DATA",
             "GEOINFO",
             "COMPANY_NAME",
-            "MALICIOUS_AFFILIATE_IPADDR"
+            "MALICIOUS_AFFILIATE_IPADDR",
+            "VPN_HOST",
+            "PROXY_HOST",
+            "TOR_EXIT_NODE"
         ]
 
-    # Check whether the IP Address is malicious using spur.us API
-    # https://spur.us/app/docs
+    # Look up the IP address with the spur.us Context API v2
+    # https://docs.spur.us/context-api/endpoints
     def queryIPAddress(self, ipAddr):
 
         headers = {
             'Accept': "application/json",
-            'token': self.opts['api_key']
+            'Token': self.opts['api_key']
         }
 
         res = self.sf.fetchUrl(
-            'https://api.spur.us/v1/context/' + ipAddr,
+            'https://api.spur.us/v2/context/' + ipAddr,
             headers=headers,
             timeout=15,
             useragent=self.opts['_useragent']
@@ -116,20 +123,35 @@ class sfp_spur(SpiderFootPlugin):
 
         code = res.get('code')
 
-        if code == '403':
-            self.error("Invalid credentials. Please check API Token")
+        if code in ['401', '403']:
+            self.error("Invalid, revoked or under-privileged spur.us API token. Please check the Context API token.")
             self.errorState = True
             return None
 
-        if code == '404':
-            self.debug("IP Address not found.")
+        if code == '429':
+            self.error("No spur.us Context API queries left for this billing period.")
+            self.errorState = True
+            return None
+
+        if code in ['400', '404']:
+            self.debug(f"spur.us has no context for {ipAddr} (HTTP {code}).")
             return None
 
         if code != '200':
             self.error("Unable to fetch data from spur.us")
             return None
 
-        return res.get('content')
+        try:
+            data = json.loads(res.get('content') or '')
+        except Exception as e:
+            self.error(f"Error processing JSON response from spur.us: {e}")
+            return None
+
+        if not isinstance(data, dict):
+            self.error("Unexpected response from spur.us")
+            return None
+
+        return data
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -181,101 +203,79 @@ class sfp_spur(SpiderFootPlugin):
                 self.results[str(ipaddr)] = True
         else:
             # If user has enabled affiliate checking
-            if eventName == "AFFILIATE_IPADDR" and not self.opts['checkaffiliates']:
+            if eventName.startswith("AFFILIATE_") and not self.opts['checkaffiliates']:
                 return
             qrylist.append(eventData)
 
         for addr in qrylist:
 
-            if self.checkForStop():
+            if self.checkForStop() or self.errorState:
                 return
 
-            content = self.queryIPAddress(addr)
+            data = self.queryIPAddress(addr)
 
-            if content is None:
+            if data is None:
                 continue
-
-            data = json.loads(content)
 
             # For netblocks, create the event for the IP address to link to later
             if eventName.startswith("NETBLOCK_"):
-                ipEvt = SpiderFootEvent("IP_ADDRESS", addr, self.__name__, event)
-                self.notifyListeners(ipEvt)
-                evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, ipEvt)
-                self.notifyListeners(evt)
+                pevent = SpiderFootEvent("IP_ADDRESS", addr, self.__name__, event)
+                self.notifyListeners(pevent)
             else:
-                evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)
-                self.notifyListeners(evt)
+                pevent = event
 
-            geoTag = data.get('geoLite')
+            evt = SpiderFootEvent("RAW_RIR_DATA", json.dumps(data), self.__name__, pevent)
+            self.notifyListeners(evt)
 
-            if geoTag:
-                city = geoTag.get('city')
-                country = geoTag.get('country')
-                state = geoTag.get('state')
+            # Descriptive events are not reported for affiliates.
+            affiliate = eventName.startswith("AFFILIATE_")
 
-                geoInfo = ""
-                if city:
-                    geoInfo += city + ", "
-
-                if state:
-                    geoInfo += state + ", "
-
-                if country:
-                    geoInfo += country
-
-                if eventName.startswith("NETBLOCK_"):
-                    evt = SpiderFootEvent("GEOINFO", geoInfo, self.__name__, ipEvt)
-                    self.notifyListeners(evt)
-                elif eventName.startswith("AFFILIATE_"):
-                    # Don't report GEOINFO for Affiliates
-                    pass
-                else:
-                    evt = SpiderFootEvent("GEOINFO", geoInfo, self.__name__, event)
+            location = data.get('location')
+            if isinstance(location, dict) and not affiliate:
+                geoInfo = ", ".join([str(_f) for _f in [location.get('city'), location.get('state'), location.get('country')] if _f])
+                if geoInfo:
+                    evt = SpiderFootEvent("GEOINFO", geoInfo, self.__name__, pevent)
                     self.notifyListeners(evt)
 
             asData = data.get('as')
-
-            if asData:
+            orgName = data.get('organization')
+            if not orgName and isinstance(asData, dict):
                 orgName = asData.get('organization')
 
-                if orgName:
-                    if eventName.startswith("NETBLOCK_"):
-                        evt = SpiderFootEvent("COMPANY_NAME", orgName, self.__name__, ipEvt)
+            if orgName and not affiliate:
+                evt = SpiderFootEvent("COMPANY_NAME", orgName, self.__name__, pevent)
+                self.notifyListeners(evt)
+
+            tunnels = [t for t in (data.get('tunnels') or []) if isinstance(t, dict)]
+            if not tunnels:
+                continue
+
+            operators = list()
+            tunnelTypes = set()
+            for tunnel in tunnels:
+                tunnelTypes.add(str(tunnel.get('type') or '').upper())
+                operator = tunnel.get('operator')
+                if operator and operator not in operators:
+                    operators.append(operator)
+
+            if not affiliate:
+                for tunnelType, evtType in [('VPN', 'VPN_HOST'), ('PROXY', 'PROXY_HOST'), ('TOR', 'TOR_EXIT_NODE')]:
+                    if tunnelType in tunnelTypes:
+                        evt = SpiderFootEvent(evtType, addr, self.__name__, pevent)
                         self.notifyListeners(evt)
-                    elif eventName.startswith("AFFILIATE_"):
-                        # Don't report COMPANY_NAME for Affiliates
-                        pass
-                    else:
-                        evt = SpiderFootEvent("COMPANY_NAME", orgName, self.__name__, event)
-                        self.notifyListeners(evt)
 
-            vpnOperators = data.get('vpnOperators')
+            maliciousIPDesc = "spur.us [" + str(addr) + "]\n"
+            maliciousIPDesc += "Tunnels : " + ", ".join(sorted(t for t in tunnelTypes if t))
+            if operators:
+                maliciousIPDesc += "\nOperators : " + ", ".join(operators)
+            risks = [str(r) for r in (data.get('risks') or [])]
+            if risks:
+                maliciousIPDesc += "\nRisks : " + ", ".join(risks)
 
-            vpnOperatorsExists = vpnOperators.get('exists')
-
-            if vpnOperatorsExists:
-                vpnOperatorNames = vpnOperators.get('operators')
-
-                maliciousIPDesc = "spur.us [" + str(addr) + "]\n"
-                maliciousIPDesc += "VPN Operators : "
-
-                for operatorNameDict in vpnOperatorNames:
-                    operatorName = operatorNameDict.get('name')
-
-                    if operatorName:
-                        maliciousIPDesc += operatorName + ", "
-
-                maliciousIPDesc = maliciousIPDesc.strip(", ")
-
-                if eventName.startswith("NETBLOCK_"):
-                    evt = SpiderFootEvent("MALICIOUS_IPADDR", maliciousIPDesc, self.__name__, ipEvt)
-                    self.notifyListeners(evt)
-                elif eventName.startswith("AFFILIATE_"):
-                    evt = SpiderFootEvent("MALICIOUS_AFFILIATE_IPADDR", maliciousIPDesc, self.__name__, event)
-                    self.notifyListeners(evt)
-                else:
-                    evt = SpiderFootEvent("MALICIOUS_IPADDR", maliciousIPDesc, self.__name__, event)
-                    self.notifyListeners(evt)
+            if affiliate:
+                evt = SpiderFootEvent("MALICIOUS_AFFILIATE_IPADDR", maliciousIPDesc, self.__name__, event)
+            else:
+                evt = SpiderFootEvent("MALICIOUS_IPADDR", maliciousIPDesc, self.__name__, pevent)
+            self.notifyListeners(evt)
 
 # End of sfp_spur class

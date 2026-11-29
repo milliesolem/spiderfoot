@@ -1,0 +1,131 @@
+<!DOCTYPE html PUBLIC "html">
+<html lang="EN" xmlns:rdns="https://www.arin.net/whoisrws/rdns/v1" xmlns:pft="https://www.arin.net/whoisrws/pft/v1" xmlns:whois="https://www.arin.net/whoisrws/core/v1">
+    <head>
+        <META http-equiv="Content-Type" content="text/html; charset=UTF-8">
+        <title>Whois-RWS</title>
+        <base href="https://www.arin.net">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <link rel="icon" type="image/x-icon" href="https://www.arin.net/img/favicon.ico">
+        <link href="https://whois.arin.net/ui/styles-OTI2JTCI.css" rel="stylesheet">
+        <script src="https://whois.arin.net/ui/assets/config.js"></script><script src="https://whois.arin.net/ui/assets/head.js"></script>
+    </head>
+    <body>
+        <div id="xsl-wrapper">
+            <div id="flex-main">
+                <div id="top-bar" role="banner">
+                    <div class="container">
+                        <div class="row">
+                            <div class="col">
+                                <a href="https://www.arin.net"><img id="logo" src="https://whois.arin.net/ui/assets/images/ARIN-logo-white.svg" alt="American Registry for Internet Numbers"></a>
+                            </div>
+                            <div class="col text-end">
+                                <a id="login-link" href="https://account.arin.net/public/"><i class="fa fa-user fa-fw" aria-hidden="true"></i><span>Log in</span></a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="container" id="main-con" role="main">
+                    <div class="row">
+                        <div class="col-12">
+                            <h1>Whois-RWS</h1>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-12 col-lg-9">
+                            <div id="type-toggle">
+                                <span class="selected-search" aria-current="search type">basic search</span> | <a id="advanced-search-link" href="https://whois.arin.net/ui/advanced">advanced search</a>
+                            </div>
+                            <div id="search-area">
+                                <form id="rws-simple">
+                                    <div class="row">
+                                        <div class="col-12">
+                                            <label class="form-label" for="rws-simple-field">Search Whois-RWS</label>
+                                        </div>
+                                    </div>
+                                    <div class="row g-2">
+                                        <div class="col-12 col-md-9 col-xl-10">
+                                            <input class="form-control" id="rws-simple-field" placeholder="Search Whois-RWS" type="text" autocomplete="off">
+                                        </div>
+                                        <div class="col-12 col-md-3 col-xl-2">
+                                            <button type="button" id="basic-submit-btn" class="btn btn-primary">Search</button>
+                                        </div>
+                                    </div>
+                                </form>
+                                <br>
+                                <p id="search-instruct">
+                                    Enter a query above. Use * for wildcard search. By using this service, you are agreeing to the <a href="/resources/registry/whois/tou/">Whois Terms of Use</a>.
+                                </p>
+                            </div>
+                            <div style="padding-top:3rem"></div>
+                            <div class="row">
+                                <div class="col-12">
+                                    <div id="results-con">
+                                        <p>Sorry, there were no results.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-3">
+                            <aside id="related-links">
+                                <h2 class="h3">Related links</h2>
+                                <ul>
+                                    <li>
+                                        <a id="related-tou-link" href="/resources/registry/whois/tou/">ARIN Whois/Whois-RWS Terms of Use</a>
+                                    </li>
+                                    <li>
+                                        <a id="related-inaccuracy-link" href="/resources/registry/whois/inaccuracy_reporting/">Report Whois Inaccuracy</a>
+                                    </li>
+                                    <li>
+                                        <a id="related-rdap-link" href="https://search.arin.net/">Search ARIN Whois with RDAP</a>
+                                    </li>
+                                </ul>
+                            </aside>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <footer>
+                <hr>
+                <div class="container">
+                    <div class="row">
+                        <div class="col-12 col-lg-5 order-lg-1">
+                            <ul class="foot-links foot-links-left px-0">
+                                <li>
+                                    <a href="/contact/">Contact us</a>
+                                </li>
+                                <li>
+                                    <a href="https://account.arin.net/public/terms-of-service">Terms of Service</a>
+                                </li>
+                                <li>
+                                    <a href="/about/privacy/">Privacy Policy</a>
+                                </li>
+                            </ul>
+                        </div>
+                        <div class="col-12 col-lg-5 order-lg-3">
+                            <ul class="foot-links foot-links-right px-0">
+                                <li>
+                                    <a href="/reference/accessibility/">Accessibility</a>
+                                </li>
+                                <li>
+                                    <a href="/reference/materials/abuse/">Network Abuse</a>
+                                </li>
+                                <li>
+                                    <a href="https://search.arin.net/">Search ARIN</a>
+                                </li>
+                            </ul>
+                        </div>
+                        <div class="col-12 col-lg-2 order-lg-2">
+                            <div id="foot-logo-con">
+                                <a href="https://www.arin.net"><img src="https://whois.arin.net/ui/assets/images/ARIN-logo-reverse.svg" alt="The ARIN logo"></a>
+                                <p>
+                                    &copy; Copyright 1997<span id="copy-years"></span>, American Registry for Internet Numbers, Ltd.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </footer>
+        </div>
+        <script src="https://whois.arin.net/ui/assets/xscripts.js"></script>
+    </body>
+</html>

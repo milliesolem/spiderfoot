@@ -1,0 +1,12 @@
+{
+  "source": "dnspython dns.query.udp() against OpenNIC Tier 2 resolvers from the GeoIP API list, 2026-11-29; key is '<nameserver> <qname> <rdtype>', value is the response as dns.message text",
+  "responses": {
+    "195.10.195.195 opennic.glue A": "id 12411\nopcode QUERY\nrcode NOERROR\nflags QR AA RD RA\n;QUESTION\nopennic.glue. IN A\n;ANSWER\nopennic.glue. 7200 IN A 168.119.153.26\nopennic.glue. 7200 IN A 195.201.99.61\n;AUTHORITY\n;ADDITIONAL",
+    "195.10.195.195 opennic.glue AAAA": "id 55654\nopcode QUERY\nrcode NOERROR\nflags QR AA RD RA\n;QUESTION\nopennic.glue. IN AAAA\n;ANSWER\nopennic.glue. 7200 IN AAAA 2a01:4f8:c17:fa94::\nopennic.glue. 7200 IN AAAA 2a01:4f8:c2c:e789::\n;AUTHORITY\n;ADDITIONAL",
+    "195.10.195.195 grep.geek A": "id 58600\nopcode QUERY\nrcode NOERROR\nflags QR AA RD RA\n;QUESTION\ngrep.geek. IN A\n;ANSWER\ngrep.geek. 86400 IN A 161.97.219.85\n;AUTHORITY\n;ADDITIONAL",
+    "195.10.195.195 grep.geek AAAA": "id 41812\nopcode QUERY\nrcode NOERROR\nflags QR AA RD RA\n;QUESTION\ngrep.geek. IN AAAA\n;ANSWER\ngrep.geek. 86400 IN AAAA 2001:470:4212:1::254\n;AUTHORITY\n;ADDITIONAL",
+    "195.10.195.195 nonexistent-sf-test-xyz-123.geek A": "id 58458\nopcode QUERY\nrcode NXDOMAIN\nflags QR AA RD RA\n;QUESTION\nnonexistent-sf-test-xyz-123.geek. IN A\n;ANSWER\n;AUTHORITY\ngeek. 86400 IN SOA ns2.opennic.glue. shdwdrgn.sourpuss.net. 2611121432 3600 7200 604800 86400\n;ADDITIONAL",
+    "134.195.4.2 opennic.glue A": "id 57295\nopcode QUERY\nrcode NOERROR\nflags QR AA RD RA\n;QUESTION\nopennic.glue. IN A\n;ANSWER\nopennic.glue. 7200 IN A 168.119.153.26\nopennic.glue. 7200 IN A 195.201.99.61\n;AUTHORITY\n;ADDITIONAL",
+    "134.195.4.2 opennic.glue AAAA": "id 56221\nopcode QUERY\nrcode NOERROR\nflags QR AA RD RA\n;QUESTION\nopennic.glue. IN AAAA\n;ANSWER\nopennic.glue. 7200 IN AAAA 2a01:4f8:c2c:e789::\nopennic.glue. 7200 IN AAAA 2a01:4f8:c17:fa94::\n;AUTHORITY\n;ADDITIONAL"
+  }
+}

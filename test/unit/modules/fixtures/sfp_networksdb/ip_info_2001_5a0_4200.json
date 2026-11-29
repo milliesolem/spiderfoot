@@ -1,0 +1,18 @@
+{
+    "ip": "2001:5a0:4200::",
+    "domains_on_ip": 0,
+    "url": "https://networksdb.io/ip/2001:5a0:4200::",
+    "organisation": {
+        "name": "Google LLC",
+        "id": "google-llc",
+        "url": "https://networksdb.io/ip-addresses-of/google-llc"
+    },
+    "network": {
+        "netname": "GOOGLE-TATAC",
+        "description": "Google Inc",
+        "cidr": "2001:5a0:4200::/48",
+        "first_ip": "2001:5a0:4200::",
+        "last_ip": "2001:5a0:4200:ffff:ffff:ffff:ffff:ffff",
+        "url": "https://networksdb.io/ips-in-network/2001:5a0:4200::/2001:5a0:4200:ffff:ffff:ffff:ffff:ffff"
+    }
+}

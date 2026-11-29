@@ -11,11 +11,18 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-import random
+import re
 import threading
-import time
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+
+# Hosts serving buckets path style: https://storage.googleapis.com/<bucket>/<object>
+GCS_PATH_HOSTS = ["storage.googleapis.com", "storage.cloud.google.com", "commondatastorage.googleapis.com"]
+# First path segments of the JSON API rather than a bucket name
+GCS_API_PATHS = ["download", "upload", "storage", "batch"]
+# Names this module tries, see https://cloud.google.com/storage/docs/buckets#naming
+BUCKET_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{1,61}[a-z0-9]$")
 
 
 class sfp_googleobjectstorage(SpiderFootPlugin):
@@ -29,8 +36,13 @@ class sfp_googleobjectstorage(SpiderFootPlugin):
         'dataSource': {
             'website': "https://cloud.google.com/storage",
             'model': "FREE_NOAUTH_UNLIMITED",
-            'favIcon': 'https://www.gstatic.com/devrel-devsite/prod/v4c1e9ea53f4457a5de1027b4eeb4608c1000a427e20261ba1771dd3fc26d5df8/cloud/images/favicons/onecloud/favicon.ico',
-            'logo': 'https://www.gstatic.com/devrel-devsite/prod/v4c1e9ea53f4457a5de1027b4eeb4608c1000a427e20261ba1771dd3fc26d5df8/cloud/images/cloud-logo.svg',
+            'references': [
+                "https://cloud.google.com/storage/docs/request-endpoints",
+                "https://cloud.google.com/storage/docs/xml-api/get-bucket-list",
+                "https://cloud.google.com/storage/docs/buckets#naming"
+            ],
+            'favIcon': 'https://www.gstatic.com/cgc/supercloud_favicon.ico',
+            'logo': 'https://www.gstatic.com/cgc/google-cloud-logo-fullcolor.svg',
             'description': "Object storage for companies of all sizes."
             "Secure, durable, and with low latency. Store any amount of data."
             "Retrieve it as often as you'd like."
@@ -72,81 +84,126 @@ class sfp_googleobjectstorage(SpiderFootPlugin):
     def producedEvents(self):
         return ["CLOUD_STORAGE_BUCKET", "CLOUD_STORAGE_BUCKET_OPEN"]
 
+    def parseListing(self, res):
+        """Interpret an anonymous XML API GET of a bucket root.
+
+        Returns:
+            int: number of objects listed, 0 for a bucket that exists but
+            cannot be listed, or None when there is no such bucket.
+        """
+        if not res or not res.get('content'):
+            return None
+
+        content = res['content']
+        code = res.get('code')
+
+        if code == "200":
+            if "<ListBucketResult" in content:
+                return content.count("<Key>")
+            return 0
+
+        # Private bucket: "Anonymous caller does not have storage.objects.list access"
+        if code == "403" and "AccessDenied" in content:
+            return 0
+
+        if "NoSuchBucket" in content:
+            self.debug(f"Not a valid bucket: {res.get('realurl')}")
+
+        return None
+
     def checkSite(self, url):
         res = self.sf.fetchUrl(url, timeout=10, useragent="SpiderFoot", noLog=True)
 
-        if not res['content']:
+        count = self.parseListing(res)
+        if count is None:
             return
 
-        if "NoSuchBucket" in res['content']:
-            self.debug(f"Not a valid bucket: {url}")
-            return
-
-        # Bucket found
-        if res['code'] in ["301", "302", "200"]:
-            # Bucket has files
-            if "ListBucketResult" in res['content']:
-                with self.lock:
-                    self.gosresults[url] = res['content'].count("<Key>")
-            else:
-                # Bucket has no files
-                with self.lock:
-                    self.gosresults[url] = 0
+        with self.lock:
+            self.gosresults[url] = count
 
     def threadSites(self, siteList):
         self.gosresults = dict()
-        running = True
-        i = 0
-        t = []
+        threads = list()
 
         for site in siteList:
             if self.checkForStop():
                 return None
 
             self.info("Spawning thread to check bucket: " + site)
-            tname = str(random.SystemRandom().randint(0, 999999999))
-            t.append(threading.Thread(name='thread_sfp_googleobjectstorage_' + tname,
-                                      target=self.checkSite, args=(site,)))
-            t[i].start()
-            i += 1
+            t = threading.Thread(name=f"thread_sfp_googleobjectstorage_{len(threads)}",
+                                 target=self.checkSite, args=(site,))
+            t.start()
+            threads.append(t)
 
         # Block until all threads are finished
-        while running:
-            found = False
-            for rt in threading.enumerate():
-                if rt.name.startswith("thread_sfp_googleobjectstorage_"):
-                    found = True
-
-            if not found:
-                running = False
-
-            time.sleep(0.25)
+        for t in threads:
+            t.join()
 
         # Return once the scanning has completed
-        return self.gosresults
+        with self.lock:
+            return dict(self.gosresults)
 
     def batchSites(self, sites):
-        i = 0
-        res = list()
-        siteList = list()
+        """Check the candidate bucket URLs in batches of _maxthreads.
 
-        for site in sites:
-            if i >= self.opts['_maxthreads']:
-                data = self.threadSites(siteList)
-                if data is None:
-                    return res
+        Returns:
+            dict: bucket URL -> number of objects listed (0 if not listable)
+        """
+        res = dict()
+        size = max(1, int(self.opts['_maxthreads']))
 
-                for ret in list(data.keys()):
-                    if data[ret]:
-                        # bucket:filecount
-                        res.append(ret + ":" + str(data[ret]))
-                i = 0
-                siteList = list()
-
-            siteList.append(site)
-            i += 1
+        for i in range(0, len(sites), size):
+            data = self.threadSites(sites[i:i + size])
+            if data is None:
+                break
+            res.update(data)
 
         return res
+
+    def linkedBucket(self, url):
+        """Find the bucket a Google Cloud Storage URL points at.
+
+        Returns:
+            tuple: (bucket as reported, URL listing the bucket) or None
+        """
+        host = self.sf.urlFQDN(url)
+        if not host:
+            return None
+
+        if host.endswith(".storage.googleapis.com"):
+            name = host[:-len(".storage.googleapis.com")]
+            # The certificate is a single-label wildcard, so dotted bucket
+            # names (www.example.com) are listed path style instead.
+            if '.' in name:
+                return host, f"https://storage.googleapis.com/{name}"
+            return host, f"https://{host}"
+
+        if host in GCS_PATH_HOSTS:
+            name = urllib.parse.urlparse(url).path.lstrip('/').split('/')[0]
+            if not name or name in GCS_API_PATHS:
+                return None
+            return f"{host}/{name}", f"https://storage.googleapis.com/{name}"
+
+        return None
+
+    def candidateNames(self, domain):
+        targets = [domain.replace('.', '')]
+        kw = self.sf.domainKeyword(domain, self.opts['_internettlds'])
+        if kw:
+            targets.append(kw)
+
+        names = list()
+        for t in targets:
+            for s in [''] + self.opts['suffixes'].split(','):
+                name = (t + s.strip()).lower()
+                if name in names or not BUCKET_NAME.match(name):
+                    continue
+                # Reserved by Google
+                if name.startswith("goog") or "google" in name:
+                    continue
+                names.append(name)
+
+        return names
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -162,39 +219,44 @@ class sfp_googleobjectstorage(SpiderFootPlugin):
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
         if eventName == "LINKED_URL_EXTERNAL":
-            if ".storage.googleapis.com" in eventData:
-                b = self.sf.urlFQDN(eventData)
-                evt = SpiderFootEvent("CLOUD_STORAGE_BUCKET", b, self.__name__, event)
+            linked = self.linkedBucket(eventData)
+            if not linked:
+                return
+
+            bucket, listUrl = linked
+            if f"bucket:{bucket}" in self.results:
+                return
+            self.results[f"bucket:{bucket}"] = True
+
+            evt = SpiderFootEvent("CLOUD_STORAGE_BUCKET", bucket, self.__name__, event)
+            self.notifyListeners(evt)
+
+            res = self.sf.fetchUrl(listUrl, timeout=10, useragent="SpiderFoot", noLog=True)
+            count = self.parseListing(res)
+            if count:
+                evt = SpiderFootEvent("CLOUD_STORAGE_BUCKET_OPEN", f"{bucket}: {count} files found.",
+                                      self.__name__, evt)
                 self.notifyListeners(evt)
             return
 
-        targets = [eventData.replace('.', '')]
-        kw = self.sf.domainKeyword(eventData, self.opts['_internettlds'])
-        if kw:
-            targets.append(kw)
+        urls = [f"https://{name}.storage.googleapis.com" for name in self.candidateNames(eventData)]
 
-        urls = list()
-        for t in targets:
-            suffixes = [''] + self.opts['suffixes'].split(',')
-            for s in suffixes:
-                if self.checkForStop():
-                    return
-
-                b = t + s + ".storage.googleapis.com"
-                url = "https://" + b
-                urls.append(url)
+        if self.checkForStop():
+            return
 
         # Batch the scans
-        ret = self.batchSites(urls)
-        for b in ret:
-            bucket = b.split(":")
-            evt = SpiderFootEvent("CLOUD_STORAGE_BUCKET", bucket[0] + ":" + bucket[1], self.__name__, event)
+        found = self.batchSites(urls)
+        for url in urls:
+            if url not in found:
+                continue
+
+            evt = SpiderFootEvent("CLOUD_STORAGE_BUCKET", url, self.__name__, event)
             self.notifyListeners(evt)
-            if bucket[2] != "0":
-                bucketname = bucket[1].replace("//", "")
-                evt = SpiderFootEvent("CLOUD_STORAGE_BUCKET_OPEN", bucketname + ": " + bucket[2] + " files found.",
+
+            if found[url] > 0:
+                bucketname = url.replace("https://", "")
+                evt = SpiderFootEvent("CLOUD_STORAGE_BUCKET_OPEN", f"{bucketname}: {found[url]} files found.",
                                       self.__name__, evt)
                 self.notifyListeners(evt)
-
 
 # End of sfp_googleobjectstorage class

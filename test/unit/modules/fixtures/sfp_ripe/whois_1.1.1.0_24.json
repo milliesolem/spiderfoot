@@ -1,0 +1,182 @@
+{
+ "messages": [],
+ "version": "4.1",
+ "data_call_name": "whois",
+ "data_call_status": "supported",
+ "status": "ok",
+ "status_code": 200,
+ "time": "2026-11-29T06:21:00.781035",
+ "data": {
+  "records": [
+   [
+    {
+     "key": "inetnum",
+     "value": "1.1.1.0/24",
+     "comment": null,
+     "details_link": "https://stat.ripe.net/1.1.1.0/24"
+    },
+    {
+     "key": "netname",
+     "value": "APNIC-LABS",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "descr",
+     "value": "APNIC and Cloudflare DNS Resolver project",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "descr",
+     "value": "Routed globally by AS13335/Cloudflare",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "descr",
+     "value": "Research prefix for APNIC Labs",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "country",
+     "value": "AU",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "org",
+     "value": "ORG-ARAD1-AP",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "admin-c",
+     "value": "AIC3-AP",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "tech-c",
+     "value": "AIC3-AP",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "abuse-c",
+     "value": "AA1412-AP",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "status",
+     "value": "ASSIGNED PORTABLE",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "mnt-by",
+     "value": "APNIC-HM",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "mnt-routes",
+     "value": "MAINT-APNICRANDNET",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "mnt-irt",
+     "value": "IRT-APNICRANDNET-AU",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "mnt-lower",
+     "value": "MAINT-APNICRANDNET",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "source",
+     "value": "APNIC",
+     "comment": null,
+     "details_link": null
+    }
+   ]
+  ],
+  "irr_records": [
+   [
+    {
+     "key": "route",
+     "value": "1.1.1.0/24",
+     "comment": null,
+     "details_link": "https://stat.ripe.net/1.1.1.0/24"
+    },
+    {
+     "key": "descr",
+     "value": "QRATOR via EMIX",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "origin",
+     "value": "13335",
+     "comment": null,
+     "details_link": "https://stat.ripe.net/AS13335"
+    },
+    {
+     "key": "mnt-by",
+     "value": "MAINT-AS8966",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "source",
+     "value": "RADB",
+     "comment": null,
+     "details_link": null
+    }
+   ],
+   [
+    {
+     "key": "route",
+     "value": "1.1.1.0/24",
+     "comment": null,
+     "details_link": "https://stat.ripe.net/1.1.1.0/24"
+    },
+    {
+     "key": "origin",
+     "value": "13335",
+     "comment": null,
+     "details_link": "https://stat.ripe.net/AS13335"
+    },
+    {
+     "key": "descr",
+     "value": "APNIC Research and Development",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "mnt-by",
+     "value": "MAINT-APNICRANDNET",
+     "comment": null,
+     "details_link": null
+    },
+    {
+     "key": "source",
+     "value": "APNIC",
+     "comment": null,
+     "details_link": null
+    }
+   ]
+  ],
+  "authorities": [
+   "apnic"
+  ],
+  "resource": "1.1.1.0/24",
+  "query_time": "2026-11-29T06:21:00"
+ }
+}

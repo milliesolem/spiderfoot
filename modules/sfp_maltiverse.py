@@ -12,7 +12,8 @@
 # -------------------------------------------------------------------------------
 
 import json
-from datetime import datetime
+import time
+from datetime import datetime, timezone
 
 from netaddr import IPNetwork
 
@@ -24,15 +25,20 @@ class sfp_maltiverse(SpiderFootPlugin):
     meta = {
         'name': "Maltiverse",
         'summary': "Obtain information about any malicious activities involving IP addresses",
-        'flags': [],
+        'flags': ["apikey-optional"],
         'useCases': ["Investigate", "Passive"],
         'categories': ["Reputation Systems"],
         'dataSource': {
             'website': "https://maltiverse.com",
-            'model': "FREE_NOAUTH_UNLIMITED",
+            'model': "FREE_NOAUTH_LIMITED",
             'references': [
                 "https://maltiverse.com/faq",
                 "https://app.swaggerhub.com/apis-docs/maltiverse/api/1.0.0-oas3"
+            ],
+            'apiKeyInstructions': [
+                "An API key is optional: without one the API allows 20 lookups a day per IP address",
+                "Visit https://maltiverse.com/ and sign up for a free account",
+                "Open your profile page and copy the API key (a JWT)",
             ],
             'favIcon': "https://maltiverse.com/favicon.ico",
             'logo': "https://maltiverse.com/assets/images/logo/logo.png",
@@ -43,6 +49,7 @@ class sfp_maltiverse(SpiderFootPlugin):
     }
 
     opts = {
+        'api_key': '',
         'checkaffiliates': True,
         'subnetlookup': False,
         'netblocklookup': True,
@@ -53,9 +60,10 @@ class sfp_maltiverse(SpiderFootPlugin):
 
     # Option descriptions. Delete any options not applicable to this module.
     optdescs = {
+        'api_key': "Optional Maltiverse API key. Raises the daily lookup limit.",
         'checkaffiliates': "Check affiliates?",
         'subnetlookup': "Look up all IPs on subnets which your target is a part of?",
-        'netblocklookup': "Look up all IPs on netblocks deemed to be owned by your target for possible blacklisted hosts on the same target subdomain/domain?",
+        'netblocklookup': "Look up all IPs on netblocks deemed to be owned by your target for possible blacklisted hosts on the same target subdomain/domain? Each IP is one lookup; without an API key Maltiverse allows 20 a day.",
         'maxnetblock': "If looking up owned netblocks, the maximum netblock size to look up all IPs within (CIDR value, 24 = /24, 16 = /16, etc.)",
         'maxsubnet': "If looking up subnets, the maximum subnet size to look up all the IPs within (CIDR value, 24 = /24, 16 = /16, etc.)",
         "age_limit_days": "Ignore any records older than this many days. 0 = unlimited.",
@@ -67,6 +75,7 @@ class sfp_maltiverse(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -79,16 +88,18 @@ class sfp_maltiverse(SpiderFootPlugin):
 
     # What events this module produces
     def producedEvents(self):
-        return ["IP_ADDRESS", "MALICIOUS_IPADDR", "RAW_RIR_DATA",
+        return ["IP_ADDRESS", "AFFILIATE_IPADDR", "MALICIOUS_IPADDR", "RAW_RIR_DATA",
                 "MALICIOUS_AFFILIATE_IPADDR"]
 
     # Check whether the IP Address is malicious using Maltiverse API
     # https://app.swaggerhub.com/apis-docs/maltiverse/api/1.0.0-oas3#/IPv4/getIP
     def queryIPAddress(self, qry):
-
         headers = {
             'Accept': "application/json",
         }
+
+        if self.opts['api_key']:
+            headers['Authorization'] = f"Bearer {self.opts['api_key']}"
 
         res = self.sf.fetchUrl(
             'https://api.maltiverse.com/ip/' + str(qry),
@@ -97,25 +108,42 @@ class sfp_maltiverse(SpiderFootPlugin):
             useragent=self.opts['_useragent']
         )
 
+        # 400 is returned for addresses that are not public, e.g. 192.0.2.1.
         if res['code'] == "400":
-            self.error("Bad request. " + qry + " is not a valid IP Address")
+            self.debug(f"Bad request. {qry} is not a valid public IP address")
+            return None
+
+        if res['code'] == "401":
+            self.error("Maltiverse rejected the API key.")
+            self.errorState = True
+            return None
+
+        if res['code'] == "429":
+            self.error("You have exceeded the Maltiverse daily lookup limit; set an API key to raise it.")
+            self.errorState = True
             return None
 
         if res['code'] == "404":
-            self.error("API endpoint not found")
+            self.debug(f"No information found from Maltiverse for {qry}")
             return None
 
         if res['code'] != "200":
-            self.debug("No information found from Maltiverse for IP Address")
+            self.error(f"Unexpected HTTP response code {res['code']} from Maltiverse.")
+            return None
+
+        if not res['content']:
             return None
 
         try:
-            # Maltiverse returns \\n instead of \n in the response
-            data = str(res['content']).replace("\\n", " ")
-            return json.loads(data)
+            data = json.loads(res['content'])
         except Exception:
             self.error("Incorrectly formatted data received as JSON response")
             return None
+
+        if not isinstance(data, dict):
+            return None
+
+        return data
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -171,10 +199,13 @@ class sfp_maltiverse(SpiderFootPlugin):
             if self.checkForStop():
                 return
 
+            if self.errorState:
+                return
+
             data = self.queryIPAddress(addr)
 
             if data is None:
-                break
+                continue
 
             maliciousIP = data.get('ip_addr')
 
@@ -185,61 +216,71 @@ class sfp_maltiverse(SpiderFootPlugin):
                 self.error("Reported address doesn't match requested, skipping")
                 continue
 
+            # Maltiverse keeps historic sightings for well-known infrastructure
+            # (8.8.8.8 has dozens) but classifies it as "whitelist".
+            if data.get('classification') == "whitelist":
+                self.debug(f"{addr} is whitelisted by Maltiverse, skipping")
+                continue
+
             blacklistedRecords = data.get('blacklist')
 
             if blacklistedRecords is None or len(blacklistedRecords) == 0:
                 self.debug("No blacklist information found for IP")
                 continue
 
-            # Data is reported about the IP Address
-            if eventName.startswith("NETBLOCK_"):
-                ipEvt = SpiderFootEvent("IP_ADDRESS", addr, self.__name__, event)
-                self.notifyListeners(ipEvt)
-
-            if eventName.startswith("NETBLOCK_"):
-                evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, ipEvt)
-                self.notifyListeners(evt)
-            else:
-                evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)
-                self.notifyListeners(evt)
-
             maliciousIPDesc = f"Maltiverse [{maliciousIP}]\n"
+            descriptions = list()
+            now = datetime.fromtimestamp(time.time(), tz=timezone.utc)
 
             for blacklistedRecord in blacklistedRecords:
+                if not isinstance(blacklistedRecord, dict):
+                    continue
+
                 lastSeen = blacklistedRecord.get('last_seen')
                 if lastSeen is None:
                     continue
 
                 try:
-                    lastSeenDate = datetime.strptime(str(lastSeen), "%Y-%m-%d %H:%M:%S")
+                    lastSeenDate = datetime.strptime(str(lastSeen), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
                 except Exception:
                     self.error("Invalid date in JSON response, skipping")
                     continue
 
-                today = datetime.now()
-
-                difference = (today - lastSeenDate).days
-
-                if difference > int(self.opts["age_limit_days"]):
+                difference = (now - lastSeenDate).days
+                if int(self.opts["age_limit_days"]) > 0 and difference > int(self.opts["age_limit_days"]):
                     self.debug("Record found is older than age limit, skipping")
                     continue
 
-                maliciousIPDesc += " - DESCRIPTION : " + str(blacklistedRecord.get("description")) + "\n"
+                description = " - DESCRIPTION : " + str(blacklistedRecord.get("description")) + "\n"
+                if description not in descriptions:
+                    descriptions.append(description)
 
-            maliciousIPDescHash = self.sf.hashstring(maliciousIPDesc)
-
-            if maliciousIPDescHash in self.results:
+            if not descriptions:
+                self.debug(f"No recent blacklist records for {addr}")
                 continue
 
+            maliciousIPDesc += "".join(descriptions)
+
+            maliciousIPDescHash = self.sf.hashstring(maliciousIPDesc)
+            if maliciousIPDescHash in self.results:
+                continue
             self.results[maliciousIPDescHash] = True
 
+            # Data is reported about the IP Address
             if eventName.startswith("NETBLOCK_"):
-                evt = SpiderFootEvent("MALICIOUS_IPADDR", maliciousIPDesc, self.__name__, ipEvt)
-            elif eventName.startswith("AFFILIATE_"):
-                evt = SpiderFootEvent("MALICIOUS_AFFILIATE_IPADDR", maliciousIPDesc, self.__name__, event)
+                ipType = "IP_ADDRESS" if eventName == "NETBLOCK_OWNER" else "AFFILIATE_IPADDR"
+                pevent = SpiderFootEvent(ipType, addr, self.__name__, event)
+                self.notifyListeners(pevent)
             else:
-                evt = SpiderFootEvent("MALICIOUS_IPADDR", maliciousIPDesc, self.__name__, event)
+                pevent = event
 
+            evt = SpiderFootEvent("RAW_RIR_DATA", json.dumps(data), self.__name__, pevent)
+            self.notifyListeners(evt)
+
+            if eventName in ["AFFILIATE_IPADDR", "NETBLOCK_MEMBER"]:
+                evt = SpiderFootEvent("MALICIOUS_AFFILIATE_IPADDR", maliciousIPDesc, self.__name__, pevent)
+            else:
+                evt = SpiderFootEvent("MALICIOUS_IPADDR", maliciousIPDesc, self.__name__, pevent)
             self.notifyListeners(evt)
 
 # End of sfp_maltiverse class

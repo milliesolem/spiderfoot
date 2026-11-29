@@ -1,0 +1,10 @@
+id 44010
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+spiderfoot.net. IN CNAME
+;ANSWER
+;AUTHORITY
+spiderfoot.net. 1762 IN SOA ns1.digitalocean.com. hostmaster.spiderfoot.net. 0 10800 3600 604800 1800
+;ADDITIONAL

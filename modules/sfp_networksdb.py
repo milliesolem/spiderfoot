@@ -38,9 +38,10 @@ class sfp_networksdb(SpiderFootPlugin):
                 "Visit https://networksdb.io/api/order/free",
                 "Register a free account",
                 "Click on 'Generate a Free API Key'",
-                "The API key is listed under 'API Key: Free plan'"
+                "The API key is listed under 'API Key: Free plan'",
+                "Free keys are limited to 1,000 requests per month and the first page of results"
             ],
-            'favIcon': "https://networksdb.io/img/favicon/favicon-96x96.png",
+            'favIcon': "https://networksdb.io/img/favicons/favicon-32x32.png",
             'logo': "https://networksdb.io/img/logo.png",
             'description': "Our database contains information about the public IPv4 and IPv6 addresses, "
             "networks and domains owned by companies and organisations across the world "
@@ -85,8 +86,9 @@ class sfp_networksdb(SpiderFootPlugin):
 
     # What events this module produces
     def producedEvents(self):
-        return ["INTERNET_NAME", "IP_ADDRESS", "IPV6_ADDRESS", "NETBLOCK_MEMBER",
-                "CO_HOSTED_SITE", "GEOINFO", "RAW_RIR_DATA"]
+        return ["INTERNET_NAME", "DOMAIN_NAME", "IP_ADDRESS", "IPV6_ADDRESS",
+                "NETBLOCK_MEMBER", "NETBLOCKV6_MEMBER", "CO_HOSTED_SITE", "GEOINFO",
+                "PHYSICAL_COORDINATES", "RAW_RIR_DATA"]
 
     # Query IP Address Info
     # https://networksdb.io/api/docs#ipinfo
@@ -184,7 +186,7 @@ class sfp_networksdb(SpiderFootPlugin):
             'X-Api-Key': self.opts['api_key'],
             'Content-Type': 'application/x-www-form-urlencoded',
         }
-        res = self.sf.fetchUrl('https://networksdb.io/api/asn',
+        res = self.sf.fetchUrl('https://networksdb.io/api/asn-info',
                                headers=headers,
                                postData=urllib.parse.urlencode(params),
                                timeout=15,
@@ -229,7 +231,8 @@ class sfp_networksdb(SpiderFootPlugin):
             self.errorState = True
             return None
 
-        if res['code'] == '403':
+        # 403 {"error": "wrong API key"}
+        if res['code'] in ['401', '403']:
             self.error("Authentication failed")
             self.errorState = True
             return None
@@ -243,11 +246,20 @@ class sfp_networksdb(SpiderFootPlugin):
             self.error(f"Error processing JSON response from NetworksDB: {e}")
             return None
 
+        if not isinstance(data, dict):
+            self.error("Unexpected response from NetworksDB.")
+            return None
+
         if data.get('warning'):
-            self.debug("Received warning from NetworksDB: " + data.get('warning'))
+            self.debug(f"Received warning from NetworksDB: {data.get('warning')}")
 
         if data.get('error'):
-            self.error("Received error from NetworksDB: " + data.get('error'))
+            self.error(f"Received error from NetworksDB: {data.get('error')}")
+            return None
+
+        if res['code'] != '200':
+            self.error(f"Unexpected HTTP response code {res['code']} from NetworksDB.")
+            return None
 
         return data
 
@@ -275,25 +287,28 @@ class sfp_networksdb(SpiderFootPlugin):
         if eventName in ["IP_ADDRESS", "IPV6_ADDRESS"]:
             data = self.queryIpInfo(eventData)
 
-            if data is None:
+            if not data:
                 self.debug("No IP address information found for " + eventData)
             else:
                 evt = SpiderFootEvent('RAW_RIR_DATA', str(data), self.__name__, event)
                 self.notifyListeners(evt)
 
                 network = data.get('network')
-                if network:
+                if isinstance(network, dict):
                     cidr = network.get('cidr')
-                    if cidr and cidr != 'N/A' and self.sf.validIpNetwork(cidr):
+                    if isinstance(cidr, str) and cidr != 'N/A' and self.sf.validIpNetwork(cidr):
                         if ":" in cidr:
                             evt = SpiderFootEvent('NETBLOCKV6_MEMBER', cidr, self.__name__, event)
                         else:
                             evt = SpiderFootEvent('NETBLOCK_MEMBER', cidr, self.__name__, event)
                         self.notifyListeners(evt)
 
+            if self.errorState:
+                return
+
             data = self.queryIpGeo(eventData)
 
-            if data is None:
+            if not data:
                 self.debug("No IP geolocation information found for " + eventData)
             else:
                 evt = SpiderFootEvent('RAW_RIR_DATA', str(data), self.__name__, event)
@@ -304,23 +319,34 @@ class sfp_networksdb(SpiderFootPlugin):
                     evt = SpiderFootEvent('GEOINFO', location, self.__name__, event)
                     self.notifyListeners(evt)
 
+                latitude = data.get('latitude')
+                longitude = data.get('longitude')
+                if latitude is not None and longitude is not None:
+                    evt = SpiderFootEvent('PHYSICAL_COORDINATES', f"{latitude}, {longitude}", self.__name__, event)
+                    self.notifyListeners(evt)
+
+            if self.errorState:
+                return
+
             data = self.queryReverseDns(eventData)
 
             cohosts = list()
 
-            if data is None:
+            if data is None or not data.get('results') or not isinstance(data.get('results'), list):
                 self.debug("No reverse DNS results for " + eventData)
             else:
                 evt = SpiderFootEvent('RAW_RIR_DATA', str(data), self.__name__, event)
                 self.notifyListeners(evt)
 
-                results = data.get('results')
-                if results:
-                    for domain in results:
-                        cohosts.append(domain)
+                for domain in data.get('results'):
+                    if isinstance(domain, str) and domain:
+                        cohosts.append(domain.lower().rstrip('.'))
 
-            for co in set(cohosts):
+            for co in sorted(set(cohosts)):
                 if self.checkForStop():
+                    return
+
+                if self.errorState:
                     return
 
                 if co in self.results:
@@ -344,23 +370,26 @@ class sfp_networksdb(SpiderFootPlugin):
                     self.notifyListeners(evt)
                     self.cohostcount += 1
 
+        if self.errorState:
+            return
+
         if eventName in ["INTERNET_NAME", "DOMAIN_NAME"]:
             data = self.queryForwardDns(eventData)
 
-            if data is None:
+            if not data:
                 self.debug("No forward DNS results for " + eventData)
                 return
 
             res = data.get('results')
 
-            if not res:
+            if not res or not isinstance(res, list):
                 self.debug("No forward DNS results for " + eventData)
                 return
 
             evt = SpiderFootEvent('RAW_RIR_DATA', str(res), self.__name__, event)
             self.notifyListeners(evt)
 
-            for ip in res:
+            for ip in sorted(set(r for r in res if isinstance(r, str)), key=res.index):
                 if self.sf.validIP(ip):
                     evt = SpiderFootEvent('IP_ADDRESS', ip, self.__name__, event)
                     self.notifyListeners(evt)

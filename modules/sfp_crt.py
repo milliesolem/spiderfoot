@@ -53,6 +53,10 @@ class sfp_crt(SpiderFootPlugin):
     cert_ids = None
     errorState = False
 
+    # Retries for transient gateway errors from crt.sh
+    retries = 2
+    searchTimeout = 75
+
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.errorState = False
@@ -82,13 +86,29 @@ class sfp_crt(SpiderFootPlugin):
             'output': 'json'
         }
 
-        res = self.sf.fetchUrl(
-            "https://crt.sh/?" + urllib.parse.urlencode(params),
-            timeout=30,
-            useragent=self.opts['_useragent']
-        )
+        url = "https://crt.sh/?" + urllib.parse.urlencode(params)
 
-        time.sleep(0.5)
+        res = None
+        for attempt in range(self.retries + 1):
+            # Wildcard searches on busy domains regularly take 20+ seconds.
+            # crt.sh's own gateway gives up after 60 seconds with a 502; wait
+            # a little longer so that 502 arrives and is retried below,
+            # instead of a client timeout that would disable the module.
+            res = self.sf.fetchUrl(
+                url,
+                timeout=self.searchTimeout,
+                useragent=self.opts['_useragent']
+            )
+
+            time.sleep(0.5)
+
+            # crt.sh is often overloaded and answers with a gateway error that clears up shortly
+            if res and res['code'] in ['502', '503', '504'] and attempt < self.retries:
+                self.debug(f"crt.sh returned HTTP {res['code']}, retrying ({attempt + 1}/{self.retries})")
+                time.sleep(5 * (attempt + 1))
+                continue
+
+            break
 
         return self.parseApiResponse(res)
 
@@ -152,7 +172,11 @@ class sfp_crt(SpiderFootPlugin):
         certs = list()
 
         # Extract all domains and certificate IDs from each certificate
+        serials = set()
         for cert_info in data:
+            if not isinstance(cert_info, dict):
+                continue
+
             cert_id = cert_info.get('id')
 
             if not cert_id:
@@ -163,8 +187,13 @@ class sfp_crt(SpiderFootPlugin):
 
             self.cert_ids[cert_id] = True
 
-            if self.opts['fetchcerts']:
+            # crt.sh lists the precertificate and the final certificate of an
+            # issuance separately, with the same serial number: fetch only one.
+            serial = cert_info.get('serial_number')
+            if self.opts['fetchcerts'] and not (serial and serial in serials):
                 certs.append(cert_id)
+            if serial:
+                serials.add(serial)
 
             domain = cert_info.get('name_value')
 
@@ -200,14 +229,26 @@ class sfp_crt(SpiderFootPlugin):
 
             time.sleep(0.5)
 
+            if res and res['code'] == '429':
+                self.error("You are being rate-limited by crt.sh")
+                self.errorState = True
+                break
+
             if not res or not res['content']:
                 self.error(f"Error retrieving certificate with ID {cert_id}. No response from crt.sh")
+                continue
+
+            if res['code'] != '200':
+                self.debug(f"Error retrieving certificate with ID {cert_id}: HTTP {res['code']}")
                 continue
 
             try:
                 cert = self.sf.parseCert(str(res['content']))
             except Exception as e:
                 self.info(f"Error parsing certificate: {e}")
+                continue
+
+            if not cert:
                 continue
 
             cert_text = cert.get('text')

@@ -1,11 +1,14 @@
 # test_spiderfootdb.py
-import pytest
+import os
+import re
+import shutil
+import tempfile
+import time
 import unittest
 
 from spiderfoot import SpiderFootDb, SpiderFootEvent
 
 
-@pytest.mark.usefixtures
 class TestSpiderFootDb(unittest.TestCase):
     """
     Test SpiderFootDb
@@ -44,14 +47,42 @@ class TestSpiderFootDb(unittest.TestCase):
         sfdb = SpiderFootDb(self.default_options, False)
         self.assertIsInstance(sfdb, SpiderFootDb)
 
-    @unittest.skip("todo")
     def test_create_should_create_database_schema(self):
         """
         Test create(self)
         """
-        sfdb = SpiderFootDb(self.default_options, False)
+        folder = tempfile.mkdtemp(prefix="sfdb-create-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        sfdb = SpiderFootDb({'__database': os.path.join(folder, "fresh.db")})
+        self.addCleanup(sfdb.close)
+
+        def schema():
+            return set(sfdb.dbh.execute("SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchall())
+
+        def event_types():
+            return sorted(row[0] for row in sfdb.dbh.execute("SELECT event FROM tbl_event_types").fetchall())
+
+        # every table and index of createSchemaQueries, and every event type, in WAL mode
+        expected = {(kind.lower(), name) for query in SpiderFootDb.createSchemaQueries
+                    for kind, name in re.findall(r"CREATE (TABLE|INDEX) (\w+)", query)}
+        self.assertEqual(len(expected), len([q for q in SpiderFootDb.createSchemaQueries if q.startswith("CREATE")]))
+        self.assertEqual(schema(), expected)
+        self.assertEqual(sfdb.dbh.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+        self.assertEqual(event_types(), sorted(row[0] for row in SpiderFootDb.eventDetails))
+
+        # a schema that is there already is not created twice
+        with self.assertRaises(IOError):
+            sfdb.create()
+
+        # on an empty database it creates all of it
+        for kind, name in schema():
+            if kind == "table":
+                sfdb.dbh.execute(f"DROP TABLE {name}")
+        sfdb.conn.commit()
+        self.assertEqual(schema(), set())
         sfdb.create()
-        self.assertEqual('TBD', 'TBD')
+        self.assertEqual(schema(), expected)
+        self.assertEqual(event_types(), sorted(row[0] for row in SpiderFootDb.eventDetails))
 
     def test_close_should_close_database_connection(self):
         """
@@ -76,6 +107,26 @@ class TestSpiderFootDb(unittest.TestCase):
         search_results = sfdb.search(criteria, False)
         self.assertIsInstance(search_results, list)
         self.assertFalse(search_results)
+
+    def test_search_by_regex_works_on_the_connection_that_creates_the_database(self):
+        """Regression: REGEXP was only registered on connections that found an
+        existing schema, so the first SpiderFootDb on a brand-new database file
+        failed every regex search with 'no such function: REGEXP'."""
+        folder = tempfile.mkdtemp(prefix="sfdb-regexp-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "fresh.db")
+        self.assertFalse(os.path.exists(path))
+
+        sfdb = SpiderFootDb({'__database': path}, init=True)
+        self.addCleanup(sfdb.close)
+        sfdb.scanInstanceCreate("fresh scan", "fresh", "spiderfoot.net")
+        root = SpiderFootEvent("ROOT", "spiderfoot.net", "", None)
+        sfdb.scanEventStore("fresh scan", root)
+        sfdb.scanEventStore("fresh scan", SpiderFootEvent("INTERNET_NAME", "www.spiderfoot.net", "sfp_test", root))
+
+        rows = sfdb.search({'scan_id': "fresh scan", 'regex': r"^www\.spider"})
+        self.assertEqual([row[1] for row in rows], ["www.spiderfoot.net"])
+        self.assertEqual(sfdb.search({'scan_id': "fresh scan", 'regex': r"^nomatch"}), [])
 
     def test_search_argument_criteria_of_invalid_type_should_raise_TypeError(self):
         """
@@ -143,9 +194,17 @@ class TestSpiderFootDb(unittest.TestCase):
         Test scanLogEvent(self, instanceId, classification, message, component=None)
         """
         sfdb = SpiderFootDb(self.default_options, False)
-        sfdb.scanLogEvent("", "", "", None)
+        instance_id = "scanLogEvent test instance"
+        sfdb.scanInstanceCreate(instance_id, "log test", "spiderfoot.net")
+        self.addCleanup(sfdb.scanInstanceDelete, instance_id)
 
-        self.assertEqual('TBD', 'TBD')
+        sfdb.scanLogEvent(instance_id, "INFO", "example log message", None)
+        sfdb.scanLogEvent(instance_id, "ERROR", "example error message", "sfp_example")
+
+        logs = sfdb.scanLogs(instance_id)
+        # generated, component, type, message, rowid (newest first); a missing component is "SpiderFoot"
+        self.assertCountEqual([(row[1], row[2], row[3]) for row in logs],
+                              [("SpiderFoot", "INFO", "example log message"), ("sfp_example", "ERROR", "example error message")])
 
     def test_scanLogEvent_argument_instanceId_of_invalid_type_should_raise_TypeError(self):
         """
@@ -185,42 +244,42 @@ class TestSpiderFootDb(unittest.TestCase):
                 with self.assertRaises(TypeError):
                     sfdb.scanLogEvent(instance_id, "", invalid_type)
 
-    @unittest.skip("todo")
     def test_scanInstanceCreate_should_create_a_scan_instance(self):
         """
         Test scanInstanceCreate(self, instanceId, scanName, scanTarget)
         """
         sfdb = SpiderFootDb(self.default_options, False)
 
-        instance_id = "example instance id"
-        scan_name = "example scan name"
+        instance_id = "scanInstanceCreate test instance"
+        scan_name = "example scan name <b> & 'quote'"
         scan_target = "example scan target"
 
+        self.assertIsNone(sfdb.scanInstanceGet(instance_id))
         sfdb.scanInstanceCreate(instance_id, scan_name, scan_target)
+        self.addCleanup(sfdb.scanInstanceDelete, instance_id)
 
-        self.assertEqual('TBD', 'TBD')
+        # name, target, created, started, ended (in seconds), status: created now, not started yet
+        name, target, created, started, ended, status = sfdb.scanInstanceGet(instance_id)
+        self.assertEqual((name, target, started, ended, status), (scan_name, scan_target, 0, 0, "CREATED"))
+        self.assertAlmostEqual(created, time.time(), delta=120)
+        self.assertIn(instance_id, [row[0] for row in sfdb.scanInstanceList()])
 
-    @unittest.skip("todo")
     def test_scanInstanceCreate_argument_instanceId_already_exists_should_halt_and_catch_fire(self):
         """
         Test scanInstanceCreate(self, instanceId, scanName, scanTarget)
         """
         sfdb = SpiderFootDb(self.default_options, False)
 
-        instance_id = "example instance id"
-        scan_name = "example scan name"
-        scan_target = "example scan target"
-
-        sfdb.scanInstanceCreate(instance_id, scan_name, scan_target)
-
-        instance_id = "example instance id"
-        scan_name = "example scan name"
-        scan_target = "example scan target"
+        instance_id = "scanInstanceCreate duplicate instance"
+        sfdb.scanInstanceCreate(instance_id, "first scan", "spiderfoot.net")
+        self.addCleanup(sfdb.scanInstanceDelete, instance_id)
 
         with self.assertRaises(IOError):
-            sfdb.scanInstanceCreate(instance_id, scan_name, scan_target)
+            sfdb.scanInstanceCreate(instance_id, "second scan", "example.com")
 
-        self.assertEqual('TBD', 'TBD')
+        # the scan that was there is left as it was
+        self.assertEqual(sfdb.scanInstanceGet(instance_id)[:2], ("first scan", "spiderfoot.net"))
+        self.assertEqual([row[0] for row in sfdb.scanInstanceList()].count(instance_id), 1)
 
     def test_scanInstanceCreate_argument_instanceId_of_invalid_type_should_raise_TypeError(self):
         """
@@ -271,8 +330,16 @@ class TestSpiderFootDb(unittest.TestCase):
         sfdb = SpiderFootDb(self.default_options, False)
 
         scan_instance = 'example scan instance'
-        sfdb.scanInstanceSet(scan_instance, None, None, None)
-        self.assertEqual('TBD', 'TBD')
+        # no such scan: nothing to update
+        self.assertFalse(sfdb.scanInstanceSet(scan_instance, None, None, None))
+
+        sfdb.scanInstanceCreate(scan_instance, "set test", "spiderfoot.net")
+        self.addCleanup(sfdb.scanInstanceDelete, scan_instance)
+        self.assertTrue(sfdb.scanInstanceSet(scan_instance, started="2000000", status="RUNNING"))
+        self.assertTrue(sfdb.scanInstanceSet(scan_instance, ended="5000000", status="FINISHED"))
+        # name, target, created, started, ended (stored in ms, read in s), status
+        row = sfdb.scanInstanceGet(scan_instance)
+        self.assertEqual((row[0], row[1], row[3], row[4], row[5]), ("set test", "spiderfoot.net", 2000, 5000, "FINISHED"))
 
     def test_scanInstanceSet_argument_instanceId_of_invalid_type_should_raise_TypeError(self):
         """
@@ -467,7 +534,24 @@ class TestSpiderFootDb(unittest.TestCase):
         scan_logs = sfdb.scanLogs(instance_id, None, None, None)
         self.assertIsInstance(scan_logs, list)
 
-        self.assertEqual('TBD', 'TBD')
+        instance_id = "scanLogs test instance"
+        sfdb.scanInstanceCreate(instance_id, "logs", "spiderfoot.net")
+        self.addCleanup(sfdb.scanInstanceDelete, instance_id)
+        sfdb.scanLogEvents([(instance_id, "INFO", "first", "sfp_one", 1000.0),
+                            (instance_id, "ERROR", "second", None, 1001.0),
+                            (instance_id, "DEBUG", "third", "sfp_two", 1002.0)])
+
+        # generated (ms), component, type, message, rowid; newest first unless reversed
+        logs = sfdb.scanLogs(instance_id)
+        self.assertEqual([row[1:4] for row in logs],
+                         [("sfp_two", "DEBUG", "third"), ("SpiderFoot", "ERROR", "second"), ("sfp_one", "INFO", "first")])
+        self.assertEqual([row[0] for row in logs], [1002000.0, 1001000.0, 1000000.0])
+        self.assertEqual([row[3] for row in sfdb.scanLogs(instance_id, reverse=True)], ["first", "second", "third"])
+        self.assertEqual([row[3] for row in sfdb.scanLogs(instance_id, limit=2)], ["third", "second"])
+        # the lines after a row ID, as the log view polls for new ones
+        first_rowid = sfdb.scanLogs(instance_id, reverse=True)[0][4]
+        self.assertEqual([row[3] for row in sfdb.scanLogs(instance_id, None, first_rowid, True)], ["second", "third"])
+        self.assertEqual(sfdb.scanLogs("scanLogs no such instance"), [])
 
     def test_scanLogs_argument_instanceId_of_invalid_type_should_raise_TypeError(self):
         """
@@ -512,9 +596,18 @@ class TestSpiderFootDb(unittest.TestCase):
         """
         sfdb = SpiderFootDb(self.default_options, False)
         instance_id = "example instance id"
-        sfdb.scanInstanceDelete(instance_id)
+        # deleting a scan that does not exist is not an error
+        self.assertTrue(sfdb.scanInstanceDelete(instance_id))
 
-        self.assertEqual('TBD', 'TBD')
+        sfdb.scanInstanceCreate(instance_id, "delete test", "spiderfoot.net")
+        sfdb.scanConfigSet(instance_id, {"_modulesenabled": "sfp__stor_db"})
+        sfdb.scanLogEvent(instance_id, "INFO", "about to be deleted", None)
+        self.assertIsNotNone(sfdb.scanInstanceGet(instance_id))
+
+        self.assertTrue(sfdb.scanInstanceDelete(instance_id))
+        self.assertIsNone(sfdb.scanInstanceGet(instance_id))
+        self.assertEqual(sfdb.scanConfigGet(instance_id), {})
+        self.assertEqual(sfdb.scanLogs(instance_id), [])
 
     def test_scanInstanceDelete_argument_instanceId_of_invalid_type_should_raise_TypeError(self):
         """
@@ -528,24 +621,34 @@ class TestSpiderFootDb(unittest.TestCase):
                 with self.assertRaises(TypeError):
                     sfdb.scanInstanceDelete(invalid_type)
 
-    @unittest.skip("todo")
     def test_scanResultsUpdateFP(self):
         """
         Test scanResultsUpdateFP(self, instanceId, resultHashes, fpFlag)
         """
         sfdb = SpiderFootDb(self.default_options, False)
 
-        instance_id = "example instance id"
-        scan_name = "example scan name"
-        scan_target = "example scan target"
+        root = SpiderFootEvent("ROOT", "spiderfoot.net", "", None)
+        host = SpiderFootEvent("INTERNET_NAME", "www.spiderfoot.net", "sfp_dnsresolve", root)
+        other = SpiderFootEvent("INTERNET_NAME", "mail.spiderfoot.net", "sfp_dnsresolve", root)
+        # the same results in two scans: only the scan named is changed
+        for instance_id in ("scanResultsUpdateFP test instance", "scanResultsUpdateFP other instance"):
+            sfdb.scanInstanceCreate(instance_id, "fp", "spiderfoot.net")
+            self.addCleanup(sfdb.scanInstanceDelete, instance_id)
+            for event in (root, host, other):
+                sfdb.scanEventStore(instance_id, event)
 
-        sfdb.scanInstanceCreate(instance_id, scan_name, scan_target)
+        def flags(instance_id):
+            return {row[1]: row[13] for row in sfdb.scanResultEvent(instance_id, "INTERNET_NAME")}
 
-        result_hashes = None
-        fp_flag = None
-        sfdb.scanResultsUpdateFP(instance_id, result_hashes, fp_flag)
+        instance_id = "scanResultsUpdateFP test instance"
+        self.assertTrue(sfdb.scanResultsUpdateFP(instance_id, [host.hash, "no such hash"], 1))
+        self.assertEqual(flags(instance_id), {"www.spiderfoot.net": 1, "mail.spiderfoot.net": 0})
+        self.assertEqual(flags("scanResultsUpdateFP other instance"), {"www.spiderfoot.net": 0, "mail.spiderfoot.net": 0})
 
-        self.assertEqual('TBD', 'TBD')
+        self.assertTrue(sfdb.scanResultsUpdateFP(instance_id, [host.hash], 0))
+        self.assertEqual(flags(instance_id), {"www.spiderfoot.net": 0, "mail.spiderfoot.net": 0})
+        self.assertTrue(sfdb.scanResultsUpdateFP(instance_id, [], 1))
+        self.assertEqual(flags(instance_id), {"www.spiderfoot.net": 0, "mail.spiderfoot.net": 0})
 
     def test_scanResultsUpdateFP_argument_instanceId_of_invalid_type_should_raise_TypeError(self):
         """
@@ -587,8 +690,16 @@ class TestSpiderFootDb(unittest.TestCase):
         config = sfdb.configGet()
         self.assertIsInstance(config, dict)
         self.assertIn('example', config)
+        self.addCleanup(sfdb.configClear)
+        self.assertEqual(config['example'], 'example non-default config opt')
 
-        self.assertEqual('TBD', 'TBD')
+        # a module's option is stored under the module's scope; saving again replaces a value
+        self.assertTrue(sfdb.configSet({'sfp_example:api_key': 'KEY-123', 'example': 'changed'}))
+        config = sfdb.configGet()
+        self.assertEqual((config['example'], config['sfp_example:api_key']), ('changed', 'KEY-123'))
+        rows = sfdb.dbh.execute("SELECT scope, opt, val FROM tbl_config WHERE opt IN ('example', 'api_key') "
+                                "ORDER BY scope").fetchall()
+        self.assertEqual(rows, [('GLOBAL', 'example', 'changed'), ('sfp_example', 'api_key', 'KEY-123')])
 
     def test_configSet_argument_optmap_of_invalid_type_should_raise_TypeError(self):
         """
@@ -1083,6 +1194,24 @@ class TestSpiderFootDb(unittest.TestCase):
                 with self.assertRaises(TypeError):
                     sfdb.scanResultHistory(invalid_type)
 
+    def _element_tree(self, sfdb, instance_id):
+        """A scan whose results form a tree: ROOT > www > (.1 > /25, .2 > /25 #2), ROOT > mail."""
+        sfdb.scanInstanceCreate(instance_id, "tree", "example.com")
+        self.addCleanup(sfdb.scanInstanceDelete, instance_id)
+        root = SpiderFootEvent("ROOT", "example.com", "", None)
+        host = SpiderFootEvent("INTERNET_NAME", "www.example.com", "sfp_dnsresolve", root)
+        first = SpiderFootEvent("IP_ADDRESS", "192.0.2.1", "sfp_dnsresolve", host)
+        second = SpiderFootEvent("IP_ADDRESS", "192.0.2.2", "sfp_dnsresolve", host)
+        block = SpiderFootEvent("NETBLOCK_MEMBER", "192.0.2.0/25", "sfp_whois", first)
+        block2 = SpiderFootEvent("NETBLOCK_MEMBER", "192.0.2.128/25", "sfp_whois", second)
+        mail = SpiderFootEvent("INTERNET_NAME", "mail.example.com", "sfp_dnsresolve", root)
+        events = (root, host, first, second, block, block2, mail)
+        for event in events:
+            sfdb.scanEventStore(instance_id, event)
+        tree = {event.data: event for event in events}
+        names = {event.hash: event.data for event in events}
+        return tree, names
+
     def test_scanElementSourcesDirect_should_return_a_list(self):
         """
         Test scanElementSourcesDirect(self, instanceId, elementIdList)
@@ -1094,7 +1223,21 @@ class TestSpiderFootDb(unittest.TestCase):
         scan_element_sources_direct = sfdb.scanElementSourcesDirect(instance_id, element_id_list)
         self.assertIsInstance(scan_element_sources_direct, list)
 
-        self.assertEqual('TBD', 'TBD')
+        instance_id = "scanElementSourcesDirect test instance"
+        tree, names = self._element_tree(sfdb, instance_id)
+        rows = sfdb.scanElementSourcesDirect(instance_id, [tree["192.0.2.1"].hash, tree["192.0.2.0/25"].hash])
+        # the elements asked for, each with its source: data, source data, module, type, hash, source hash,
+        # then the source's type, module and entity type
+        self.assertCountEqual([(row[1], row[2], row[3], row[4], names[row[8]], names[row[9]], row[15], row[16], row[17])
+                               for row in rows],
+                              [("192.0.2.1", "www.example.com", "sfp_dnsresolve", "IP_ADDRESS", "192.0.2.1",
+                                "www.example.com", "INTERNET_NAME", "sfp_dnsresolve", "ENTITY"),
+                               ("192.0.2.0/25", "192.0.2.1", "sfp_whois", "NETBLOCK_MEMBER", "192.0.2.0/25",
+                                "192.0.2.1", "IP_ADDRESS", "sfp_dnsresolve", "ENTITY")])
+        # IDs that are no hashes are left out of the query, which they would
+        # otherwise close: "x') OR ('1'='1" makes it match every element
+        self.assertEqual(sfdb.scanElementSourcesDirect(instance_id, ["x') OR ('1'='1", "x' OR '1'='1", "", None]), [])
+        self.assertEqual(len(sfdb.scanElementSourcesDirect(instance_id, ["x') OR ('1'='1", tree["192.0.2.1"].hash])), 1)
 
     def test_scanElementSourcesDirect_argument_instanceId_of_invalid_type_should_raise_TypeError(self):
         """
@@ -1132,7 +1275,16 @@ class TestSpiderFootDb(unittest.TestCase):
         scan_element_children_direct = sfdb.scanElementChildrenDirect(instance_id, list())
         self.assertIsInstance(scan_element_children_direct, list)
 
-        self.assertEqual('TBD', 'TBD')
+        instance_id = "scanElementChildrenDirect test instance"
+        tree, names = self._element_tree(sfdb, instance_id)
+        # only the direct children, with the parent as their source
+        rows = sfdb.scanElementChildrenDirect(instance_id, [tree["www.example.com"].hash])
+        self.assertCountEqual([(row[1], row[2], names[row[9]]) for row in rows],
+                              [("192.0.2.1", "www.example.com", "www.example.com"),
+                               ("192.0.2.2", "www.example.com", "www.example.com")])
+        rows = sfdb.scanElementChildrenDirect(instance_id, [tree["192.0.2.1"].hash, tree["mail.example.com"].hash])
+        self.assertEqual([row[1] for row in rows], ["192.0.2.0/25"])
+        self.assertEqual(sfdb.scanElementChildrenDirect(instance_id, ["x') OR ('1'='1", "x' OR '1'='1", "", None]), [])
 
     def test_scanElementChildrenDirect_argument_instanceId_of_invalid_type_should_raise_TypeError(self):
         """
@@ -1171,7 +1323,18 @@ class TestSpiderFootDb(unittest.TestCase):
         scan_element_sources_all = sfdb.scanElementSourcesAll(instance_id, child_data)
         self.assertIsInstance(scan_element_sources_all, list)
 
-        self.assertEqual('TBD', 'TBD')
+        instance_id = "scanElementSourcesAll test instance"
+        tree, names = self._element_tree(sfdb, instance_id)
+        # from the leaves (rows as scanResultEvent returns them) up to ROOT: [hash -> row, parent hash -> child hashes]
+        leaves = sfdb.scanResultEvent(instance_id, "NETBLOCK_MEMBER")
+        datamap, pc = sfdb.scanElementSourcesAll(instance_id, leaves)
+        self.assertEqual(sorted(names[h] for h in datamap),
+                         sorted(["192.0.2.0/25", "192.0.2.128/25", "192.0.2.1", "192.0.2.2", "www.example.com", "example.com"]))
+        self.assertEqual(datamap[tree["192.0.2.1"].hash][1], "192.0.2.1")
+        self.assertEqual({names[parent]: sorted(names[c] for c in children) for parent, children in pc.items()},
+                         {"192.0.2.1": ["192.0.2.0/25"], "192.0.2.2": ["192.0.2.128/25"],
+                          "www.example.com": ["192.0.2.1", "192.0.2.2"], "example.com": ["www.example.com"]})
+        self.assertNotIn(tree["mail.example.com"].hash, datamap)
 
     def test_scanElementSourcesAll_argument_instanceId_of_invalid_type_should_raise_TypeError(self):
         """
@@ -1221,7 +1384,36 @@ class TestSpiderFootDb(unittest.TestCase):
         scan_element_children_all = sfdb.scanElementChildrenAll(instance_id, list())
         self.assertIsInstance(scan_element_children_all, list)
 
-        self.assertEqual('TBD', 'TBD')
+        instance_id = "scanElementChildrenAll test instance"
+        tree, names = self._element_tree(sfdb, instance_id)
+        # the IDs of every element below, children and their children
+        self.assertCountEqual([names[h] for h in sfdb.scanElementChildrenAll(instance_id, [tree["www.example.com"].hash])],
+                              ["192.0.2.1", "192.0.2.2", "192.0.2.0/25", "192.0.2.128/25"])
+        self.assertEqual([names[h] for h in sfdb.scanElementChildrenAll(instance_id, [tree["192.0.2.1"].hash])],
+                         ["192.0.2.0/25"])
+        self.assertEqual(sfdb.scanElementChildrenAll(instance_id, [tree["mail.example.com"].hash]), [])
+
+    def test_scanElementChildrenAll_descends_from_every_branch(self):
+        # Two branches four levels deep: each level must be followed from all of its
+        # elements, not only from the last one returned (resultsetfp relies on it).
+        sfdb = SpiderFootDb(self.default_options, False)
+        instance_id = "scanElementChildrenAll deep instance"
+        sfdb.scanInstanceCreate(instance_id, "deep tree", "example.com")
+        self.addCleanup(sfdb.scanInstanceDelete, instance_id)
+        root = SpiderFootEvent("ROOT", "example.com", "", None)
+        host = SpiderFootEvent("INTERNET_NAME", "www.example.com", "sfp_dnsresolve", root)
+        events = [root, host]
+        for n in (1, 2):
+            ip = SpiderFootEvent("IP_ADDRESS", f"192.0.2.{n}", "sfp_dnsresolve", host)
+            block = SpiderFootEvent("NETBLOCK_MEMBER", f"192.0.2.{n}/32", "sfp_whois", ip)
+            asn = SpiderFootEvent("BGP_AS_MEMBER", f"6450{n}", "sfp_whois", block)
+            events += [ip, block, asn]
+        for event in events:
+            sfdb.scanEventStore(instance_id, event)
+        names = {event.hash: event.data for event in events}
+
+        self.assertCountEqual([names[h] for h in sfdb.scanElementChildrenAll(instance_id, [host.hash])],
+                              ["192.0.2.1", "192.0.2.2", "192.0.2.1/32", "192.0.2.2/32", "64501", "64502"])
 
     def test_scanElementChildrenAll_argument_instanceId_of_invalid_type_should_raise_TypeError(self):
         """

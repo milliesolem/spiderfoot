@@ -1,0 +1,9 @@
+{
+  "total": 4,
+  "results": [
+    {"qname": "www.spiderfoot.net", "first_seen": "2019-03-02T11:20:41.000Z", "last_seen": "2026-11-20T08:01:13.000Z"},
+    {"qname": "api.spiderfoot.net", "first_seen": "2021-06-11T04:12:09.000Z", "last_seen": "2026-11-27T19:44:51.000Z"},
+    {"qname": "spiderfoot.net", "first_seen": "2015-01-09T02:01:00.000Z", "last_seen": "2026-11-28T00:00:00.000Z"},
+    {"qname": "unrelated.example.com", "first_seen": "2022-01-01T00:00:00.000Z", "last_seen": "2022-01-02T00:00:00.000Z"}
+  ]
+}

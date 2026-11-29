@@ -1,0 +1,10 @@
+id 19824
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+www.spiderfoot.net. IN CNAME
+;ANSWER
+www.spiderfoot.net. 1698 IN CNAME 66839f30cc7d4e8b.vercel-dns-016.com.
+;AUTHORITY
+;ADDITIONAL

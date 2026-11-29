@@ -12,6 +12,7 @@
 # -------------------------------------------------------------------------------
 
 import re
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -29,7 +30,8 @@ class sfp_zoneh(SpiderFootPlugin):
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
                 "https://www.zone-h.org/archive",
-                "https://www.zone-h.org/archive/special=1"
+                "https://www.zone-h.org/archive/special=1",
+                "https://www.zone-h.org/rss/specialdefacements"
             ],
             'favIcon': "https://zone-h.org/images/logo.gif",
             'logo': "https://zone-h.org/images/logo.gif",
@@ -87,11 +89,32 @@ class sfp_zoneh(SpiderFootPlugin):
                 "DEFACED_COHOST", "DEFACED_AFFILIATE_IPADDR"]
 
     def lookupItem(self, target, content):
+        """Find a defacement of exactly this host or IP address in the feed.
+
+        Args:
+            target (str): host name or IP address
+            content (str): RSS feed
+
+        Returns:
+            str: defaced URL and Zone-H mirror link, or False
+        """
+        target = target.lower().rstrip('.')
         grps = re.findall(r"<title><\!\[CDATA\[(.[^\]]*)\]\]></title>\s+<link><\!\[CDATA\[(.[^\]]*)\]\]></link>", content)
         for m in grps:
-            if target in m[0]:
-                self.info("Found zoneh site: " + m[0])
-                return m[0] + "\n<SFURL>" + m[1] + "</SFURL>"
+            url = m[0].strip()
+            if '://' not in url:
+                url = 'http://' + url
+
+            try:
+                host = urllib.parse.urlparse(url).hostname
+            except ValueError:
+                continue
+
+            if not host or host.rstrip('.') != target:
+                continue
+
+            self.info("Found zoneh site: " + m[0])
+            return m[0] + "\n<SFURL>" + m[1] + "</SFURL>"
 
         return False
 
@@ -138,8 +161,8 @@ class sfp_zoneh(SpiderFootPlugin):
         url = "https://www.zone-h.org/rss/specialdefacements"
         content = self.sf.cacheGet("sfzoneh", 48)
         if content is None:
-            data = self.sf.fetchUrl(url, useragent=self.opts['_useragent'])
-            if data['content'] is None:
+            data = self.sf.fetchUrl(url, timeout=self.opts.get('_fetchtimeout', 30), useragent=self.opts['_useragent'])
+            if not data['content'] or data['code'] != "200":
                 self.error("Unable to fetch " + url)
                 self.errorState = True
                 return

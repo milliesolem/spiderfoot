@@ -1,0 +1,93 @@
+{
+ "query": "site:spiderfoot.net",
+ "results": [
+  {
+   "template": "default.html",
+   "title": "SpiderFoot",
+   "content": "SpiderFoot automates OSINT so you can focus on what is important.",
+   "img_src": "",
+   "iframe_src": "",
+   "audio_src": "",
+   "thumbnail": "",
+   "publishedDate": null,
+   "pubdate": "",
+   "length": null,
+   "views": "",
+   "author": "",
+   "metadata": "",
+   "priority": "",
+   "engines": [
+    "duckduckgo",
+    "mojeek"
+   ],
+   "open_group": false,
+   "close_group": false,
+   "positions": [
+    1,
+    1
+   ],
+   "score": 4.0,
+   "category": "general",
+   "url": "https://www.spiderfoot.net/",
+   "engine": "duckduckgo",
+   "parsed_url": [
+    "https",
+    "www.spiderfoot.net",
+    "/",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "template": "default.html",
+   "title": "Documentation - SpiderFoot",
+   "content": "Install SpiderFoot and run your first scan.",
+   "img_src": "",
+   "iframe_src": "",
+   "audio_src": "",
+   "thumbnail": "",
+   "publishedDate": null,
+   "pubdate": "",
+   "length": null,
+   "views": "",
+   "author": "",
+   "metadata": "",
+   "priority": "",
+   "engines": [
+    "duckduckgo"
+   ],
+   "open_group": false,
+   "close_group": false,
+   "positions": [
+    2
+   ],
+   "score": 0.5,
+   "category": "general",
+   "url": "https://www.spiderfoot.net/documentation/",
+   "engine": "duckduckgo",
+   "parsed_url": [
+    "https",
+    "www.spiderfoot.net",
+    "/documentation/",
+    "",
+    "",
+    ""
+   ]
+  }
+ ],
+ "answers": [],
+ "corrections": [],
+ "infoboxes": [],
+ "suggestions": [],
+ "unresponsive_engines": [
+  [
+   "brave",
+   "Suspended: too many requests"
+  ],
+  [
+   "google",
+   "CAPTCHA"
+  ]
+ ]
+}

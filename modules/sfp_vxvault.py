@@ -10,7 +10,11 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+import urllib.parse
+
+from netaddr import IPAddress
+
+from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
 
 class sfp_vxvault(SpiderFootPlugin):
@@ -25,15 +29,14 @@ class sfp_vxvault(SpiderFootPlugin):
             'website': "http://vxvault.net/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "http://vxvault.net/URL_List.php",
-                "https://github.com/InfectedPacket/VxVault"
+                "http://vxvault.net/ViriList.php",
+                "http://vxvault.net/URL_List.php"
             ],
-            'favIcon': "",
+            'favIcon': "http://vxvault.net/favicon.ico",
             'logo': "http://vxvault.net/header.png",
-            'description': "VxVault is a malware management program to automatically download and classify malware samples. "
-            "VxVault downloads malware samples from links from online sources such as webpages or RSS feeds, "
-            "downloads them and attempts to identify the malware using VirusTotal. "
-            "It then sort the malware onto a local file system and into a SQLite database.",
+            'description': "VX Vault is a long-running public tracker of malware samples and the URLs "
+            "they are distributed from. Its URL list publishes the 100 most recently collected "
+            "malware download links.",
         }
     }
 
@@ -51,13 +54,20 @@ class sfp_vxvault(SpiderFootPlugin):
         'cacheperiod': "Hours to cache list data before re-fetching."
     }
 
+    # vxvault.net serves a self-signed certificate over HTTPS, so the list is fetched over HTTP.
+    LIST_URL = "http://vxvault.net/URL_List.php"
+
     results = None
     errorState = False
+    blacklist = None
+    # Multi-tenant hosts the last parseBlacklist() call dropped.
+    ignoredHosts = None
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
         self.errorState = False
+        self.blacklist = None
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -90,21 +100,30 @@ class sfp_vxvault(SpiderFootPlugin):
         if not blacklist:
             return False
 
-        if target.lower() in blacklist:
+        if self.normaliseHost(target) in blacklist:
             self.debug(f"Host name {target} found in VXVault.net blacklist.")
             return True
 
         return False
 
     def retrieveBlacklist(self):
-        blacklist = self.sf.cacheGet('vxvault', 24)
+        # Parsed once per scan.
+        if self.blacklist is not None:
+            return self.blacklist
+
+        blacklist = self.sf.cacheGet('vxvault', self.opts.get('cacheperiod', 18))
 
         if blacklist is not None:
-            return self.parseBlacklist(blacklist)
+            # A cached copy that holds no entries is ignored and downloaded again. One whose
+            # entries are all multi-tenant hosts is a real list that flags nothing.
+            hosts = self.parseBlacklist(blacklist)
+            if hosts or self.ignoredHosts:
+                self.blacklist = hosts
+                return self.blacklist
 
         res = self.sf.fetchUrl(
-            "http://vxvault.net/URL_List.php",
-            timeout=10,
+            self.LIST_URL,
+            timeout=self.opts['_fetchtimeout'],
             useragent=self.opts['_useragent'],
         )
 
@@ -113,14 +132,23 @@ class sfp_vxvault(SpiderFootPlugin):
             self.errorState = True
             return None
 
-        if res['content'] is None:
+        if not res['content']:
             self.error("Received no content from VXVault.net")
             self.errorState = True
             return None
 
-        self.sf.cachePut("vxvault", res['content'])
+        blacklist = self.parseBlacklist(res['content'])
 
-        return self.parseBlacklist(res['content'])
+        # An error page served with 200 must not be cached as an empty list.
+        if not blacklist and not self.ignoredHosts:
+            self.error("No entries found in the VXVault.net list")
+            self.errorState = True
+            return None
+
+        self.sf.cachePut("vxvault", res['content'])
+        self.blacklist = blacklist
+
+        return self.blacklist
 
     def parseBlacklist(self, blacklist):
         """Parse plaintext blacklist
@@ -129,31 +157,53 @@ class sfp_vxvault(SpiderFootPlugin):
             blacklist (str): plaintext blacklist from VXVault.net
 
         Returns:
-            list: list of blacklisted IP addresses and host names
+            set: blacklisted IP addresses and host names, without multi-tenant platform hosts
         """
-        hosts = list()
+        hosts = set()
+        shared = self.ignoredHosts = set()
 
         if not blacklist:
             return hosts
 
+        # One URL per line (CRLF) between <pre> and </pre>, after a title and a timestamp line.
         for line in blacklist.split('\n'):
-            if not line:
-                continue
-            if not line.startswith('http'):
+            line = line.strip()
+            if not line.lower().startswith('http'):
                 continue
 
-            # Note: URL parsing and validation with sf.validHost() is too slow to use here
-            url = line.strip().lower()
-            if len(url.split("/")) < 3:
+            # urlsplit drops ports (common in this list), credentials and IPv6 brackets.
+            # Note: validation with sf.validHost() is too slow to use here
+            try:
+                host = urllib.parse.urlsplit(line).hostname
+            except ValueError:
                 continue
-            host = url.split("/")[2]
             if not host:
                 continue
-            if "." not in host and "::" not in host:
+            if "." not in host and ":" not in host:
                 continue
-            hosts.append(host)
+            host = self.normaliseHost(host)
+            # Malware served from github.com, a Discord CDN or a file locker is one tenant's
+            # upload: it says nothing about the platform's host name.
+            if SpiderFootHelpers.isMultiTenantHost(host):
+                shared.add(host)
+                continue
+            hosts.add(host)
+
+        if shared:
+            self.debug(f"Ignoring {len(shared)} multi-tenant host(s) in the VXVault.net list: {', '.join(sorted(shared))}")
 
         return hosts
+
+    @staticmethod
+    def normaliseHost(host):
+        """Lower-case host names and write IPv6 addresses in compressed form so lookups match."""
+        host = host.lower().rstrip('.')
+        if ':' not in host:
+            return host
+        try:
+            return str(IPAddress(host))
+        except Exception:
+            return host
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -194,8 +244,7 @@ class sfp_vxvault(SpiderFootPlugin):
         self.debug(f"Checking maliciousness of {eventData} ({eventName}) with VXVault.net")
 
         if self.queryBlacklist(eventData):
-            url = "http://vxvault.net/URL_List.php"
-            text = f"VXVault Malicious URL List [{eventData}]\n<SFURL>{url}</SFURL>"
+            text = f"VXVault Malicious URL List [{eventData}]\n<SFURL>{self.LIST_URL}</SFURL>"
             evt = SpiderFootEvent(evtType, text, self.__name__, event)
             self.notifyListeners(evt)
 

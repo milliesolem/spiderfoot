@@ -1,0 +1,3 @@
+event: message
+data: {"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"MCP error -32602: Invalid arguments for tool searchGitHub: [\n  {\n    \"code\": \"invalid_type\",\n    \"expected\": \"string\",\n    \"received\": \"undefined\",\n    \"path\": [\n      \"query\"\n    ],\n    \"message\": \"Required\"\n  }\n]"}}
+

@@ -1,0 +1,14 @@
+{
+ "message": "Invalid Form Body",
+ "code": 50035,
+ "errors": {
+  "username": {
+   "_errors": [
+    {
+     "code": "USERNAME_INVALID_CHARACTERS",
+     "message": "Username can only use letters, numbers, underscores and periods."
+    }
+   ]
+  }
+ }
+}

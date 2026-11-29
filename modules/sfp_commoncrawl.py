@@ -13,6 +13,7 @@
 
 import json
 import re
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -26,12 +27,12 @@ class sfp_commoncrawl(SpiderFootPlugin):
         'useCases': ["Footprint", "Passive"],
         'categories': ["Search Engines"],
         'dataSource': {
-            'website': "http://commoncrawl.org/",
+            'website': "https://commoncrawl.org/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://commoncrawl.org/the-data/get-started/",
-                "https://commoncrawl.org/the-data/examples/",
-                "https://commoncrawl.org/the-data/tutorials/"
+                "https://index.commoncrawl.org/",
+                "https://commoncrawl.org/get-started",
+                "https://github.com/webrecorder/pywb/wiki/CDX-Server-API#api-reference"
             ],
             'favIcon': "https://commoncrawl.org/wp-content/themes/commoncrawl/img/favicon.png",
             'logo': "https://commoncrawl.org/wp-content/themes/commoncrawl/img/favicon.png",
@@ -68,28 +69,49 @@ class sfp_commoncrawl(SpiderFootPlugin):
     def search(self, target):
         ret = list()
         for index in self.indexBase:
-            url = f"https://index.commoncrawl.org/{index}-index?url={target}/*&output=json"
+            if self.checkForStop():
+                break
+
+            params = urllib.parse.urlencode({
+                'url': f"{target}/*",
+                'output': 'json'
+            }, safe='/*')
+            url = f"https://index.commoncrawl.org/{index}-index?{params}"
             res = self.sf.fetchUrl(url, timeout=60,
-                                   useragent="SpiderFoot")
+                                   useragent=self.opts['_useragent'])
 
-            if res['code'] in ["400", "401", "402", "403", "404"]:
+            # pywb answers 404 {"message": "No Captures found for: ..."} when
+            # the index holds nothing for the host; that is not an outage.
+            if res['code'] == "404":
+                self.debug(f"No captures for {target} in {index}")
+                continue
+
+            if res['code'] in ["429", "503"]:
+                self.error("You are being rate-limited by CommonCrawl.")
+                self.errorState = True
+                return None
+
+            if res['code'] in ["401", "402", "403"]:
                 self.error("CommonCrawl search doesn't seem to be available.")
                 self.errorState = True
                 return None
 
-            if not res['content']:
-                self.error("CommonCrawl search doesn't seem to be available.")
-                self.errorState = True
-                return None
+            # The index server also answers 400 when it fails to read its own
+            # index files ("Error: ('Connection aborted.', ConnectionResetError(...))"),
+            # and 502 when overloaded. Both are transient and only affect this index.
+            if res['code'] != "200" or not res['content']:
+                self.error(f"Unable to query CommonCrawl index {index} (HTTP {res['code']}).")
+                continue
 
             ret.append(res['content'])
 
         return ret
 
     def getLatestIndexes(self):
-        url = "https://index.commoncrawl.org/"
+        # The index page is populated by JavaScript from this list, newest first.
+        url = "https://index.commoncrawl.org/collinfo.json"
         res = self.sf.fetchUrl(url, timeout=60,
-                               useragent="SpiderFoot")
+                               useragent=self.opts['_useragent'])
 
         if res['code'] in ["400", "401", "402", "403", "404"]:
             self.error("CommonCrawl index collection doesn't seem to be available.")
@@ -101,22 +123,33 @@ class sfp_commoncrawl(SpiderFootPlugin):
             self.errorState = True
             return list()
 
-        indexes = re.findall(r".*(CC-MAIN-\d+-\d+).*", str(res['content']))
-        indexlist = dict()
-        for m in indexes:
-            ms = m.replace("CC-MAIN-", "").replace("-", "")
-            indexlist[ms] = True
+        try:
+            collections = json.loads(res['content'])
+        except Exception as e:
+            self.error(f"Malformed index collection list from CommonCrawl: {e}")
+            self.errorState = True
+            return list()
 
-        topindexes = sorted(list(indexlist.keys()), reverse=True)[0:self.opts['indexes']]
+        if not isinstance(collections, list):
+            collections = list()
 
-        if len(topindexes) < self.opts['indexes']:
+        indexes = set()
+        for collection in collections:
+            if not isinstance(collection, dict):
+                continue
+            # Monthly crawls are named CC-MAIN-<year>-<week>
+            m = re.match(r"^CC-MAIN-(\d{4})-(\d{2})$", str(collection.get('id', '')))
+            if m:
+                indexes.add((int(m.group(1)), int(m.group(2))))
+
+        topindexes = sorted(indexes, reverse=True)[0:int(self.opts['indexes'])]
+
+        if len(topindexes) < int(self.opts['indexes']):
             self.error("Not able to find latest CommonCrawl indexes.")
             self.errorState = True
             return list()
 
-        retindex = list()
-        for i in topindexes:
-            retindex.append("CC-MAIN-" + str(i)[0:4] + "-" + str(i)[4:6])
+        retindex = [f"CC-MAIN-{year}-{week:02d}" for year, week in topindexes]
         self.debug("CommonCrawl indexes: " + str(retindex))
         return retindex
 
@@ -159,34 +192,36 @@ class sfp_commoncrawl(SpiderFootPlugin):
 
         data = self.search(eventData)
         if not data:
-            self.error("Unable to obtain content from CommonCrawl.")
+            self.debug(f"No CommonCrawl captures found for {eventData}")
             return
 
         sent = list()
         for content in data:
-            try:
-                for line in content.split("\n"):
-                    if self.checkForStop():
-                        return
+            for line in content.split("\n"):
+                if self.checkForStop():
+                    return
 
-                    if len(line) < 2:
-                        continue
+                if len(line) < 2:
+                    continue
+
+                try:
                     link = json.loads(line)
-                    if 'url' not in link:
-                        continue
+                except Exception as e:
+                    self.debug(f"Malformed JSON line from CommonCrawl.org: {e}")
+                    continue
 
-                    # CommonCrawl sometimes returns hosts with a trailing . after the domain
-                    link['url'] = link['url'].replace(eventData + ".", eventData)
+                if not isinstance(link, dict) or not link.get('url'):
+                    continue
 
-                    if link['url'] in sent:
-                        continue
-                    sent.append(link['url'])
+                # CommonCrawl sometimes returns hosts with a trailing . after the domain
+                link['url'] = link['url'].replace(eventData + ".", eventData)
 
-                    evt = SpiderFootEvent("LINKED_URL_INTERNAL", link['url'],
-                                          self.__name__, event)
-                    self.notifyListeners(evt)
-            except Exception as e:
-                self.error("Malformed JSON from CommonCrawl.org: " + str(e))
-                return
+                if link['url'] in sent:
+                    continue
+                sent.append(link['url'])
+
+                evt = SpiderFootEvent("LINKED_URL_INTERNAL", link['url'],
+                                      self.__name__, event)
+                self.notifyListeners(evt)
 
 # End of sfp_commoncrawl class

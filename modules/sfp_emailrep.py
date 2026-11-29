@@ -12,6 +12,7 @@
 
 import json
 import time
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -28,12 +29,14 @@ class sfp_emailrep(SpiderFootPlugin):
             'website': "https://emailrep.io/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://docs.emailrep.io/"
+                "https://docs.sublime.security/reference/emailrep-introduction",
+                "https://docs.sublime.security/reference/get_-email"
             ],
             'apiKeyInstructions': [
-                "Visit https://emailrep.io/free",
-                "Request a free API Key",
-                "The API key will be sent to registered email account on approval"
+                "EmailRep is operated by Sublime Security; the unauthenticated API is disabled "
+                "and new keys are no longer being issued",
+                "Existing keys keep working under the limits attached to them",
+                "Enter your existing EmailRep key (not a Sublime platform key)"
             ],
             'favIcon': "https://emailrep.io/assets/img/favicon.png",
             'logo': "https://emailrep.io/assets/img/logo-light.png",
@@ -55,7 +58,6 @@ class sfp_emailrep(SpiderFootPlugin):
 
     results = None
     errorState = False
-    errorWarned = False
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -71,31 +73,33 @@ class sfp_emailrep(SpiderFootPlugin):
     def producedEvents(self):
         return ['RAW_RIR_DATA', 'EMAILADDR_COMPROMISED', 'MALICIOUS_EMAILADDR']
 
-    # https://emailrep.io/docs/
+    # https://docs.sublime.security/reference/get_-email
     def query(self, qry):
         headers = {
-            'Accept': "application/json"
+            'Accept': "application/json",
+            'Key': self.opts['api_key']
         }
 
-        if self.opts['api_key'] != '':
-            headers['Key'] = self.opts['api_key']
-
+        # A User-Agent identifying the application is required (403 without one).
         res = self.sf.fetchUrl(
-            'https://emailrep.io/' + qry,
+            'https://emailrep.io/' + urllib.parse.quote(qry, safe='@'),
             headers=headers,
             useragent='SpiderFoot',
             timeout=self.opts['_fetchtimeout']
         )
 
-        # Documentation does not indicate rate limit threshold (50 queries/day)
+        # Rate limits are low and set per key, on a rolling 24-hour window
         time.sleep(1)
 
-        if res['content'] is None:
+        if not res or res['content'] is None:
             return None
 
         if res['code'] == '400':
-            self.error('API error: Bad request')
-            self.errorState = True
+            self.debug(f"EmailRep rejected {qry} as an invalid e-mail address")
+            return None
+
+        if res['code'] == '404':
+            self.debug(f"No EmailRep results for {qry}")
             return None
 
         if res['code'] == '401':
@@ -104,21 +108,25 @@ class sfp_emailrep(SpiderFootPlugin):
             return None
 
         if res['code'] == '429':
-            self.error('API error: Too Many Requests')
+            self.error('API error: Too Many Requests (daily quota for this key exhausted)')
             self.errorState = True
             return None
 
         if res['code'] != '200':
-            self.error('Unexpected reply from EmailRep.io: ' + res['code'])
+            self.error(f"Unexpected reply from EmailRep.io: {res['code']}")
             self.errorState = True
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            return None
+
+        return data
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -128,16 +136,18 @@ class sfp_emailrep(SpiderFootPlugin):
         if self.errorState:
             return
 
+        # The unauthenticated API is disabled and answers every request with HTTP 429.
+        if self.opts['api_key'] == '':
+            self.error("You enabled sfp_emailrep but did not set an API key!")
+            self.errorState = True
+            return
+
         if eventData in self.results:
             return
 
         self.results[eventData] = True
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
-
-        if self.opts['api_key'] == '' and not self.errorWarned:
-            self.error("Warning: You enabled sfp_emailrep but did not set an API key! Queries will be rate limited.")
-            self.errorWarned = True
 
         res = self.query(eventData)
 
@@ -146,7 +156,7 @@ class sfp_emailrep(SpiderFootPlugin):
 
         details = res.get('details')
 
-        if not details:
+        if not isinstance(details, dict):
             return
 
         credentials_leaked = details.get('credentials_leaked')

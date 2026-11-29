@@ -1,8 +1,13 @@
-# To run the tests, start sf web interface:
-#   python3 ./sf.py -l 127.0.0.1:5001
-# then:
-#   robot --variable BROWSER:Firefox --outputdir results example.robot
--r ../requirements.txt
+# Tools for the acceptance tests only. SpiderFoot's own dependencies come from
+# pyproject.toml and uv.lock (`uv sync`); uv layers these on top for one run,
+# without changing .venv. From the SpiderFoot root directory:
+#
+#   uv run python ./sf.py -l 127.0.0.1:5001          # in another terminal
+#   ./test/acceptance/run                            # scan.robot (Selenium)
+#
+#   uv run --with-requirements test/acceptance/requirements.txt playwright install chromium
+#   uv run --with-requirements test/acceptance/requirements.txt \
+#       python test/acceptance/flows.py --base http://127.0.0.1:5101   # see docs/ui.md
+playwright
 robotframework
 robotframework-seleniumlibrary
-

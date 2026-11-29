@@ -13,6 +13,7 @@
 
 import json
 import re
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -29,10 +30,11 @@ class sfp_ripe(SpiderFootPlugin):
             'website': "https://www.ripe.net/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://www.ripe.net/publications/ipv6-info-centre/training-and-materials",
-                "https://www.ripe.net/publications/ipv6-info-centre/ipv6-documents",
-                "https://www.ripe.net/manage-ips-and-asns/db/support/documentation/ripe-database-documentation",
-                "https://www.ripe.net/manage-ips-and-asns/db/support/documentation/ripe-database-documentation/updating-objects-in-the-ripe-database/6-1-restful-api"
+                "https://stat.ripe.net/docs/data-api/ripestat-data-api",
+                "https://stat.ripe.net/docs/data-api/api-endpoints/network-info",
+                "https://stat.ripe.net/docs/data-api/api-endpoints/whois",
+                "https://stat.ripe.net/docs/data-api/api-endpoints/announced-prefixes",
+                "https://docs.db.ripe.net/"
             ],
             'favIcon': "https://www.ripe.net/favicon.ico",
             'logo': "https://www.ripe.net/++resource++ripe.plonetheme.images/RIPE_NCC_logo.png",
@@ -91,9 +93,18 @@ class sfp_ripe(SpiderFootPlugin):
             'RAW_RIR_DATA',
         ]
 
+    # RIPEstat asks regular API users to identify themselves with this
+    # parameter: https://stat.ripe.net/docs/data-api/ripestat-data-api
+    sourceapp = "spiderfoot"
+
+    def dataUrl(self, call: str, resource: str) -> str:
+        params = urllib.parse.urlencode({'resource': resource, 'sourceapp': self.sourceapp})
+        return f"https://stat.ripe.net/data/{call}/data.json?{params}"
+
     # Fetch content and notify of the raw data
     def fetchRir(self, url):
         if url in self.memCache:
+            self.lastContent = self.memCache[url]['content']
             return self.memCache[url]
 
         res = self.sf.fetchUrl(url, timeout=self.opts['_fetchtimeout'],
@@ -104,13 +115,11 @@ class sfp_ripe(SpiderFootPlugin):
 
         return res
 
-    # Get the netblock the IP resides in
-    def ipNetblock(self, ipaddr):
-        prefix = None
-
-        res = self.fetchRir(f"https://stat.ripe.net/data/network-info/data.json?resource={ipaddr}")
+    # Fetch a RIPEstat data call and return its 'data' member
+    def fetchData(self, call: str, resource: str):
+        res = self.fetchRir(self.dataUrl(call, resource))
         if res['content'] is None:
-            self.debug(f"No netblock info found/available for {ipaddr} at RIPE.")
+            self.debug(f"No {call} data found/available for {resource} at RIPEstat.")
             return None
 
         try:
@@ -119,8 +128,38 @@ class sfp_ripe(SpiderFootPlugin):
             self.debug(f"Error processing JSON response: {e}")
             return None
 
-        prefix = j["data"].get("prefix")
-        if prefix is None:
+        if not isinstance(j, dict):
+            return None
+
+        if j.get('status') != 'ok':
+            messages = j.get('messages') or []
+            self.debug(f"RIPEstat {call} call for {resource} failed: {messages}")
+            return None
+
+        data = j.get('data')
+        if not isinstance(data, dict):
+            return None
+
+        return data
+
+    # Get the routed prefix and origin ASNs for an IP
+    def ipNetworkInfo(self, ipaddr):
+        data = self.fetchData('network-info', ipaddr)
+        if not data:
+            self.debug(f"No netblock info found/available for {ipaddr} at RIPE.")
+            return None
+
+        return data
+
+    # Get the netblock the IP resides in
+    def ipNetblock(self, ipaddr):
+        data = self.ipNetworkInfo(ipaddr)
+        if not data:
+            return None
+
+        # Unrouted addresses come back with an empty prefix
+        prefix = data.get("prefix")
+        if not prefix:
             self.debug("Could not identify network prefix.")
             return None
 
@@ -128,18 +167,12 @@ class sfp_ripe(SpiderFootPlugin):
 
     # Query WHOIS data
     def queryWhois(self, qry):
-        res = self.fetchRir(f"https://stat.ripe.net/data/whois/data.json?resource={qry}")
-        if res['content'] is None:
+        data = self.fetchData('whois', qry)
+        if not data:
             self.debug(f"No results for {qry} at RIPE.")
             return None
 
-        try:
-            data = json.loads(res['content'])
-            return data.get("data")
-        except Exception as e:
-            self.debug(f"Error processing JSON response: {e}")
-
-        return None
+        return data
 
     # Get the AS owning the netblock
     def netblockAs(self, prefix):
@@ -159,14 +192,21 @@ class sfp_ripe(SpiderFootPlugin):
 
         asn = None
         for rec in data:
-            if rec["key"] == "origin":
-                asn = rec["value"]
+            if rec.get("key") == "origin":
+                asn = rec.get("value")
                 break
 
         if not asn:
             return None
 
-        return str(asn)
+        asn = str(asn).strip().upper()
+        if asn.startswith("AS"):
+            asn = asn[2:]
+
+        if not asn.isdigit():
+            return None
+
+        return asn
 
     # Owner information about an AS or netblock
     def entityOwnerInfo(self, entity):
@@ -175,10 +215,9 @@ class sfp_ripe(SpiderFootPlugin):
         if not whois:
             return None
 
-        try:
-            data = whois["records"]
-        except Exception as e:
-            self.debug(f"Error processing JSON response: {e}")
+        data = whois.get("records")
+        if not isinstance(data, list):
+            self.debug("No whois records in RIPEstat response.")
             return None
 
         ownerinfo = dict()
@@ -188,8 +227,11 @@ class sfp_ripe(SpiderFootPlugin):
         for rec in data:
             for d in rec:
                 for k in ownerkeys:
-                    key = d['key']
-                    value = d['value']
+                    key = d.get('key')
+                    value = d.get('value')
+                    if not key or not value:
+                        continue
+
                     if not key.lower().startswith(k):
                         continue
 
@@ -206,43 +248,32 @@ class sfp_ripe(SpiderFootPlugin):
 
     # Netblocks owned by an AS
     def asNetblocks(self, asn):
-        res = self.fetchRir(f"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS{asn}")
-        if res['content'] is None:
+        data = self.fetchData('announced-prefixes', f"AS{asn}")
+        if not data:
             self.debug(f"No netblocks info found/available for AS{asn} at RIPE.")
             return None
 
-        try:
-            j = json.loads(res['content'])
-            data = j["data"]["prefixes"]
-        except Exception as e:
-            self.debug(f"Error processing JSON response: {e}")
-            return None
-
         netblocks = list()
-        for rec in data:
-            prefix = rec["prefix"]
-            netblocks.append(rec["prefix"])
+        for rec in data.get("prefixes") or []:
+            prefix = rec.get("prefix")
+            if not prefix:
+                continue
+            netblocks.append(prefix)
             self.info(f"Additional netblock found from same AS: {prefix}")
 
         return netblocks
 
     # Neighbours to an AS
     def asNeighbours(self, asn):
-        res = self.fetchRir(f"https://stat.ripe.net/data/asn-neighbours/data.json?resource=AS{asn}")
-        if res['content'] is None:
+        data = self.fetchData('asn-neighbours', f"AS{asn}")
+        if not data:
             self.debug(f"No neighbour info found/available for AS{asn} at RIPE.")
             return None
 
-        try:
-            j = json.loads(res['content'])
-            data = j["data"]["neighbours"]
-        except Exception as e:
-            self.debug(f"Error processing JSON response: {e}")
-            return None
-
         neighbours = list()
-        for rec in data:
-            neighbours.append(str(rec['asn']))
+        for rec in data.get("neighbours") or []:
+            if rec.get('asn') is not None:
+                neighbours.append(str(rec['asn']))
 
         return neighbours
 
@@ -340,7 +371,10 @@ class sfp_ripe(SpiderFootPlugin):
 
             # Find all the netblocks owned by this AS
             self.nbreported[eventData] = True
-            netblocks = self.asNetblocks(eventData)
+            asn = eventData.strip().upper()
+            if asn.startswith("AS"):
+                asn = asn[2:]
+            netblocks = self.asNetblocks(asn)
             if not netblocks:
                 return
 
@@ -389,13 +423,20 @@ class sfp_ripe(SpiderFootPlugin):
                 self.debug(f"Could not identify network prefix for {eventData}")
                 return
 
-            # Get the BGP AS the netblock is a part of
+            # Get the BGP AS the netblock is a part of. Prefixes without an
+            # IRR route object still carry their origin in network-info.
             asn = self.netblockAs(prefix)
+            if asn is None:
+                asns = (self.ipNetworkInfo(eventData) or {}).get("asns") or []
+                if asns:
+                    asn = str(asns[0])
+
             if asn is None:
                 self.debug(f"Could not identify BGP AS for {prefix}")
                 return
 
             if not self.sf.validIpNetwork(prefix):
+                self.debug(f"Invalid network prefix for {eventData}: {prefix}")
                 return
 
             self.info(f"Netblock found: {prefix} ({asn})")

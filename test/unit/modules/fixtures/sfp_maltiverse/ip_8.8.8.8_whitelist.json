@@ -1,0 +1,123 @@
+{
+ "address": "1600 Amphitheatre Parkway",
+ "as_name": "AS15169 Google LLC",
+ "as_number": "15169",
+ "asn_cidr": "8.8.8.0/24",
+ "asn_country_code": "US",
+ "asn_date": "2023-12-28 00:00:00",
+ "asn_registry": "arin",
+ "blacklist": [
+  {
+   "count": 3,
+   "description": "Matched whitelist source: Google",
+   "first_seen": "2026-06-01 02:00:19",
+   "labels": [
+    "benign"
+   ],
+   "last_seen": "2026-11-14 03:18:12",
+   "source": "Maltiverse"
+  },
+  {
+   "count": 83,
+   "description": "DNS Server",
+   "first_seen": "2019-11-23 15:06:50",
+   "labels": [
+    "benign"
+   ],
+   "last_seen": "2026-11-01 02:00:04",
+   "ref": [
+    1,
+    21745
+   ],
+   "source": "Public-dns.info"
+  },
+  {
+   "count": 12,
+   "description": "HTTP Spammer",
+   "first_seen": "2022-10-25 03:33:53",
+   "labels": [
+    "attacker",
+    "malicious-activity"
+   ],
+   "last_seen": "2026-10-20 03:03:14",
+   "ref": [
+    21745
+   ],
+   "source": "Myip.ms"
+  }
+ ],
+ "cidr": [
+  "8.8.8.0/24"
+ ],
+ "city": "San Jose",
+ "classification": "whitelist",
+ "country_code": "US",
+ "creation_time": "2018-07-21 15:45:10",
+ "email": [
+  "network-abuse@google.com",
+  "arin-contact@google.com"
+ ],
+ "ip_addr": "8.8.8.8",
+ "ip_version": 4,
+ "is_cdn": false,
+ "is_cnc": false,
+ "is_distributing_malware": false,
+ "is_hosting": false,
+ "is_iot_threat": false,
+ "is_known_attacker": false,
+ "is_known_scanner": false,
+ "is_mining_pool": false,
+ "is_open_proxy": false,
+ "is_sinkhole": false,
+ "is_tor_node": false,
+ "is_vpn_node": false,
+ "last_updated": "2023-12-28 00:00:00",
+ "location": {
+  "lat": 37.3393939,
+  "lon": -121.8949553
+ },
+ "modification_time": "2026-11-14 03:18:12",
+ "number_of_blacklisted_domains_resolving": 237,
+ "number_of_domains_resolving": 511,
+ "number_of_offline_malicious_urls_allocated": 0,
+ "number_of_online_malicious_urls_allocated": 0,
+ "number_of_whitelisted_domains_resolving": 69,
+ "postal_code": "95025",
+ "registrant_name": "Google LLC",
+ "scoring_executed_time": "2026-11-14 03:18:12",
+ "state": "CA",
+ "tag": [
+  "dns",
+  "reflection",
+  "asyncrat",
+  "c2",
+  "historicalandnew",
+  "mightcontainvariantsofasyncrat",
+  "port:6606",
+  "alibaba (us) technology co. ltd.",
+  "cobaltstrike",
+  "cs-watermark-1234567890",
+  "agentemis",
+  "beacon",
+  "cobeacon",
+  "abuse",
+  "bot",
+  "gh0strat",
+  "port:443",
+  "farfli",
+  "gh0st rat",
+  "pcrat",
+  "phishing",
+  "c&c",
+  "dga",
+  "open resolver",
+  "https://www.threatminer.org/report.php?q=jpcert_cc blog_ malware tscookie_jp-cert.pdf&y=2018",
+  "doc",
+  "covid19",
+  "coronavirus",
+  "scam",
+  "sector:retail/service",
+  "americanas.com s/a comercio electrnico"
+ ],
+ "type": "ip"
+}

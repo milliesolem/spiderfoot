@@ -1,0 +1,32 @@
+{
+  "blocklists": [
+    "bot",
+    "exploit-bot",
+    "proxy",
+    "spam-bot",
+    "tor",
+    "vpn"
+  ],
+  "cidr": "104.244.72.115/32",
+  "ip": "104.244.72.115",
+  "is-bot": true,
+  "is-dshield": false,
+  "is-exploit-bot": true,
+  "is-hijacked": false,
+  "is-listed": true,
+  "is-malware": false,
+  "is-proxy": true,
+  "is-spam-bot": true,
+  "is-spider": false,
+  "is-spyware": false,
+  "is-tor": true,
+  "is-vpn": true,
+  "last-seen": 1786848184,
+  "list-count": 30,
+  "sensors": [
+    {"blocklist": "tor", "description": "Tor router", "id": 1},
+    {"blocklist": "bot", "description": "CINS army list", "id": 6},
+    {"blocklist": "proxy", "description": "Public HTTP proxy", "id": 53},
+    {"blocklist": "vpn", "description": "VPN service hosting", "id": 54}
+  ]
+}

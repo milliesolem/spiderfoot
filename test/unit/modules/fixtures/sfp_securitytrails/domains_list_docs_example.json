@@ -1,0 +1,30 @@
+{
+ "record_count": 2,
+ "records": [
+  {
+   "mail_providers": [
+    "Google Inc."
+   ],
+   "host_providers": [
+    "Fastly"
+   ],
+   "host": null,
+   "domain": "stackoverflow.com",
+   "alexa_rank": 52
+  },
+  {
+   "mail_providers": [
+    "Google Inc."
+   ],
+   "host_providers": [
+    "Cloudflare Inc"
+   ],
+   "host": null,
+   "domain": "stackovercode.com",
+   "alexa_rank": null
+  }
+ ],
+ "org": [
+  "Google Inc."
+ ]
+}

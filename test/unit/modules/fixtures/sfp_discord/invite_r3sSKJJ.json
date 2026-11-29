@@ -1,0 +1,77 @@
+{
+ "type": 0,
+ "code": "r3sSKJJ",
+ "inviter": {
+  "id": "80088516616269824",
+  "username": "danny",
+  "avatar": "94e2568f7365b6b8efa6ff44f47a1c23",
+  "discriminator": "0",
+  "public_flags": 262912,
+  "flags": 262912,
+  "banner": null,
+  "accent_color": null,
+  "global_name": "Danny",
+  "avatar_decoration_data": null,
+  "collectibles": null,
+  "display_name_styles": null,
+  "banner_color": null,
+  "clan": null,
+  "primary_guild": null
+ },
+ "expires_at": null,
+ "id": 0,
+ "flags": 2,
+ "guild": {
+  "id": "336642139381301249",
+  "name": "discord.py",
+  "splash": null,
+  "banner": "9b615fb84dbe8e5f4dd7b6ab167762cc",
+  "description": "The official server for all things related to discord.py, a Python Discord API library for making bots.",
+  "icon": "3aa641b21acded468308a37eef43d7b3",
+  "features": [
+   "CONSIDERED_EXTERNALLY_DISCOVERABLE",
+   "RELAY_ENABLED",
+   "ROLE_ICONS",
+   "STAGE_CHANNEL_VIEWERS_50"
+  ],
+  "verification_level": 3,
+  "vanity_url_code": "dpy",
+  "nsfw_level": 0,
+  "nsfw": false,
+  "premium_subscription_count": 10,
+  "premium_tier": 2
+ },
+ "guild_id": "336642139381301249",
+ "channel": {
+  "id": "336642139381301249",
+  "type": 0,
+  "name": "guild-news"
+ },
+ "profile": {
+  "id": "336642139381301249",
+  "name": "discord.py",
+  "icon_hash": "3aa641b21acded468308a37eef43d7b3",
+  "member_count": 38682,
+  "online_count": 9098,
+  "description": "The official server for all things related to discord.py, a Python Discord API library for making bots.",
+  "banner_hash": null,
+  "game_application_ids": [],
+  "game_activity": {},
+  "tag": "d.py",
+  "badge": 5,
+  "badge_color_primary": "#336698",
+  "badge_color_secondary": "#800000",
+  "badge_hash": "99dd27c8040bff3f0784f1e5507b47f3",
+  "traits": [],
+  "features": [
+   "COMMUNITY",
+   "VERIFIED"
+  ],
+  "visibility": 1,
+  "custom_banner_hash": null,
+  "premium_subscription_count": 10,
+  "premium_tier": 2
+ },
+ "approximate_member_count": 38682,
+ "approximate_presence_count": 9098
+}

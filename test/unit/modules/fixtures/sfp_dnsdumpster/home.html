@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<title>DNSDumpster - Find &amp; lookup dns records for recon &amp; research</title>
+<meta name="description" content="Free domain research tool to discover hosts related to a domain. Find visible hosts from the attackers perspective for Red and Blue Teams.">
+<link rel="canonical" href="https://dnsdumpster.com/">
+<meta property="og:locale" content="en_US">
+<meta property="og:type" content="website">
+<meta property="og:title" content="DNSDumpster - Find &amp; lookup dns records for recon &amp; research">
+<meta property="og:description" content="Free domain research tool to discover hosts related to a domain. Find visible hosts from the attackers perspective for Red and Blue Teams.">
+<meta property="og:url" content="https://dnsdumpster.com/">
+<meta property="og:site_name" content="DNSDumpster.com">
+<meta property="og:image" content="https://dnsdumpster.com/static/img/dnsdumpster-secrets.webp?v=6df4bf709e">
+<meta property="og:image:width" content="1024">
+<meta property="og:image:height" content="1024">
+<meta property="og:image:type" content="image/webp">
+<meta name="twitter:card" content="summary_large_image">
+
+</head>
+<body>
+<form data-form-id="mainform" class="mb-6"
+        hx-post="/htmld/" hx-target="#results" hx-swap="innerHTML"
+        hx-indicator=".htmx-indicator"
+        hx-headers='{"Authorization": ""}'>
+    <div class="form-group">
+      <label class="form-label" for="target">Enter a Domain to Test</label>
+      <input type="text" class="form-control" id="target" name="target" placeholder="example.com">
+    </div>
+    <button class="btn w-100 btn-primary" type="submit">Start Test!</button>
+    <div class="htmx-indicator">
+      <div style="margin-top:20px;"></div>
+      <svg width="120" height="30" viewBox="0 0 120 30" xmlns="http://www.w3.org/2000/svg" fill="#9ba0b0" aria-hidden="true">
+        <rect x="10" y="10" width="10" height="10">
+          <animate attributeName="height" from="10" to="20" begin="0s" dur="0.8s" values="10;20;10" calcMode="linear" repeatCount="indefinite"/>
+          <animate attributeName="y" from="10" to="5" begin="0s" dur="0.8s" values="10;5;10" calcMode="linear" repeatCount="indefinite"/>
+        </rect>
+        <rect x="40" y="10" width="10" height="10">
+          <animate attributeName="height" from="10" to="20" begin="0.2s" dur="0.8s" values="10;20;10" calcMode="linear" repeatCount="indefinite"/>
+          <animate attributeName="y" from="10" to="5" begin="0.2s" dur="0.8s" values="10;5;10" calcMode="linear" repeatCount="indefinite"/>
+        </rect>
+        <rect x="70" y="10" width="10" height="10">
+          <animate attributeName="height" from="10" to="20" begin="0.4s" dur="0.8s" values="10;20;10" calcMode="linear" repeatCount="indefinite"/>
+          <animate attributeName="y" from="10" to="5" begin="0.4s" dur="0.8s" values="10;5;10" calcMode="linear" repeatCount="indefinite"/>
+        </rect>
+        <rect x="100" y="10" width="10" height="10">
+          <animate attributeName="height" from="10" to="20" begin="0.6s" dur="0.8s" values="10;20;10" calcMode="linear" repeatCount="indefinite"/>
+          <animate attributeName="y" from="10" to="5" begin="0.6s" dur="0.8s" values="10;5;10" calcMode="linear" repeatCount="indefinite"/>
+        </rect>
+      </svg>
+    </div>
+  </form>
+</body>
+</html>

@@ -59,8 +59,11 @@ class sfp_iban(SpiderFootPlugin):
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
+        # Compact IBANs and IBANs printed in groups (also with &nbsp;), in
+        # order of appearance; the words after a grouped IBAN are not joined
+        # onto it.
         ibans = SpiderFootHelpers.extractIbansFromText(eventData)
-        for ibanNumber in set(ibans):
+        for ibanNumber in ibans:
             self.info(f"Found IBAN number: {ibanNumber}")
             evt = SpiderFootEvent("IBAN_NUMBER", ibanNumber, self.__name__, event)
             if event.moduleDataSource:

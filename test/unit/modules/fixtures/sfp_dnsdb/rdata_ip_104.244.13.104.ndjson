@@ -1,0 +1,6 @@
+{"cond":"begin"}
+{}
+{"obj":{"count":24,"time_first":1433550785,"time_last":1468312116,"rrname":"www.farsighsecurity.com.","rrtype":"A","rdata":"104.244.13.104"}}
+{"obj":{"count":9429,"time_first":1427897872,"time_last":1468333042,"rrname":"farsightsecurity.com.","rrtype":"A","rdata":"104.244.13.104"}}
+{}
+{"cond":"succeeded"}

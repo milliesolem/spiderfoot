@@ -10,7 +10,9 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+import urllib.parse
+
+from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
 
 class sfp_openphish(SpiderFootPlugin):
@@ -25,15 +27,17 @@ class sfp_openphish(SpiderFootPlugin):
             'website': "https://openphish.com/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://openphish.com/faq.html",
-                "https://openphish.com/feed.txt"
+                "https://openphish.com/phishing_feeds.html",
+                "https://openphish.com/terms.html",
+                "https://github.com/openphish/public_feed"
             ],
             'favIcon': "",
             'logo': "https://openphish.com/static/openphish_logo2.png",
             'description': "Timely. Accurate. Relevant Threat Intelligence.\n"
             "OpenPhish is a fully automated self-contained platform for phishing intelligence. "
-            "It identifies phishing sites and performs intelligence analysis ""in real time "
-            "without human intervention and without using any external resources, such as blacklists.",
+            "It identifies phishing sites and performs intelligence analysis in real time "
+            "without human intervention and without using any external resources, such as blacklists. "
+            "The free Community Feed of phishing URLs is published on GitHub and refreshed every 12 hours.",
         }
     }
 
@@ -49,13 +53,20 @@ class sfp_openphish(SpiderFootPlugin):
         'cacheperiod': "Hours to cache list data before re-fetching."
     }
 
+    # https://openphish.com/feed.txt now redirects here; the feeds page links it directly.
+    FEED_URL = "https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt"
+
     results = None
     errorState = False
+    blacklist = None
+    # Multi-tenant hosts the last parseBlacklist() call dropped.
+    ignoredHosts = None
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
         self.errorState = False
+        self.blacklist = None
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -83,21 +94,30 @@ class sfp_openphish(SpiderFootPlugin):
         if not blacklist:
             return False
 
-        if target.lower() in blacklist:
+        if target.lower().rstrip('.') in blacklist:
             self.debug(f"Host name {target} found in OpenPhish blacklist.")
             return True
 
         return False
 
     def retrieveBlacklist(self):
-        blacklist = self.sf.cacheGet('openphish', 24)
+        # Parsed once per scan.
+        if self.blacklist is not None:
+            return self.blacklist
+
+        blacklist = self.sf.cacheGet('openphish', self.opts.get('cacheperiod', 18))
 
         if blacklist is not None:
-            return self.parseBlacklist(blacklist)
+            # A cached copy that holds no entries is ignored and downloaded again. One whose
+            # entries are all multi-tenant hosts is a real list that flags nothing.
+            hosts = self.parseBlacklist(blacklist)
+            if hosts or self.ignoredHosts:
+                self.blacklist = hosts
+                return self.blacklist
 
         res = self.sf.fetchUrl(
-            "https://www.openphish.com/feed.txt",
-            timeout=10,
+            self.FEED_URL,
+            timeout=self.opts['_fetchtimeout'],
             useragent=self.opts['_useragent'],
         )
 
@@ -106,14 +126,23 @@ class sfp_openphish(SpiderFootPlugin):
             self.errorState = True
             return None
 
-        if res['content'] is None:
+        if not res['content']:
             self.error("Received no content from OpenPhish")
             self.errorState = True
             return None
 
-        self.sf.cachePut("openphish", res['content'])
+        blacklist = self.parseBlacklist(res['content'])
 
-        return self.parseBlacklist(res['content'])
+        # An error page served with 200 must not be cached as an empty list.
+        if not blacklist and not self.ignoredHosts:
+            self.error("No entries found in the OpenPhish list")
+            self.errorState = True
+            return None
+
+        self.sf.cachePut("openphish", res['content'])
+        self.blacklist = blacklist
+
+        return self.blacklist
 
     def parseBlacklist(self, blacklist):
         """Parse plaintext blacklist
@@ -122,29 +151,39 @@ class sfp_openphish(SpiderFootPlugin):
             blacklist (str): plaintext blacklist from OpenPhish
 
         Returns:
-            list: list of blacklisted host names
+            set: blacklisted host names, without multi-tenant platform hosts
         """
-        hosts = list()
+        hosts = set()
+        shared = self.ignoredHosts = set()
 
         if not blacklist:
             return hosts
 
         for line in blacklist.split('\n'):
-            if not line:
-                continue
-            if not line.startswith('http'):
+            line = line.strip()
+            if not line.lower().startswith('http'):
                 continue
 
-            # Note: URL parsing and validation with sf.validHost() is too slow to use here
-            url = line.strip().lower()
-            if len(url.split("/")) < 3:
+            # urlsplit drops ports, credentials and IPv6 brackets and lower-cases the host.
+            # Note: validation with sf.validHost() is too slow to use here
+            try:
+                host = urllib.parse.urlsplit(line).hostname
+            except ValueError:
                 continue
-            host = url.split("/")[2]
             if not host:
                 continue
+            host = host.rstrip('.')
             if "." not in host:
                 continue
-            hosts.append(host)
+            # A phishing page on docs.google.com, github.com or bit.ly is one tenant's
+            # content: it says nothing about the platform's host name.
+            if SpiderFootHelpers.isMultiTenantHost(host):
+                shared.add(host)
+                continue
+            hosts.add(host)
+
+        if shared:
+            self.debug(f"Ignoring {len(shared)} multi-tenant host(s) in the OpenPhish list: {', '.join(sorted(shared))}")
 
         return hosts
 
@@ -185,8 +224,7 @@ class sfp_openphish(SpiderFootPlugin):
         if not self.queryBlacklist(eventData):
             return
 
-        url = "https://www.openphish.com/feed.txt"
-        text = f"OpenPhish [{eventData}]\n<SFURL>{url}</SFURL>"
+        text = f"OpenPhish [{eventData}]\n<SFURL>{self.FEED_URL}</SFURL>"
 
         evt = SpiderFootEvent(malicious_type, text, self.__name__, event)
         self.notifyListeners(evt)

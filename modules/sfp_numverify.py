@@ -11,10 +11,9 @@
 # -------------------------------------------------------------------------------
 
 import json
+import re
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
@@ -28,10 +27,11 @@ class sfp_numverify(SpiderFootPlugin):
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Real World"],
         'dataSource': {
-            'website': "http://numverify.com/",
+            'website': "https://numverify.com/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://numverify.com/documentation",
+                "https://docs.apilayer.com/numverify/docs/api-documentation",
+                "https://docs.apilayer.com/numverify/docs/getting-started",
                 "https://numverify.com/faq"
             ],
             'apiKeyInstructions': [
@@ -62,11 +62,13 @@ class sfp_numverify(SpiderFootPlugin):
 
     results = None
     errorState = False
+    base_url = None
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
         self.errorState = False
+        self.base_url = "https://apilayer.net/api/validate"
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -80,41 +82,26 @@ class sfp_numverify(SpiderFootPlugin):
         return ['RAW_RIR_DATA', 'GEOINFO', 'PROVIDER_TELCO']
 
     # Query numverify API for the specified phone number
-    # https://numverify.com/documentation
+    # https://docs.apilayer.com/numverify/docs/getting-started
     def query(self, qry):
-        number = qry.strip('+').strip('(').strip(')')
+        number = re.sub(r'[^0-9]', '', qry)
+        if not number:
+            return None
 
         params = {
-            'number': number.encode('raw_unicode_escape').decode("ascii", errors='replace'),
-            'country_code': '',
+            'number': number,
             'format': '0',  # set to "1" for prettified debug output
             'access_key': self.opts['api_key']
         }
 
-        # Free API does not support HTTPS for no adequately explained reason
-        res = self.sf.fetchUrl("http://apilayer.net/api/validate?" + urllib.parse.urlencode(params),
+        res = self.sf.fetchUrl(f"{self.base_url}?{urllib.parse.urlencode(params)}",
                                timeout=self.opts['_fetchtimeout'],
                                useragent=self.opts['_useragent'])
 
         time.sleep(1)
 
-        if res['content'] is None:
+        if not res or res['content'] is None:
             self.debug('No response from apilayer.net')
-            return None
-
-        if res['code'] == '101':
-            self.error('API error: invalid API key')
-            self.errorState = True
-            return None
-
-        if res['code'] == '102':
-            self.error('API error: user account deactivated')
-            self.errorState = True
-            return None
-
-        if res['code'] == '104':
-            self.error('API error: usage limit exceeded')
-            self.errorState = True
             return None
 
         try:
@@ -123,8 +110,32 @@ class sfp_numverify(SpiderFootPlugin):
             self.debug(f"Error processing JSON response: {e}")
             return None
 
-        if data.get('error') is not None:
-            self.error('API error: ' + str(data.get('error')))
+        if not isinstance(data, dict):
+            return None
+
+        # Errors are reported in the body, eg:
+        # {"success": false, "error": {"code": 101, "type": "invalid_access_key", "info": "..."}}
+        error = data.get('error')
+        if error is not None:
+            code = error.get('code') if isinstance(error, dict) else None
+            info = error.get('info') if isinstance(error, dict) else error
+
+            if code == 105 and self.base_url.startswith('https://'):
+                # Some legacy plans are restricted to plain HTTP.
+                self.debug("numverify plan does not allow HTTPS, falling back to HTTP")
+                self.base_url = self.base_url.replace('https://', 'http://', 1)
+                return self.query(qry)
+
+            if code in [101, 102, 103, 104]:
+                self.error(f"API error: {info}")
+                self.errorState = True
+                return None
+
+            self.error(f"API error: {info}")
+            return None
+
+        if res['code'] != '200':
+            self.error(f"Unexpected reply from apilayer.net: {res['code']}")
             return None
 
         return data
@@ -154,6 +165,10 @@ class sfp_numverify(SpiderFootPlugin):
 
         if data is None:
             self.debug("No phone information found for " + eventData)
+            return
+
+        if not data.get('valid'):
+            self.debug(f"numverify reports {eventData} as an invalid number")
             return
 
         evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)

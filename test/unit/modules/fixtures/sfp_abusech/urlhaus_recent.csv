@@ -1,0 +1,12 @@
+################################################################
+# abuse.ch URLhaus Database Dump (CSV - recent URLs only)      #
+# Last updated: 2026-11-29 06:45:12 UTC                        #
+#                                                              #
+# Terms Of Use: https://urlhaus.abuse.ch/api/                  #
+# For questions please contact urlhaus [at] abuse.ch           #
+################################################################
+#
+# id,dateadded,url,url_status,last_online,threat,tags,urlhaus_link,reporter
+"3481371","2026-11-29 06:40:03","http://117.206.17.116:45305/i","online","2026-11-29 06:40:03","malware_download","32-bit,elf,mips,Mozi","https://urlhaus.abuse.ch/url/3481371/","geenensp"
+"3481370","2026-11-29 06:31:44","https://CDN.Malware-Host.example/files/invoice.exe","offline","2026-11-29 06:35:10","malware_download","exe,RemcosRAT","https://urlhaus.abuse.ch/url/3481370/","anonymous"
+"3481369","2026-11-29 06:12:09","http://[2001:db8::5]:8080/x86","online","2026-11-29 06:12:09","malware_download","elf","https://urlhaus.abuse.ch/url/3481369/","geenensp"

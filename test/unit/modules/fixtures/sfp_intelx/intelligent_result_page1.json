@@ -1,0 +1,73 @@
+{
+  "records": [
+    {
+      "systemid": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
+      "storageid": "",
+      "instore": true,
+      "size": 4096,
+      "accesslevel": 0,
+      "type": 1,
+      "media": 1,
+      "added": "2026-11-20T08:15:42.613127Z",
+      "date": "2026-11-20T08:14:00Z",
+      "name": "Paste by anonymous",
+      "description": "",
+      "xscore": 72,
+      "simhash": 0,
+      "bucket": "pastes",
+      "keyvalues": [{"key": "url", "value": "https://pastebin.com/A1b2C3d4"}],
+      "tags": [],
+      "relations": [],
+      "accesslevelh": "public",
+      "mediah": "Paste Document",
+      "simhashh": "",
+      "typeh": "Text",
+      "bucketh": "Pastes",
+      "group": "",
+      "indexfile": "",
+      "historyfile": "",
+      "perfectmatch": true
+    },
+    {
+      "systemid": "9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d",
+      "instore": true,
+      "size": 18233,
+      "type": 1,
+      "media": 9,
+      "added": "2026-11-18T22:03:11Z",
+      "date": "2026-11-18T22:00:00Z",
+      "name": "http://spiderfooxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.onion/forum/thread/42",
+      "bucket": "darknet.tor",
+      "keyvalues": null,
+      "bucketh": "Darknet » Tor",
+      "perfectmatch": true
+    },
+    {
+      "systemid": "11111111-2222-3333-4444-555555555555",
+      "instore": true,
+      "size": 2048,
+      "type": 1002,
+      "media": 24,
+      "added": "2026-11-10T12:00:00.5Z",
+      "name": "combo_list_2026.txt",
+      "bucket": "leaks.private.general",
+      "keyvalues": null,
+      "bucketh": "Data Leaks (Private)",
+      "perfectmatch": true
+    },
+    {
+      "systemid": "66666666-7777-8888-9999-000000000000",
+      "instore": true,
+      "size": 1024,
+      "type": 1,
+      "media": 1,
+      "added": "2019-03-01T00:00:00.000000Z",
+      "name": "Old paste",
+      "bucket": "pastes",
+      "keyvalues": [{"key": "url", "value": "https://pastebin.com/OldOld12"}],
+      "bucketh": "Pastes",
+      "perfectmatch": true
+    }
+  ],
+  "status": 0
+}

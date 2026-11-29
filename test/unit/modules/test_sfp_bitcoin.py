@@ -1,12 +1,17 @@
-import pytest
+# Fixtures (test/unit/modules/fixtures/sfp_bitcoin/), fetched 2026-11-29:
+#   bip350_segwit_vectors.mediawiki - "Test vectors for v0-v16 native segregated
+#     witness addresses" from https://raw.githubusercontent.com/bitcoin/bips/master/bip-0350.mediawiki
+#   bip21_examples.mediawiki - "Examples" from https://raw.githubusercontent.com/bitcoin/bips/master/bip-0021.mediawiki
+#     (its addresses are intentionally invalid)
+#   bitcoin_wiki_genesis_block.html - "Block reward" section of https://en.bitcoin.it/wiki/Genesis_block
 import unittest
 
 from modules.sfp_bitcoin import sfp_bitcoin
 from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
+from test.unit.modules.harness import ModuleHarness, fixture_text
 
 
-@pytest.mark.usefixtures
 class TestModuleBitcoin(unittest.TestCase):
 
     def test_opts(self):
@@ -123,3 +128,53 @@ class TestModuleBitcoin(unittest.TestCase):
         result = module.handleEvent(evt)
 
         self.assertIsNone(result)
+
+
+class TestModuleBitcoinHarness(unittest.TestCase):
+
+    def test_bip350_mainnet_vectors(self):
+        with ModuleHarness(sfp_bitcoin, self.default_options) as h:
+            events = h.run('TARGET_WEB_CONTENT', fixture_text('sfp_bitcoin/bip350_segwit_vectors.mediawiki'))
+            # Only the valid mainnet addresses; testnet (tb1) and every
+            # "invalid" vector (wrong checksum constant, bad witness version,
+            # bad program length, padding, invalid characters) are dropped.
+            self.assertEqual([
+                'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+                'bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kt5nd6y',
+                'bc1sw50qgdz25j',
+                'bc1zw508d6qejxtdg4y5r3zarvaryvaxxpcs',
+                'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0',
+            ], [e.data for e in events])
+            self.assertEqual({'BITCOIN_ADDRESS'}, h.types())
+
+    def test_legacy_address_in_web_page(self):
+        with ModuleHarness(sfp_bitcoin, self.default_options) as h:
+            events = h.run('TARGET_WEB_CONTENT', fixture_text('sfp_bitcoin/bitcoin_wiki_genesis_block.html'))
+            self.assertEqual(['1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'], h.data('BITCOIN_ADDRESS'))
+            self.assertEqual('TARGET_WEB_CONTENT', events[0].sourceEvent.eventType)
+
+    def test_invalid_checksum_addresses_are_ignored(self):
+        with ModuleHarness(sfp_bitcoin, self.default_options) as h:
+            self.assertEqual([], h.run('TARGET_WEB_CONTENT', fixture_text('sfp_bitcoin/bip21_examples.mediawiki')))
+
+    def test_addresses_in_attributes_uris_and_json(self):
+        content = ('<a href="bitcoin:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa?amount=0.1">donate</a>'
+                   '<span data-address="3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"></span>'
+                   '{"btc":"bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"}'
+                   ' https://mempool.space/address/bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4')
+        with ModuleHarness(sfp_bitcoin, self.default_options) as h:
+            h.run('TARGET_WEB_CONTENT', content)
+            self.assertEqual(['1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa', '3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy',
+                              'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'], h.data('BITCOIN_ADDRESS'))
+
+    def test_address_inside_a_longer_token_is_ignored(self):
+        with ModuleHarness(sfp_bitcoin, self.default_options) as h:
+            self.assertEqual([], h.run('TARGET_WEB_CONTENT', 'id=x1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa '
+                                                             'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4abc'))
+
+    def test_same_content_is_only_parsed_once(self):
+        content = fixture_text('sfp_bitcoin/bitcoin_wiki_genesis_block.html')
+        with ModuleHarness(sfp_bitcoin, self.default_options) as h:
+            h.run('TARGET_WEB_CONTENT', content)
+            self.assertEqual([], h.run('TARGET_WEB_CONTENT', content))
+            self.assertEqual(1, len(h.emitted()))

@@ -11,6 +11,7 @@
 # -------------------------------------------------------------------------------
 
 import random
+import re
 
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
@@ -30,7 +31,7 @@ class sfp_junkfiles(SpiderFootPlugin):
         'fileexts': ['tmp', 'bak', 'old'],
         'urlextstry': ['asp', 'php', 'jsp', ],
         'files': ["old", "passwd", ".htaccess", ".htpasswd",
-                  "Thumbs.db", "backup"],
+                  "Thumbs.db", ".DS_Store", "backup"],
         'dirs': ['zip', 'tar.gz', 'tgz', 'tar']
     }
 
@@ -97,6 +98,10 @@ class sfp_junkfiles(SpiderFootPlugin):
 
         host = SpiderFootHelpers.urlBaseUrl(eventData)
 
+        # Candidate URLs are built from the URL without its query string or
+        # fragment: page.php#top must give page.php.bak, not page.php#top.bak.
+        url = re.split(r'[?#]', eventData, maxsplit=1)[0]
+
         if host in self.skiphosts:
             self.debug("Skipping " + host + " because it doesn't return 404s.")
             return
@@ -107,15 +112,17 @@ class sfp_junkfiles(SpiderFootPlugin):
                 self.debug("Skipping " + host + " because it doesn't return 404s.")
                 return
 
-            if "." + ext + "?" in eventData or "." + ext + "#" in eventData or \
-                    eventData.endswith("." + ext):
-                bits = eventData.split("?")
+            if url.endswith("." + ext):
                 for x in self.opts['fileexts']:
                     if self.checkForStop():
                         return
 
+                    if host in self.skiphosts:
+                        self.debug("Skipping " + host + " because it doesn't return 404s.")
+                        return
+
                     self.debug("Trying " + x + " against " + eventData)
-                    fetch = bits[0] + "." + x
+                    fetch = url + "." + x
                     if fetch in self.results:
                         self.debug("Skipping, already fetched.")
                         continue
@@ -128,7 +135,7 @@ class sfp_junkfiles(SpiderFootPlugin):
                                            sizeLimit=10000000,
                                            verify=False)
                     if res['realurl'] != fetch:
-                        self.debug("Skipping because " + res['realurl'] + " isn't the fetched URL of " + fetch)
+                        self.debug(f"Skipping because {res['realurl']} isn't the fetched URL of {fetch}")
                         continue
                     if res['code'] == "200":
                         if not self.checkValidity(fetch):
@@ -137,6 +144,8 @@ class sfp_junkfiles(SpiderFootPlugin):
                         evt = SpiderFootEvent("JUNK_FILE", fetch, self.__name__, event)
                         self.notifyListeners(evt)
 
+        # urlBaseDir() ignores the query string and fragment, so
+        # index.php?id=a/b is not treated as a directory.
         base = SpiderFootHelpers.urlBaseDir(eventData)
         if not base or base in self.bases:
             return
@@ -165,7 +174,7 @@ class sfp_junkfiles(SpiderFootPlugin):
                                    useragent=self.opts['_useragent'],
                                    verify=False)
             if res['realurl'] != fetch:
-                self.debug("Skipping because " + res['realurl'] + " isn't the fetched URL of " + fetch)
+                self.debug(f"Skipping because {res['realurl']} isn't the fetched URL of {fetch}")
                 continue
             if res['code'] == "200":
                 if not self.checkValidity(fetch):
@@ -176,7 +185,7 @@ class sfp_junkfiles(SpiderFootPlugin):
 
         # don't do anything with the root directory of a site
         self.debug(f"Base: {base}, event: {eventData}")
-        if base in [eventData, eventData + "/"]:
+        if base in [url, url + "/"]:
             return
 
         # http://www/blah/abc.html -> try http://www/blah.[dirs]
@@ -205,7 +214,7 @@ class sfp_junkfiles(SpiderFootPlugin):
                                    useragent=self.opts['_useragent'],
                                    verify=False)
             if res['realurl'] != fetch:
-                self.debug("Skipping because " + res['realurl'] + " isn't the fetched URL of " + fetch)
+                self.debug(f"Skipping because {res['realurl']} isn't the fetched URL of {fetch}")
                 continue
             if res['code'] == "200":
                 if not self.checkValidity(fetch):

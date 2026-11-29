@@ -1,0 +1,1 @@
+{"status": "ok", "city": "", "country": "US", "as": 15169, "bgproute": "8.8.8.0/24", "asname": "Google", "asdesc": "GOOGLE", "whoisdesc": "Google, Inc", "routedesc": "Google LLC", "pas": [{"o": "example.com", "t": 1795933556}, {"o": "example.net", "t": 1795933556}, {"o": "example.org", "t": 1795933556}, {"o": "www.spiderfoot.net", "t": 1795933556}]}

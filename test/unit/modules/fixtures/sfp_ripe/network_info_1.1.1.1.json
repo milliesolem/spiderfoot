@@ -1,0 +1,15 @@
+{
+ "messages": [],
+ "version": "1.1",
+ "data_call_name": "network-info",
+ "data_call_status": "supported",
+ "status": "ok",
+ "status_code": 200,
+ "time": "2026-11-29T06:20:59.330494",
+ "data": {
+  "asns": [
+   "13335"
+  ],
+  "prefix": "1.1.1.0/24"
+ }
+}

@@ -12,6 +12,8 @@
 # -------------------------------------------------------------------------------
 
 import json
+import urllib.parse
+from decimal import Decimal, InvalidOperation
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -25,20 +27,18 @@ class sfp_blockchain(SpiderFootPlugin):
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Public Registries"],
         'dataSource': {
-            'website': "https://www.blockchain.com/",
-            'model': "FREE_NOAUTH_UNLIMITED",
+            'website': "https://www.blockchain.com/explorer",
+            'model': "FREE_NOAUTH_LIMITED",
             'references': [
-                "https://exchange.blockchain.com/api/#introduction",
-                "https://exchange.blockchain.com/markets",
-                "https://exchange.blockchain.com/fees",
-                "https://exchange.blockchain.com/trade"
+                "https://www.blockchain.com/explorer/docs"
             ],
             'favIcon': "https://www.blockchain.com/static/favicon.ico",
-            'logo': "https://exchange.blockchain.com/api/assets/images/logo.png",
-            'description': "Blockchain Exchange is the most secure place to buy, sell, and trade crypto.\n"
-            "Use the most popular block explorer to search and "
-            "verify transactions on the Bitcoin, Ethereum, and Bitcoin Cash blockchains.\n"
-            "Stay on top of Bitcoin and other top cryptocurrency prices, news, and market information.",
+            'logo': "https://www.blockchain.com/static/favicon.ico",
+            'description': "The Blockchain.com Explorer is a block explorer for the Bitcoin, Ethereum "
+            "and Bitcoin Cash blockchains.\n"
+            "Its public Blockchain Data API returns the balance, number of transactions and "
+            "total received for any Bitcoin address. Requests without an API key are served "
+            "under the default rate limits.",
         }
     }
 
@@ -47,10 +47,12 @@ class sfp_blockchain(SpiderFootPlugin):
     optdescs = {}
 
     results = None
+    errorState = False
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -65,6 +67,49 @@ class sfp_blockchain(SpiderFootPlugin):
     def producedEvents(self):
         return ["BITCOIN_BALANCE"]
 
+    @staticmethod
+    def formatBalance(satoshi) -> str:
+        """Express a balance in satoshi as BTC without float rounding or exponent notation.
+
+        Args:
+            satoshi (int): balance in satoshi
+
+        Returns:
+            str: balance in BTC, e.g. "107.73197529" or "0.0"
+        """
+        btc = f"{Decimal(satoshi) / Decimal(100000000):.8f}".rstrip('0')
+        if btc.endswith('.'):
+            btc += '0'
+        return btc
+
+    def queryBalance(self, address: str):
+        res = self.sf.fetchUrl(
+            "https://blockchain.info/balance?active=" + urllib.parse.quote(address, safe=''),
+            timeout=self.opts['_fetchtimeout'],
+            useragent=self.opts['_useragent']
+        )
+
+        if res['code'] == '429':
+            self.error("You are being rate-limited by blockchain.info")
+            self.errorState = True
+            return None
+
+        if res['code'] != '200':
+            # 400 {"error":"user-error","message":"invalid address"} for addresses it does not recognise
+            self.info(f"No Blockchain info found for {address} (HTTP {res['code']})")
+            return None
+
+        if not res['content']:
+            self.info(f"No Blockchain info found for {address}")
+            return None
+
+        try:
+            return json.loads(res['content'])
+        except Exception as e:
+            self.debug(f"Error processing JSON response: {e}")
+
+        return None
+
     # Handle events sent to this module
     def handleEvent(self, event):
         eventName = event.eventType
@@ -73,6 +118,9 @@ class sfp_blockchain(SpiderFootPlugin):
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
+        if self.errorState:
+            return
+
         if eventData in self.results:
             self.debug(f"Skipping {eventData}, already checked.")
             return
@@ -80,19 +128,23 @@ class sfp_blockchain(SpiderFootPlugin):
         self.results[eventData] = True
 
         # Wallet balance
-        res = self.sf.fetchUrl("https://blockchain.info/balance?active=" + eventData,
-                               timeout=self.opts['_fetchtimeout'], useragent=self.opts['_useragent'])
-        if res['content'] is None:
-            self.info("No Blockchain info found for " + eventData)
-            return
-        try:
-            data = json.loads(res['content'])
-            balance = float(data[eventData]['final_balance']) / 100000000
-        except Exception as e:
-            self.debug(f"Error processing JSON response: {e}")
+        data = self.queryBalance(eventData)
+        if not isinstance(data, dict):
             return
 
-        evt = SpiderFootEvent("BITCOIN_BALANCE", str(balance) + " BTC", self.__name__, event)
+        # Bech32 addresses are case-insensitive and the answer is keyed by the
+        # lower-case form ("BC1Q..." comes back as "bc1q..."); base58 keys are exact.
+        key = eventData
+        if key not in data and eventData.lower().startswith('bc1'):
+            key = eventData.lower()
+
+        try:
+            balance = self.formatBalance(data[key]['final_balance'])
+        except (KeyError, TypeError, ValueError, InvalidOperation) as e:
+            self.debug(f"Unexpected response for {eventData}: {e}")
+            return
+
+        evt = SpiderFootEvent("BITCOIN_BALANCE", f"{balance} BTC", self.__name__, event)
         self.notifyListeners(evt)
 
 # End of sfp_blockchain class

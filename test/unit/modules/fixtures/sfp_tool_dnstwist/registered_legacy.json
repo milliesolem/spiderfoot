@@ -1,0 +1,16 @@
+[
+    {
+        "dns-a": [
+            "216.150.1.1"
+        ],
+        "domain-name": "spiderfoot.net",
+        "fuzzer": "Original*"
+    },
+    {
+        "dns-a": [
+            "81.169.145.86"
+        ],
+        "domain-name": "spiderfoot.com",
+        "fuzzer": "TLD-swap"
+    }
+]

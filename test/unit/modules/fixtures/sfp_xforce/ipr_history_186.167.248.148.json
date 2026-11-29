@@ -1,0 +1,25 @@
+{
+ "ip": "186.167.248.148",
+ "history": [
+  {
+   "created": "2012-03-22T07:26:00.000Z",
+   "reason": "Regional Internet Registry",
+   "reasonDescription": "One of the five RIRs announced a (new) location mapping of the IP.",
+   "geo": {"country": "Venezuela", "countrycode": "VE"},
+   "ip": "186.167.0.0/16",
+   "cats": {},
+   "categoryDescriptions": {},
+   "score": 1
+  },
+  {
+   "created": "2016-12-16T19:30:00.000Z",
+   "reason": "Content found on multihoster",
+   "reasonDescription": "Malicious content was hosted on this IP.",
+   "geo": {"country": "Venezuela", "countrycode": "VE"},
+   "ip": "186.167.248.148",
+   "cats": {"Spam": 43, "Malware": 71},
+   "categoryDescriptions": {"Spam": "This category lists IP addresses that were seen sending out spam.", "Malware": "This category lists IP addresses that are associated with malware."},
+   "score": 6.6
+  }
+ ]
+}

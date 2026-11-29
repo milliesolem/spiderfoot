@@ -1,0 +1,128 @@
+{
+ "as_name": "AS60729 CIA TRIAD SECURITY LLC",
+ "as_number": "60729",
+ "asn_cidr": "185.220.101.0/24",
+ "asn_country_code": "DE",
+ "asn_date": "2017-09-12 00:00:00",
+ "asn_registry": "ripencc",
+ "blacklist": [
+  {
+   "count": 523,
+   "description": "ET TOR Known Tor Relay/Router (Not Exit) Node TCP Traffic",
+   "first_seen": "2018-06-20 22:15:48",
+   "labels": [
+    "anomalous-activity",
+    "anonymization",
+    "tor"
+   ],
+   "last_seen": "2026-11-28 13:01:56",
+   "ref": [
+    1,
+    21745
+   ],
+   "source": "Emerging Threats"
+  },
+  {
+   "count": 521,
+   "description": "ET TOR Known Tor Exit Node TCP Traffic",
+   "first_seen": "2018-07-02 07:28:43",
+   "labels": [
+    "anomalous-activity",
+    "anonymization",
+    "tor"
+   ],
+   "last_seen": "2026-11-28 13:01:13",
+   "ref": [
+    1,
+    21745
+   ],
+   "source": "Emerging Threats"
+  },
+  {
+   "count": 2,
+   "description": "HTTP Spammer",
+   "first_seen": "2018-02-11 13:39:32",
+   "labels": [
+    "attacker",
+    "malicious-activity"
+   ],
+   "last_seen": "2026-11-26 17:00:03",
+   "ref": [
+    21745
+   ],
+   "source": "Botscout"
+  },
+  {
+   "count": 1,
+   "description": "SSH Attacker",
+   "first_seen": "2018-11-28 05:58:14",
+   "labels": [
+    "attacker"
+   ],
+   "last_seen": "2019-08-17 09:58:06",
+   "ref": [
+    107
+   ],
+   "source": "Telefonica CO SOC"
+  },
+  {
+   "count": 1,
+   "description": "SSH Attacker",
+   "first_seen": "2019-04-17 00:00:00",
+   "labels": [
+    "attacker"
+   ],
+   "last_seen": "2019-07-11 00:00:00",
+   "source": "Greynoise"
+  }
+ ],
+ "city": "Berlin",
+ "classification": "malicious",
+ "country_code": "DE",
+ "creation_time": "2018-02-09 21:15:53",
+ "ip_addr": "185.220.101.1",
+ "ip_version": 4,
+ "is_cdn": false,
+ "is_cnc": false,
+ "is_distributing_malware": false,
+ "is_hosting": false,
+ "is_iot_threat": false,
+ "is_known_attacker": true,
+ "is_known_scanner": true,
+ "is_mining_pool": false,
+ "is_open_proxy": true,
+ "is_sinkhole": false,
+ "is_tor_node": true,
+ "is_vpn_node": true,
+ "location": {
+  "lat": 52.5243699,
+  "lon": 13.4105327
+ },
+ "modification_time": "2026-11-28 13:01:56",
+ "number_of_blacklisted_domains_resolving": 1,
+ "number_of_domains_resolving": 2,
+ "number_of_offline_malicious_urls_allocated": 0,
+ "number_of_online_malicious_urls_allocated": 0,
+ "number_of_whitelisted_domains_resolving": 0,
+ "postal_code": "10173",
+ "registrant_name": "CIA TRIAD SECURITY LLC",
+ "scoring_executed_time": "2026-11-09 19:42:55",
+ "tag": [
+  "tor",
+  "anonymization",
+  "bot",
+  "abuse",
+  "anonymizer",
+  "ssh",
+  "bruteforce",
+  "apache",
+  "attacker",
+  "404",
+  "compromised",
+  "ddos",
+  "tor-exit",
+  "vpn-exit",
+  "web-exploit"
+ ],
+ "type": "ip"
+}

@@ -10,7 +10,10 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+import csv
+import urllib.parse
+
+from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
 
 class sfp_phishtank(SpiderFootPlugin):
@@ -23,13 +26,16 @@ class sfp_phishtank(SpiderFootPlugin):
         'categories': ["Reputation Systems"],
         'dataSource': {
             'website': "https://phishtank.com/",
-            'model': "FREE_NOAUTH_UNLIMITED",
+            'model': "FREE_NOAUTH_LIMITED",
             'references': [
-                "https://phishtank.com/developer_info.php"
+                "https://phishtank.com/developer_info.php",
+                "https://phishtank.com/faq.php"
             ],
             'favIcon': "https://www.google.com/s2/favicons?domain=https://phishtank.com/",
             'logo': "https://phishtank.com/images/logo_with_tagline.gif",
-            'description': "Submit suspected phishes. Track the status of your submissions. Verify other users' submissions.",
+            'description': "PhishTank, operated by Cisco Talos, is a community clearing house for phishing URLs: "
+            "submit suspected phishes, track the status of your submissions and verify other users' submissions. "
+            "The database of verified, online phishes is published hourly.",
         }
     }
 
@@ -45,13 +51,21 @@ class sfp_phishtank(SpiderFootPlugin):
         'cacheperiod': "Hours to cache list data before re-fetching."
     }
 
+    # Redirects to a signed CDN URL. Without an application key only a few
+    # downloads a day are allowed, which the cache keeps us well within.
+    FEED_URL = "https://data.phishtank.com/data/online-valid.csv"
+
     results = None
     errorState = False
+    blacklist = None
+    # Multi-tenant hosts the last parseBlacklist() call dropped.
+    ignoredHosts = None
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
         self.errorState = False
+        self.blacklist = None
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -77,25 +91,32 @@ class sfp_phishtank(SpiderFootPlugin):
         blacklist = self.retrieveBlacklist()
 
         if not blacklist:
-            return False
+            return None
 
-        for item in blacklist:
-            if not item:
-                continue
-            if target.lower() in item[1]:
-                self.debug(f"Host name {target} found in phishtank.com blacklist.")
-                return item[0]
+        phish_id = blacklist.get(target.lower().rstrip('.'))
 
-        return None
+        if phish_id:
+            self.debug(f"Host name {target} found in phishtank.com blacklist.")
+
+        return phish_id
 
     def retrieveBlacklist(self):
-        blacklist = self.sf.cacheGet('phishtank', 24)
+        # The dump is ~8 MB and 40k rows; parse it once per scan, not once per event.
+        if self.blacklist is not None:
+            return self.blacklist
+
+        blacklist = self.sf.cacheGet('phishtank', self.opts.get('cacheperiod', 18))
 
         if blacklist is not None:
-            return self.parseBlacklist(blacklist)
+            # A cached copy that holds no entries is ignored and downloaded again. One whose
+            # entries are all multi-tenant hosts is a real list that flags nothing.
+            hosts = self.parseBlacklist(blacklist)
+            if hosts or self.ignoredHosts:
+                self.blacklist = hosts
+                return self.blacklist
 
         res = self.sf.fetchUrl(
-            "https://data.phishtank.com/data/online-valid.csv",
+            self.FEED_URL,
             timeout=self.opts['_fetchtimeout'],
             useragent="SpiderFoot",
         )
@@ -105,14 +126,22 @@ class sfp_phishtank(SpiderFootPlugin):
             self.errorState = True
             return None
 
-        if res['content'] is None:
+        if not res['content']:
             self.error("Received no content from phishtank.com")
             self.errorState = True
             return None
 
-        self.sf.cachePut("phishtank", res['content'])
+        blacklist = self.parseBlacklist(res['content'])
 
-        return self.parseBlacklist(res['content'])
+        if not blacklist and not self.ignoredHosts:
+            self.error("No phishing entries found in the phishtank.com download")
+            self.errorState = True
+            return None
+
+        self.sf.cachePut("phishtank", res['content'])
+        self.blacklist = blacklist
+
+        return self.blacklist
 
     def parseBlacklist(self, blacklist):
         """Parse plaintext blacklist
@@ -121,29 +150,45 @@ class sfp_phishtank(SpiderFootPlugin):
             blacklist (str): plaintext blacklist from phishtank.com
 
         Returns:
-            list: list of blacklisted host names and associated PhishTank IDs
+            dict: blacklisted host name -> PhishTank ID of its most recent phish,
+            without multi-tenant platform hosts
         """
-        hosts = list()
+        hosts = dict()
+        shared = self.ignoredHosts = set()
 
         if not blacklist:
             return hosts
 
-        for line in blacklist.split('\n'):
-            if not line:
+        # Columns: phish_id,url,phish_detail_url,submission_time,verified,verification_time,online,target
+        # URLs containing commas are quoted, so the rows need a real CSV parser.
+        for row in csv.reader(blacklist.splitlines()):
+            if len(row) < 2:
                 continue
-            if line.startswith('#'):
+            phish_id = row[0].strip()
+            if not phish_id.isdigit():
                 continue
-            phish_id = line.strip().split(",")[0]
-            url = str(line.strip().split(",")[1]).lower()
-            # Note: URL parsing and validation with sf.validHost() is too slow to use here
-            if len(url.split("/")) < 3:
+            # urlsplit drops ports, credentials and IPv6 brackets and lower-cases the host.
+            # Note: validation with sf.validHost() is too slow to use here
+            try:
+                host = urllib.parse.urlsplit(row[1].strip()).hostname
+            except ValueError:
                 continue
-            host = url.split("/")[2]
             if not host:
                 continue
+            host = host.rstrip('.')
             if "." not in host:
                 continue
-            hosts.append([phish_id, host])
+            # A phish on docs.google.com, bit.ly or qrco.de is one tenant's content: it says
+            # nothing about the platform's host name (these hosts recur thousands of times).
+            if host in shared or SpiderFootHelpers.isMultiTenantHost(host):
+                shared.add(host)
+                continue
+            # Mostly newest first, but not strictly; keep the newest phish per host.
+            if int(phish_id) > int(hosts.get(host, 0)):
+                hosts[host] = phish_id
+
+        if shared:
+            self.debug(f"Ignoring {len(shared)} multi-tenant host(s) in the PhishTank list: {', '.join(sorted(shared))}")
 
         return hosts
 

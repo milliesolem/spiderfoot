@@ -1,0 +1,9 @@
+{
+  "source": "dnspython dns.query.udp() against Yandex DNS Family (77.88.8.7), 2026-11-29; key is '<nameserver> <qname> <rdtype>', value is the response as dns.message text. 'infected.example.com' is synthesised: the CNAME shape of the captured pornhub.com answer pointed at the captured safe1.yandex.ru address, because no stable public domain trips the Yandex malware filter",
+  "responses": {
+    "77.88.8.7 pornhub.com A": "id 13445\nopcode QUERY\nrcode NOERROR\nflags QR AA RD RA\n;QUESTION\npornhub.com. IN A\n;ANSWER\npornhub.com. 3600 IN CNAME safe2.yandex.ru.\nsafe2.yandex.ru. 72 IN A 93.158.134.250\n;AUTHORITY\n;ADDITIONAL",
+    "77.88.8.7 example.com A": "id 1344\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nexample.com. IN A\n;ANSWER\nexample.com. 196 IN A 8.6.112.0\nexample.com. 196 IN A 8.47.69.0\n;AUTHORITY\n;ADDITIONAL",
+    "77.88.8.7 safe1.yandex.ru A": "id 56179\nopcode QUERY\nrcode NOERROR\nflags QR RD RA\n;QUESTION\nsafe1.yandex.ru. IN A\n;ANSWER\nsafe1.yandex.ru. 30 IN A 213.180.193.250\n;AUTHORITY\n;ADDITIONAL",
+    "77.88.8.7 infected.example.com A": "id 13446\nopcode QUERY\nrcode NOERROR\nflags QR AA RD RA\n;QUESTION\ninfected.example.com. IN A\n;ANSWER\ninfected.example.com. 3600 IN CNAME safe1.yandex.ru.\nsafe1.yandex.ru. 30 IN A 213.180.193.250\n;AUTHORITY\n;ADDITIONAL"
+  }
+}

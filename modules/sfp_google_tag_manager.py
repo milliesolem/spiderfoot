@@ -11,11 +11,9 @@
 # -------------------------------------------------------------------------------
 
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
 
-from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
+from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
 
 class sfp_google_tag_manager(SpiderFootPlugin):
@@ -31,8 +29,8 @@ class sfp_google_tag_manager(SpiderFootPlugin):
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
                 "https://marketingplatform.google.com/about/tag-manager/",
-                "https://developers.google.com/tag-manager/quickstart",
-                "https://developers.google.com/tag-manager/devguide"
+                "https://developers.google.com/tag-platform/tag-manager/web",
+                "https://developers.google.com/tag-platform/tag-manager/datalayer"
             ],
             'favIcon': "https://google.com/favicon.ico",
             'logo': "https://google.com/favicon.ico",
@@ -55,6 +53,7 @@ class sfp_google_tag_manager(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -81,6 +80,40 @@ class sfp_google_tag_manager(SpiderFootPlugin):
         allowed = re.compile("(?!-)[A-Z0-9-_]{1,63}(?<!-)$", re.IGNORECASE)
         return all(allowed.match(x) for x in hostname.split("."))
 
+    def containerConfig(self, script: str = None) -> str:
+        """Return the container's own configuration from a gtm.js response.
+
+        gtm.js starts with `var data = {"resource": {...}, "runtime": [...],
+        "blob": {...}, ...};` followed by the generic Tag Manager library.
+        Only "resource" (macros, tags, triggers and their predicates) is the
+        container owner's configuration. "runtime" holds the code of the
+        gallery tag templates in use, which embeds the vendors' collection
+        endpoints (bat.bing.com, snap.licdn.com, px.ads.linkedin.com...), and
+        "blob" and the library embed Google's own hosts (www.google.com,
+        adservice.google.com, ad.doubleclick.net...) in every container.
+
+        Args:
+            script (str): gtm.js content
+
+        Returns:
+            str: the configuration with JSON slash escapes removed, or None
+        """
+        if not script:
+            return None
+
+        start = script.find('"resource"')
+        if start < 0:
+            return None
+
+        # The next top-level key ends "resource"; a value that merely reads
+        # "runtime" or "blob" is not followed by a colon.
+        m = re.compile(r',\s*"(?:runtime|blob)"\s*:').search(script, start)
+        end = m.start() if m else script.find('\n};', start)
+        if end < 0:
+            return None
+
+        return script[start:end].replace("\\/", "/")
+
     def queryGoogleTagId(self, tag_id: str = None) -> set:
         if not tag_id:
             return None
@@ -90,40 +123,45 @@ class sfp_google_tag_manager(SpiderFootPlugin):
         })
 
         res = self.sf.fetchUrl(
-            f"https://googletagmanager.com/gtm.js?{params}",
+            f"https://www.googletagmanager.com/gtm.js?{params}",
             timeout=self.opts['_fetchtimeout'],
             useragent=self.opts['_useragent']
         )
 
-        if res['code'] != "200":
+        if not res or res['code'] != "200":
             self.debug(f"Invalid GTM tag id: {tag_id}")
             return None
 
-        data = res['content']
+        # Unknown container IDs are answered with HTTP 200 and an empty container
+        config = self.containerConfig(res['content'])
 
-        if not data:
-            self.debug(f"Invalid GTM tag id: {tag_id}")
+        if not config:
+            self.debug(f"No GTM container configuration found for tag id: {tag_id}")
             return None
+
+        candidates = list()
+
+        # Lookup tables keyed by page hostname
+        candidates.extend(re.findall(r'"map","key","([^"]+?)"', config))
+
+        # Trigger conditions comparing the page hostname or URL
+        candidates.extend(re.findall(r'"arg1":"([^"]+?)"', config))
+
+        # Hosts of URLs in tags, variables and triggers
+        candidates.extend(re.findall(r'https?://([a-zA-Z0-9][a-zA-Z0-9\.\-]*)', config))
 
         hosts = list()
 
-        for host in re.findall(r'"map","key","(.+?)"', data):
+        for host in set(candidates):
+            host = host.strip().rstrip('.').lower()
             if '.' not in host:
                 continue
-            if self.is_valid_hostname(host):
-                hosts.append(host)
-
-        for host in re.findall(r',"arg1":"(.+?)"', data):
-            if '.' not in host:
+            # Built-in event names such as gtm.js, gtm.click or gtm.video
+            if re.match(r'^gtm\.[a-z_]+$', host):
                 continue
-            if self.is_valid_hostname(host):
-                hosts.append(host)
-
-        for url in SpiderFootHelpers.extractUrlsFromText(str(data).replace("\\/", "/")):
-            host = self.sf.urlFQDN(url)
-            if not host:
+            if not self.is_valid_hostname(host):
                 continue
-            if '.' not in host:
+            if not self.sf.validHost(host, self.opts['_internettlds']):
                 continue
             hosts.append(host)
 
@@ -141,13 +179,17 @@ class sfp_google_tag_manager(SpiderFootPlugin):
         self.results[event.data] = True
 
         try:
-            network = event.data.split(": ")[0]
-            tag_id = event.data.split(": ")[1]
+            network, tag_id = event.data.split(": ", 1)
         except Exception as e:
             self.error(f"Unable to parse WEB_ANALYTICS_ID: {event.data} ({e})")
             return
 
         if network != 'Google Tag Manager':
+            return
+
+        tag_id = tag_id.strip()
+        if not re.match(r'^GTM-[0-9A-Z]{4,12}$', tag_id, re.IGNORECASE):
+            self.debug(f"Invalid GTM tag id: {tag_id}")
             return
 
         hosts = self.queryGoogleTagId(tag_id)
@@ -158,7 +200,7 @@ class sfp_google_tag_manager(SpiderFootPlugin):
 
         self.info(f"Retrieved {len(hosts)} results")
 
-        for host in hosts:
+        for host in sorted(hosts):
             # we ignore unresolved hosts due to large number of false positives
             if self.opts['verify'] and not self.sf.resolveHost(host) and not self.sf.resolveHost6(host):
                 self.debug(f"Potential host name '{host}' could not be resolved")

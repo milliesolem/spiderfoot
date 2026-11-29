@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 # -------------------------------------------------------------------------------
 # Name:         sfp_bitcoinabuse
-# Purpose:      Check bitcoin address agains bitcoinabuse.com database
+# Purpose:      Check bitcoin addresses against the Chainabuse (formerly
+#               BitcoinAbuse) database of reported scam addresses.
 #
 # Author:      Leo Trubach <leotrubach@gmail.com>
 #
@@ -10,8 +11,8 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import base64
 import json
-import time
 import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
@@ -19,40 +20,38 @@ from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
 class sfp_bitcoinabuse(SpiderFootPlugin):
     meta = {
-        "name": "BitcoinAbuse",
-        "summary": "Check Bitcoin addresses against the bitcoinabuse.com database of suspect/malicious addresses.",
+        "name": "Chainabuse (formerly BitcoinAbuse)",
+        "summary": "Check Bitcoin addresses against the Chainabuse (formerly BitcoinAbuse) database of reported scam addresses.",
         'flags': ["apikey"],
         "useCases": ["Passive", "Investigate"],
         "categories": ["Reputation Systems"],
         "dataSource": {
-            "website": "https://www.bitcoinabuse.com/",
-            "model": "FREE_AUTH_UNLIMITED",
-            "references": ["https://www.bitcoinabuse.com/api-docs"],
-            "apiKeyInstructions": [
-                "Visit https://www.bitcoinabuse.com/register",
-                "Register a free account",
-                "Click on the account icon and click on 'Your Settings'",
-                "Click on 'API'",
-                "Enter a token name and press 'Create'",
+            "website": "https://chainabuse.com/",
+            "model": "FREE_AUTH_LIMITED",
+            "references": [
+                "https://docs.chainabuse.com/docs/get-reports-parameters",
+                "https://docs.chainabuse.com/reference/reports-1",
+                "https://docs.chainabuse.com/docs/getting-started-2-1",
             ],
-            "favIcon": "https://www.bitcoinabuse.com/favicon-32x32.png",
-            "logo": "https://www.bitcoinabuse.com/img/logo-sm.png",
-            "description": "BitcoinAbuse.com is a public database of bitcoin "
-            "addresses used by scammers, hackers, and criminals."
-            "Bitcoin is anonymous if used perfectly. Luckily, no "
-            "one is perfect. Even hackers make mistakes. It only "
-            "takes one slip to link stolen bitcoin to a hacker's "
-            "their real identity. It is our hope that by making a "
-            "public database of bitcoin addresses used by criminals it "
-            "will be harder for criminals to convert the digital currency"
-            " back into fiat money.",
+            "apiKeyInstructions": [
+                "Visit https://chainabuse.com/ and sign up for a free account",
+                "Open your profile (top right of the navigation bar) and click 'View Profile'",
+                "Go to 'Settings' and then 'API key'",
+                "Generate an API key; the free key allows 10 calls per month",
+            ],
+            "favIcon": "https://chainabuse.com/images/favicon/favicon-32x32.png",
+            "logo": "https://chainabuse.com/logos/svg/ca_logo_full_light.svg",
+            "description": "Chainabuse, operated by TRM Labs, is a public reporting platform for "
+            "malicious crypto activity. BitcoinAbuse.com, the public database of bitcoin "
+            "addresses used by scammers, hackers and criminals, joined Chainabuse in 2023 "
+            "and its reports are now served from there.",
         },
     }
     opts = {
         "api_key": "",
     }
     optdescs = {
-        "api_key": "BitcoinAbuse API Key.",
+        "api_key": "Chainabuse API key (BitcoinAbuse API tokens no longer work).",
     }
     results = None
     errorState = False
@@ -77,48 +76,58 @@ class sfp_bitcoinabuse(SpiderFootPlugin):
     def queryAddress(self, address: str):
         params = {
             "address": address,
-            "api_token": self.opts["api_key"]
+            "chain": "BTC",
+            "perPage": 50,
         }
 
-        res = self.sf.fetchUrl(
-            f"https://www.bitcoinabuse.com/api/reports/check?{urllib.parse.urlencode(params)}",
-            timeout=self.opts["_fetchtimeout"],
-            useragent="SpiderFoot",
-        )
+        # Basic authentication, with the API key as both username and password
+        token = base64.b64encode(f"{self.opts['api_key']}:{self.opts['api_key']}".encode('utf-8')).decode('utf-8')
 
-        # All endpoints other than Report Address have a rate limit of
-        # 30 requests per minute or one request every two seconds on average.
-        time.sleep(2)
+        res = self.sf.fetchUrl(
+            f"https://api.chainabuse.com/v0/reports?{urllib.parse.urlencode(params)}",
+            timeout=self.opts["_fetchtimeout"],
+            useragent=self.opts['_useragent'],
+            headers={
+                "Accept": "application/json",
+                "Authorization": f"Basic {token}",
+            }
+        )
 
         return self.parseApiResponse(res)
 
     def parseApiResponse(self, res: dict):
         if not res:
-            self.error("No response from BitcoinAbuse.")
+            self.error("No response from Chainabuse.")
             return None
 
         if res['code'] == '404':
             self.debug("No results for query")
             return None
 
-        if res['code'] == "401":
-            self.error("Invalid BitcoinAbuse API key.")
+        if res['code'] in ["401", "403"]:
+            self.error("Invalid Chainabuse API key.")
             self.errorState = True
             return None
 
         if res['code'] == '429':
-            self.error("You are being rate-limited by BitcoinAbuse")
+            self.error("You have exceeded your Chainabuse API quota")
             self.errorState = True
             return None
 
         if res['code'] in ['500', '502', '503']:
-            self.error("BitcoinAbuse service unavailable")
+            self.error("Chainabuse service unavailable")
             self.errorState = True
+            return None
+
+        # 400 {"reason": ...} is about this one request (e.g. an address it
+        # does not accept), not about the key, so carry on with the next one
+        if res['code'] == '400':
+            self.error(f"Chainabuse rejected the request (HTTP 400): {res.get('content')}")
             return None
 
         # Catch all other non-200 status codes, and presume something went wrong
         if res['code'] != '200':
-            self.error("Failed to retrieve content from BitcoinAbuse")
+            self.error(f"Failed to retrieve content from Chainabuse (HTTP {res['code']})")
             self.errorState = True
             return None
 
@@ -128,7 +137,7 @@ class sfp_bitcoinabuse(SpiderFootPlugin):
         try:
             return json.loads(res['content'])
         except Exception as e:
-            self.debug(f"Error processing JSON response from BitcoinAbuse: {e}")
+            self.debug(f"Error processing JSON response from Chainabuse: {e}")
 
         return None
 
@@ -153,38 +162,60 @@ class sfp_bitcoinabuse(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        if eventName == "BITCOIN_ADDRESS":
-            rec = self.queryAddress(eventData)
+        if eventName != "BITCOIN_ADDRESS":
+            return
 
-            if not rec:
-                return
+        rec = self.queryAddress(eventData)
 
-            if not isinstance(rec, dict):
-                return
+        if not isinstance(rec, dict):
+            return
 
-            count = rec.get("count")
+        reports = rec.get("reports")
+        if not isinstance(reports, list):
+            return
 
-            if not count:
-                return
+        # The address filter matches every report that lists the address;
+        # keep only the ones that really accuse this address.
+        matched = list()
+        for report in reports:
+            if not isinstance(report, dict):
+                continue
+            for addr in report.get('addresses') or []:
+                if not isinstance(addr, dict):
+                    continue
+                if str(addr.get('address') or '').lower() == eventData.lower():
+                    matched.append(report)
+                    break
 
-            if not isinstance(count, int):
-                return
+        if not matched:
+            self.debug(f"No Chainabuse reports for {eventData}")
+            return
 
-            address = rec.get('address')
+        # One call returns at most perPage (50) reports; "count" is the total.
+        # Trust it when every report on the page is about this address.
+        total = len(matched)
+        count = rec.get('count')
+        if isinstance(count, (int, float)) and not isinstance(count, bool) \
+                and len(matched) == len(reports) and count > total:
+            total = int(count)
 
-            if not address:
-                return
+        categories = sorted({r.get('scamCategory') for r in matched if r.get('scamCategory')})
+        detail = f"{total} report(s)"
+        if categories:
+            detail += f": {', '.join(categories)}"
 
-            url = f"https://www.bitcoinabuse.com/reports/{address}"
-            evt = SpiderFootEvent(
-                "MALICIOUS_BITCOIN_ADDRESS",
-                f"BitcoinAbuse [{address}]\n<SFURL>{url}</SFURL>",
-                self.__name__,
-                event
-            )
-            self.notifyListeners(evt)
+        url = f"https://chainabuse.com/address/{urllib.parse.quote(eventData, safe='')}?chain=BTC"
+        evt = SpiderFootEvent(
+            "MALICIOUS_BITCOIN_ADDRESS",
+            f"Chainabuse [{eventData}] {detail}\n<SFURL>{url}</SFURL>",
+            self.__name__,
+            event
+        )
+        self.notifyListeners(evt)
 
-            rirevt = SpiderFootEvent(
-                "RAW_RIR_DATA", json.dumps(rec), self.__name__, event
-            )
-            self.notifyListeners(rirevt)
+        rirevt = SpiderFootEvent(
+            "RAW_RIR_DATA", json.dumps(rec), self.__name__, event
+        )
+        self.notifyListeners(rirevt)
+
+# End of sfp_bitcoinabuse class

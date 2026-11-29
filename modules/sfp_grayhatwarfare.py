@@ -11,9 +11,14 @@
 
 import json
 import time
-import urllib
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+
+# Where the provider part of a bucket URL starts: AWS, Azure, Google Cloud,
+# Digital Ocean Spaces and Alibaba Cloud (the "type" values of the API).
+PROVIDER_MARKERS = ['.s3.', '.s3-', '.blob.core.windows.net', '.storage.googleapis.com',
+                    '.digitaloceanspaces.com', '.oss-', '.aliyuncs.com']
 
 
 class sfp_grayhatwarfare(SpiderFootPlugin):
@@ -28,15 +33,15 @@ class sfp_grayhatwarfare(SpiderFootPlugin):
             'website': "https://buckets.grayhatwarfare.com/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://buckets.grayhatwarfare.com/docs/api/v1"
+                "https://buckets.grayhatwarfare.com/docs/api/v2"
             ],
             'apiKeyInstructions': [
                 "Visit https://grayhatwarfare.com/register",
                 "Register an account",
-                "Visit https://grayhatwarfare.com/account/settings",
-                "Your API key is listed under 'Api Key'",
+                "Visit https://buckets.grayhatwarfare.com/docs/api/v2 while logged in",
+                "Your API key is prefilled in the request examples, and listed in your account settings",
             ],
-            'favIcon': "https://buckets.grayhatwarfare.com/assets/template/images/favicon.png",
+            'favIcon': "https://buckets.grayhatwarfare.com/assets/images/favicon.png",
             'logo': "https://buckets.grayhatwarfare.com/assets/images/logo/logo-sm.png",
             'description': "It is a searchable database of open buckets."
             "Has up to million results of each bucket."
@@ -66,6 +71,7 @@ class sfp_grayhatwarfare(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -85,18 +91,21 @@ class sfp_grayhatwarfare(SpiderFootPlugin):
         ]
 
     # Query Grayhat Warfare
-    def query(self, keyword, start):
+    # https://buckets.grayhatwarfare.com/docs/api/v2 ("List/Filter buckets")
+    def query(self, keyword, start, limit):
         params = urllib.parse.urlencode({
-            'keywords': keyword.encode('raw_unicode_escape'),
-            'access_token': self.opts['api_key']
+            'keywords': keyword,
+            'start': start,
+            'limit': limit
         })
 
         headers = {
             'Accept': 'application/json',
+            'Authorization': f"Bearer {self.opts['api_key']}"
         }
 
         res = self.sf.fetchUrl(
-            f"https://buckets.grayhatwarfare.com/api/v1/buckets/{start}/{self.opts['per_page']}?{params}",
+            f"https://buckets.grayhatwarfare.com/api/v2/buckets?{params}",
             headers=headers,
             timeout=15,
             useragent=self.opts['_useragent'],
@@ -105,8 +114,23 @@ class sfp_grayhatwarfare(SpiderFootPlugin):
 
         time.sleep(self.opts['pause'])
 
-        if res['code'] != "200":
+        if not res:
             self.error("Unable to fetch data from Grayhat Warfare API.")
+            self.errorState = True
+            return None
+
+        if res['code'] in ["401", "403"]:
+            self.error("Grayhat Warfare API key rejected or the account has no API access.")
+            self.errorState = True
+            return None
+
+        if res['code'] == "429":
+            self.error("Grayhat Warfare API rate limit exceeded.")
+            self.errorState = True
+            return None
+
+        if res['code'] != "200":
+            self.error(f"Unable to fetch data from Grayhat Warfare API (HTTP {res['code']}).")
             self.errorState = True
             return None
 
@@ -115,10 +139,34 @@ class sfp_grayhatwarfare(SpiderFootPlugin):
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response: {e}")
             return None
+
+        if not isinstance(data, dict):
+            self.debug("Unexpected response from Grayhat Warfare API.")
+            return None
+
+        meta = data.get('meta')
+        if isinstance(meta, dict) and meta.get('notice'):
+            self.info(f"Grayhat Warfare: {meta['notice']}")
+
+        return data
+
+    def bucketLabels(self, bucket):
+        """Split the bucket name of a Grayhat Warfare bucket URL into its labels.
+
+        For example 1.photos.s3-us-west-1.amazonaws.com -> ['1', 'photos'] and
+        coolstuff.blob.core.windows.net/coupons -> ['coolstuff'].
+        """
+        name = bucket.split('/')[0].lower()
+        for marker in PROVIDER_MARKERS:
+            i = name.find(marker)
+            if i > 0:
+                name = name[:i]
+                break
+        return [label for label in name.split('.') if label]
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -141,12 +189,15 @@ class sfp_grayhatwarfare(SpiderFootPlugin):
             self.errorState = True
             return
 
-        currentIndex = 0
-        currentPage = 0
-        maxPages = self.opts['max_pages']
-        perPage = self.opts['per_page']
-
         keyword = self.sf.domainKeyword(eventData, self.opts['_internettlds'])
+        if not keyword:
+            self.debug(f"Could not extract a keyword from {eventData}")
+            return
+
+        currentPage = 0
+        maxPages = int(self.opts['max_pages'])
+        # The API accepts a limit of 1-1000.
+        perPage = min(1000, max(1, int(self.opts['per_page'])))
 
         while currentPage < maxPages:
             currentIndex = currentPage * perPage
@@ -156,27 +207,51 @@ class sfp_grayhatwarfare(SpiderFootPlugin):
             if self.errorState:
                 break
 
-            data = self.query(keyword=keyword, start=currentIndex)
+            data = self.query(keyword=keyword, start=currentIndex, limit=perPage)
 
             if not data:
                 return
 
-            for row in data.get('buckets'):
+            buckets = data.get('buckets')
+            if not isinstance(buckets, list):
+                return
+
+            for row in buckets:
+                if not isinstance(row, dict):
+                    continue
+
                 bucketName = row.get('bucket')
-                bucketKeyword = bucketName.split('.')[0]
-                self.debug(bucketKeyword)
-                if bucketKeyword.startswith(keyword) or bucketKeyword.endswith(keyword):
-                    evt = SpiderFootEvent('CLOUD_STORAGE_BUCKET', bucketName, self.__name__, event)
-                    self.notifyListeners(evt)
+                if not bucketName:
+                    continue
 
-                    evt = SpiderFootEvent('CLOUD_STORAGE_BUCKET_OPEN', f"{bucketName}: {row.get('fileCount')} files found.", self.__name__, event)
-                    self.notifyListeners(evt)
+                labels = self.bucketLabels(bucketName)
+                if not any(label.startswith(keyword) or label.endswith(keyword) for label in labels):
+                    self.debug(f"Skipping {bucketName}, name does not match {keyword}")
+                    continue
 
-                    evt = SpiderFootEvent('RAW_RIR_DATA', str(row), self.__name__, event)
-                    self.notifyListeners(evt)
+                if f"bucket:{bucketName}" in self.results:
+                    continue
+                self.results[f"bucket:{bucketName}"] = True
+
+                evt = SpiderFootEvent('CLOUD_STORAGE_BUCKET', bucketName, self.__name__, event)
+                self.notifyListeners(evt)
+
+                # Grayhat Warfare only indexes buckets it could list
+                openEvt = SpiderFootEvent('CLOUD_STORAGE_BUCKET_OPEN', f"{bucketName}: {row.get('fileCount')} files found.",
+                                          self.__name__, evt)
+                self.notifyListeners(openEvt)
+
+                rawEvt = SpiderFootEvent('RAW_RIR_DATA', json.dumps(row), self.__name__, event)
+                self.notifyListeners(rawEvt)
 
             currentPage += 1
-            if data.get('buckets_count') < perPage:
+
+            if len(buckets) < perPage:
+                break
+
+            meta = data.get('meta')
+            total = meta.get('results') if isinstance(meta, dict) else None
+            if isinstance(total, int) and currentIndex + len(buckets) >= total:
                 break
 
 # End of sfp_grayhatwarfare class

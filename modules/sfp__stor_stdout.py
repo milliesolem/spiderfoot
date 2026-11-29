@@ -10,9 +10,11 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import csv
 import json
+import sys
 
-from spiderfoot import SpiderFootPlugin
+from spiderfoot import SpiderFootHelpers, SpiderFootPlugin
 
 
 class sfp__stor_stdout(SpiderFootPlugin):
@@ -46,6 +48,13 @@ class sfp__stor_stdout(SpiderFootPlugin):
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
+
+        # csv.writer takes a delimiter of exactly one character (sf.py -D); in
+        # the quote character or a line break no row could be read back
+        delim = self.opts['_csvdelim']
+        if not isinstance(delim, str) or len(delim) != 1 or delim in '"\r\n':
+            self.error(f"The CSV delimiter must be one character other than a quote or a line break, not {delim!r}; using ','.")
+            self.opts['_csvdelim'] = ","
 
     # What events is this module interested in for input
     # Because this is a storage plugin, we are interested in everything so we
@@ -92,7 +101,11 @@ class sfp__stor_stdout(SpiderFootPlugin):
                 print(f"{event.module.ljust(30)}\t{event_type.ljust(45)}\t{data}")
 
         if self.opts['_format'] == "csv":
-            print((event.module + d + self.opts['_eventtypes'][event.eventType] + d + srcdata + d + data))
+            # A real CSV row: a cell holding the delimiter, a quote or a line break
+            # is quoted, and one a spreadsheet would run as a formula gets a
+            # leading quote, as in the web UI's CSV exports.
+            row = [event.module, self.opts['_eventtypes'][event.eventType], srcdata, data]
+            csv.writer(sys.stdout, delimiter=d, lineterminator="\n").writerow([SpiderFootHelpers.csvCell(cell) for cell in row])
 
         if self.opts['_format'] == "json":
             d = event.asDict()

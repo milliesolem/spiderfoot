@@ -10,9 +10,7 @@
 # -------------------------------------------------------------------------------
 
 import json
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -30,6 +28,7 @@ class sfp_iknowwhatyoudownload(SpiderFootPlugin):
             'model': "FREE_AUTH_LIMITED",
             'references': [
                 "https://iknowwhatyoudownload.com/en/api/",
+                "https://api.antitor.com/swagger",
                 "https://iknowwhatyoudownload.com/en/link/",
                 "https://iknowwhatyoudownload.com/en/peer/"
             ],
@@ -59,6 +58,13 @@ class sfp_iknowwhatyoudownload(SpiderFootPlugin):
     results = None
     errorState = False
 
+    # Errors from the Peer API that will recur for every IP address
+    fatalErrors = {
+        'API_KEY_UNKNOWN': "The iknowwhatyoudownload.com API key is unknown.",
+        'INVALID_DAYS': "The number of days you have configured ({daysback}) was not accepted. "
+                        "If you have the demo key, try 30 days or less.",
+    }
+
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
@@ -80,7 +86,7 @@ class sfp_iknowwhatyoudownload(SpiderFootPlugin):
             qry: IPv4/IPv6 address
 
         Returns:
-            dict: JSON response containing dowloaded content
+            list: torrent download facts ("contents" of the Peer API response)
         """
         params = urllib.parse.urlencode({
             'ip': qry,
@@ -94,29 +100,42 @@ class sfp_iknowwhatyoudownload(SpiderFootPlugin):
             useragent="SpiderFoot"
         )
 
+        try:
+            data = json.loads(res['content']) if res['content'] else None
+        except Exception as e:
+            data = None
+            if res['code'] == "200":
+                self.error(f"Error processing JSON response from iknowwhatyoudownload.com: {e}")
+                return None
+
+        # Errors come back as {"error": "API_KEY_UNKNOWN", "message": "..."},
+        # with HTTP 403 for a bad key and 400/405 for bad parameters/permissions.
+        error = data.get('error') if isinstance(data, dict) else None
+        if error in self.fatalErrors:
+            self.errorState = True
+            self.error(self.fatalErrors[error].format(daysback=self.opts['daysback']))
+            return None
+
+        if res['code'] in ["403", "405"]:
+            self.errorState = True
+            self.error(f"iknowwhatyoudownload.com refused the API key (HTTP {res['code']}): {error}")
+            return None
+
         if res['code'] != "200":
             self.error(f"Unexpected HTTP response code {res['code']} from iknowwhatyoudownload.com.")
             return None
 
-        if res['content'] is None:
+        if not isinstance(data, dict):
             self.info(f"No results for {qry} from iknowwhatyoudownload.com")
             return None
 
-        try:
-            data = json.loads(res['content'])
-        except Exception as e:
-            self.error(f"Error processing JSON response from iknowwhatyoudownload.com: {e}")
-            return None
-
-        error = data.get('error')
-        if error and error == "INVALID_DAYS":
-            self.errorState = True
-            self.error(f"The number of days you have configured ({self.opts['daysback']}) was not accepted. If you have the demo key, try 30 days or less.")
+        if error:
+            self.error(f"iknowwhatyoudownload.com returned an error for {qry}: {error}")
             return None
 
         contents = data.get('contents')
 
-        if not contents:
+        if not contents or not isinstance(contents, list):
             return None
 
         return contents
@@ -147,17 +166,28 @@ class sfp_iknowwhatyoudownload(SpiderFootPlugin):
         if not data:
             return
 
-        retdata = [f"<SFURL>https://iknowwhatyoudownload.com/en/peer/?ip={eventData}</SFURL>"]
+        downloads = list()
 
         for d in data:
-            torrent = d.get('torrent')
-
-            if not torrent:
+            if not isinstance(d, dict):
                 continue
 
-            download_name = torrent.get('name')
-            download_date = d.get("endDate", "Date unknown")
-            retdata.append(f"{download_name} ({download_date})")
+            torrent = d.get('torrent')
+
+            if not torrent or not isinstance(torrent, dict):
+                continue
+
+            download_name = torrent.get('name') or d.get('name')
+            if not download_name:
+                continue
+
+            download_date = d.get("endDate") or "Date unknown"
+            downloads.append(f"{download_name} ({download_date})")
+
+        if not downloads:
+            return
+
+        retdata = [f"<SFURL>https://iknowwhatyoudownload.com/en/peer/?ip={eventData}</SFURL>"] + downloads
 
         e = SpiderFootEvent("MALICIOUS_IPADDR", "\n".join(retdata), self.__name__, event)
         self.notifyListeners(e)

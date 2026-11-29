@@ -1,0 +1,22 @@
+[
+  {
+    "status": "Found",
+    "reason": "",
+    "username": "signup",
+    "site_name": "Vk",
+    "category": "Social",
+    "url": "https://vk.com/signup",
+    "extra": {},
+    "media": {}
+  },
+  {
+    "status": "Found",
+    "reason": "",
+    "username": "signup",
+    "site_name": "Pinterest",
+    "category": "Social",
+    "url": "https://www.pinterest.com/signup/",
+    "extra": {},
+    "media": {}
+  }
+]

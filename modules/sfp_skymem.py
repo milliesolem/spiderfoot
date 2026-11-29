@@ -12,6 +12,7 @@
 # -------------------------------------------------------------------------------
 
 import re
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
@@ -25,18 +26,19 @@ class sfp_skymem(SpiderFootPlugin):
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Search Engines"],
         'dataSource': {
-            'website': "http://www.skymem.info/",
+            'website': "https://www.skymem.info/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "http://www.skymem.info/faq"
+                "https://www.skymem.info/faq"
             ],
-            'favIcon': "https://www.google.com/s2/favicons?domain=http://www.skymem.info/",
+            'favIcon': "https://www.skymem.info/favicon.ico",
             'logo': "",
             'description': "Find email addresses of companies and people.",
         }
     }
 
     results = None
+    errorState = False
 
     # Default options
     opts = {
@@ -46,9 +48,13 @@ class sfp_skymem(SpiderFootPlugin):
     optdescs = {
     }
 
+    baseUrl = "https://www.skymem.info"
+    maxPages = 20
+
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -63,11 +69,56 @@ class sfp_skymem(SpiderFootPlugin):
     def producedEvents(self):
         return ["EMAILADDR", "EMAILADDR_GENERIC"]
 
+    def fetch(self, url):
+        """Fetch a Skymem page, returning its HTML or None.
+
+        Skymem sits behind Cloudflare; when it answers with a managed
+        challenge ("Just a moment...") no automated client gets through, so
+        stop querying for the rest of the scan.
+        """
+        res = self.sf.fetchUrl(url, timeout=self.opts['_fetchtimeout'], useragent=self.opts['_useragent'])
+
+        headers = res.get('headers') or {}
+        content = res['content'] or ''
+        if headers.get('cf-mitigated') == 'challenge' or (res['code'] in ['403', '503'] and '<title>Just a moment...</title>' in content):
+            self.error("Skymem is serving a Cloudflare challenge to automated clients; unable to query it.")
+            self.errorState = True
+            return None
+
+        if res['code'] != '200' or not content:
+            self.debug(f"No results from Skymem for {url} (HTTP {res['code']})")
+            return None
+
+        return content
+
+    def emitEmails(self, content, event):
+        for email in sorted(SpiderFootHelpers.extractEmailsFromText(content)):
+            # Skip unrelated emails
+            mailDom = email.lower().split('@')[1]
+            if not self.getTarget().matches(mailDom):
+                self.debug("Skipped address: " + email)
+                continue
+
+            if email in self.results:
+                continue
+
+            self.info("Found e-mail address: " + email)
+            if email.split("@")[0] in self.opts['_genericusers'].split(","):
+                evttype = "EMAILADDR_GENERIC"
+            else:
+                evttype = "EMAILADDR"
+            evt = SpiderFootEvent(evttype, email, self.__name__, event)
+            self.notifyListeners(evt)
+            self.results[email] = True
+
     # Handle events sent to this module
     def handleEvent(self, event):
         eventName = event.eventType
         srcModuleName = event.module
         eventData = event.data
+
+        if self.errorState:
+            return
 
         if eventData in self.results:
             return
@@ -77,70 +128,36 @@ class sfp_skymem(SpiderFootPlugin):
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
         # Get e-mail addresses on this domain
-        res = self.sf.fetchUrl("http://www.skymem.info/srch?q=" + eventData, timeout=self.opts['_fetchtimeout'], useragent=self.opts['_useragent'])
+        content = self.fetch(f"{self.baseUrl}/srch?q={urllib.parse.quote(eventData)}")
 
-        if res['content'] is None:
+        if content is None:
             return
 
         # Extract emails from results page
-        emails = SpiderFootHelpers.extractEmailsFromText(res['content'])
+        self.emitEmails(content, event)
 
-        for email in emails:
-            # Skip unrelated emails
-            mailDom = email.lower().split('@')[1]
-            if not self.getTarget().matches(mailDom):
-                self.debug("Skipped address: " + email)
-                continue
-
-            self.info("Found e-mail address: " + email)
-            if email not in self.results:
-                if email.split("@")[0] in self.opts['_genericusers'].split(","):
-                    evttype = "EMAILADDR_GENERIC"
-                else:
-                    evttype = "EMAILADDR"
-                evt = SpiderFootEvent(evttype, email, self.__name__, event)
-                self.notifyListeners(evt)
-                self.results[email] = True
-
-        # Loop through first 20 pages of results
-        domain_ids = re.findall(r'<a href="/domain/([a-z0-9]+)\?p=', str(res['content']))
+        # Loop through the "More emails for <domain>" pages
+        domain_ids = re.findall(r'<a href="/domain/([a-z0-9]+)\?p=', content)
 
         if not domain_ids:
             return
 
         domain_id = domain_ids[0]
 
-        for page in range(1, 21):
-            res = self.sf.fetchUrl(
-                f"http://www.skymem.info/domain/{domain_id}?p={page}",
-                timeout=self.opts['_fetchtimeout'],
-                useragent=self.opts['_useragent']
-            )
+        for page in range(1, self.maxPages + 1):
+            if self.checkForStop():
+                return
 
-            if res['content'] is None:
+            content = self.fetch(f"{self.baseUrl}/domain/{domain_id}?p={page}")
+
+            if content is None:
                 break
 
-            emails = SpiderFootHelpers.extractEmailsFromText(res['content'])
-            for email in emails:
-                # Skip unrelated emails
-                mailDom = email.lower().split('@')[1]
-                if not self.getTarget().matches(mailDom):
-                    self.debug("Skipped address: " + email)
-                    continue
-
-                self.info("Found e-mail address: " + email)
-                if email not in self.results:
-                    if email.split("@")[0] in self.opts['_genericusers'].split(","):
-                        evttype = "EMAILADDR_GENERIC"
-                    else:
-                        evttype = "EMAILADDR"
-                    evt = SpiderFootEvent(evttype, email, self.__name__, event)
-                    self.notifyListeners(evt)
-                    self.results[email] = True
+            self.emitEmails(content, event)
 
             # Check if we're on the last page of results
             max_page = 0
-            pages = re.findall(r'/domain/' + domain_id + r'\?p=(\d+)', str(res['content']))
+            pages = re.findall(r'/domain/' + domain_id + r'\?p=(\d+)', content)
             for p in pages:
                 if int(p) >= max_page:
                     max_page = int(p)

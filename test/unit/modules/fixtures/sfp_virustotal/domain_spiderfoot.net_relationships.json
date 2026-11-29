@@ -1,0 +1,31 @@
+{
+ "data": {
+  "id": "spiderfoot.net",
+  "type": "domain",
+  "links": {"self": "https://www.virustotal.com/api/v3/domains/spiderfoot.net"},
+  "attributes": {
+   "reputation": 0,
+   "last_analysis_stats": {"harmless": 63, "malicious": 0, "suspicious": 0, "timeout": 0, "undetected": 31}
+  },
+  "relationships": {
+   "subdomains": {
+    "data": [
+     {"type": "domain", "id": "www.spiderfoot.net"},
+     {"type": "domain", "id": "docs.spiderfoot.net"}
+    ],
+    "links": {
+     "self": "https://www.virustotal.com/api/v3/domains/spiderfoot.net/relationships/subdomains?limit=10",
+     "related": "https://www.virustotal.com/api/v3/domains/spiderfoot.net/subdomains"
+    },
+    "meta": {"cursor": "STIKCg=="}
+   },
+   "siblings": {
+    "data": [],
+    "links": {
+     "self": "https://www.virustotal.com/api/v3/domains/spiderfoot.net/relationships/siblings?limit=10",
+     "related": "https://www.virustotal.com/api/v3/domains/spiderfoot.net/siblings"
+    }
+   }
+  }
+ }
+}

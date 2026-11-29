@@ -1,0 +1,970 @@
+{
+ "wmn-data.json": {
+  "source": "https://raw.githubusercontent.com/WebBreacher/WhatsMyName/main/wmn-data.json",
+  "captured_at": "2026-11-29T07:19:43Z",
+  "full_len": 250787,
+  "full_sha256": "a8b8385bee4b4c79f1fcdd458749ec89ba9d8dab94230353d09020b90b436324",
+  "kept_sites": [
+   "7cup",
+   "Blogspot",
+   "COLOURlovers",
+   "Discord (User)",
+   "Game Jolt",
+   "GitHub (User)",
+   "GNOME (GitLab)",
+   "Hashnode",
+   "HudsonRock",
+   "igromania",
+   "Kwork",
+   "MobileGTA.net",
+   "omg.lol",
+   "osu!",
+   "Showup.tv",
+   "Steemit",
+   "twoplustwo",
+   "VirusTotal"
+  ],
+  "note": "license, authors and categories kept whole; sites cut to the entries the tests use. GNOME (GitLab), Hashnode, HudsonRock, Showup.tv and twoplustwo were added on 2026-11-29 from a re-download of the same file (same full_sha256, fetched 07:37Z) for the header-filter, exclusion and disabling-entry tests."
+ },
+ "responses": [
+  {
+   "file": "extra/g2g_known.html",
+   "site": "G2G",
+   "username": "BoostRoom",
+   "url": "https://www.g2g.com/BoostRoom",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://www.g2g.com/BoostRoom",
+   "headers": {
+    "content-type": "text/html"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:20:16Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 174246,
+   "trimmed_len": 1307
+  },
+  {
+   "file": "extra/g2g_missing.html",
+   "site": "G2G",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://www.g2g.com/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "404",
+   "realurl": "https://www.g2g.com/qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "text/html"
+   },
+   "decision": "missing",
+   "reason": "HTTP 404, expected 200",
+   "captured_at": "2026-11-29T07:20:28Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 22136,
+   "trimmed_len": 1349
+  },
+  {
+   "file": "extra/z2u_known.html",
+   "site": "Z2U",
+   "username": "DigiVolt",
+   "url": "https://www.z2u.com/shop/DigiVolt",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://www.z2u.com/shop/DigiVolt",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:20:29Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 163576,
+   "trimmed_len": 1122
+  },
+  {
+   "file": "extra/z2u_missing.html",
+   "site": "Z2U",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://www.z2u.com/shop/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://www.z2u.com/",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "redirected away from the profile",
+   "captured_at": "2026-11-29T07:20:33Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 302803,
+   "trimmed_len": 544
+  },
+  {
+   "file": "extra/swapd_known.json",
+   "site": "SWAPD",
+   "username": "SWAPD",
+   "url": "https://swapd.co/u/SWAPD.json",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://swapd.co/u/SWAPD.json",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:20:34Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 13198,
+   "trimmed_len": 1239
+  },
+  {
+   "file": "extra/swapd_missing.json",
+   "site": "SWAPD",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://swapd.co/u/qzx7kv2wpl9m.json",
+   "post": null,
+   "http_code": "404",
+   "realurl": "https://swapd.co/u/qzx7kv2wpl9m.json",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "HTTP 404, expected 200",
+   "captured_at": "2026-11-29T07:20:36Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 89,
+   "trimmed_len": 89
+  },
+  {
+   "file": "extra/gamesatis_known.html",
+   "site": "GameSatış",
+   "username": "global-game",
+   "url": "https://www.gamesatis.com/magaza/global-game",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://www.gamesatis.com/magaza/global-game",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:20:36Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 560707,
+   "trimmed_len": 1351
+  },
+  {
+   "file": "extra/gamesatis_missing.html",
+   "site": "GameSatış",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://www.gamesatis.com/magaza/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://www.gamesatis.com/magaza",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "redirected away from the profile",
+   "captured_at": "2026-11-29T07:20:38Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 219972,
+   "trimmed_len": 561
+  },
+  {
+   "file": "extra/gta5mods_known.html",
+   "site": "GTA5-Mods",
+   "username": "Slim Trashman",
+   "url": "https://www.gta5-mods.com/users/Slim%20Trashman",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://www.gta5-mods.com/users/Slim%20Trashman",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:20:39Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 34058,
+   "trimmed_len": 868
+  },
+  {
+   "file": "extra/gta5mods_missing.html",
+   "site": "GTA5-Mods",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://www.gta5-mods.com/users/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://www.gta5-mods.com/users/qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "m_string present",
+   "captured_at": "2026-11-29T07:20:41Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 23766,
+   "trimmed_len": 1329
+  },
+  {
+   "file": "extra/thunderstore_known.json",
+   "site": "Thunderstore",
+   "username": "BepInEx",
+   "url": "https://thunderstore.io/api/cyberstorm/team/BepInEx/",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://thunderstore.io/api/cyberstorm/team/BepInEx/",
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:20:41Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 57,
+   "trimmed_len": 57
+  },
+  {
+   "file": "extra/thunderstore_missing.json",
+   "site": "Thunderstore",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://thunderstore.io/api/cyberstorm/team/qzx7kv2wpl9m/",
+   "post": null,
+   "http_code": "404",
+   "realurl": "https://thunderstore.io/api/cyberstorm/team/qzx7kv2wpl9m/",
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "HTTP 404, expected 200",
+   "captured_at": "2026-11-29T07:20:44Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 45,
+   "trimmed_len": 45
+  },
+  {
+   "file": "extra/modrinth_known.json",
+   "site": "Modrinth",
+   "username": "Geometrically",
+   "url": "https://api.modrinth.com/v2/user/Geometrically",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://api.modrinth.com/v2/user/Geometrically",
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:20:45Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 375,
+   "trimmed_len": 375
+  },
+  {
+   "file": "extra/modrinth_missing.html",
+   "site": "Modrinth",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://api.modrinth.com/v2/user/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "404",
+   "realurl": "https://api.modrinth.com/v2/user/qzx7kv2wpl9m",
+   "headers": {
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "empty response (HTTP 404)",
+   "captured_at": "2026-11-29T07:20:47Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 0,
+   "trimmed_len": 0
+  },
+  {
+   "file": "extra/platinmods_known.html",
+   "site": "Platinmods",
+   "username": "PMT",
+   "url": "https://platinmods.com/members/?username=PMT",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://platinmods.com/members/pmt.1004208/",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T11:54:32Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, spiderfoot.config.DEFAULT_USER_AGENT (Firefox 161), from a datacenter egress IP",
+   "full_len": 42280,
+   "trimmed_len": 923
+  },
+  {
+   "file": "extra/platinmods_missing.html",
+   "site": "Platinmods",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://platinmods.com/members/?username=qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://platinmods.com/members/?username=qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "m_string present",
+   "captured_at": "2026-11-29T11:54:33Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, spiderfoot.config.DEFAULT_USER_AGENT (Firefox 161), from a datacenter egress IP",
+   "full_len": 68254,
+   "trimmed_len": 981
+  },
+  {
+   "file": "extra/scriptblox_known.json",
+   "site": "ScriptBlox",
+   "username": "Moondiety",
+   "url": "https://scriptblox.com/api/user/info/Moondiety",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://scriptblox.com/api/user/info/Moondiety",
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T11:54:35Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, spiderfoot.config.DEFAULT_USER_AGENT (Firefox 161), from a datacenter egress IP",
+   "full_len": 5318,
+   "trimmed_len": 258
+  },
+  {
+   "file": "extra/scriptblox_missing.json",
+   "site": "ScriptBlox",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://scriptblox.com/api/user/info/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "404",
+   "realurl": "https://scriptblox.com/api/user/info/qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "HTTP 404, expected 200",
+   "captured_at": "2026-11-29T11:54:37Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, spiderfoot.config.DEFAULT_USER_AGENT (Firefox 161), from a datacenter egress IP",
+   "full_len": 29,
+   "trimmed_len": 29
+  },
+  {
+   "file": "extra/onedio_known.html",
+   "site": "Onedio",
+   "username": "onedio",
+   "url": "https://onedio.com/profil/onedio",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://onedio.com/profil/onedio",
+   "headers": {
+    "content-type": "text/html; charset=utf-8"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:20:47Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 455857,
+   "trimmed_len": 1297
+  },
+  {
+   "file": "extra/onedio_missing.html",
+   "site": "Onedio",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://onedio.com/profil/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "404",
+   "realurl": "https://onedio.com/profil/qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "text/html; charset=utf-8"
+   },
+   "decision": "missing",
+   "reason": "HTTP 404, expected 200",
+   "captured_at": "2026-11-29T07:20:49Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 365174,
+   "trimmed_len": 1316
+  },
+  {
+   "file": "extra/bionluk_known.html",
+   "site": "Bionluk",
+   "username": "bionluk",
+   "url": "https://bionluk.com/bionluk",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://bionluk.com/bionluk",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:20:50Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 84141,
+   "trimmed_len": 1292
+  },
+  {
+   "file": "extra/bionluk_missing.html",
+   "site": "Bionluk",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://bionluk.com/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "404",
+   "realurl": "https://bionluk.com/qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "HTTP 404, expected 200",
+   "captured_at": "2026-11-29T07:20:51Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 26166,
+   "trimmed_len": 1347
+  },
+  {
+   "file": "extra/uludagsozluk_known.html",
+   "site": "Uludağ Sözlük",
+   "username": "uludagsozluk01",
+   "url": "https://www.uludagsozluk.com/uludagsozluk01",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://www.uludagsozluk.com/uludagsozluk01",
+   "headers": {
+    "content-type": "text/html; charset=UTF-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:20:52Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 113723,
+   "trimmed_len": 1129
+  },
+  {
+   "file": "extra/uludagsozluk_missing.html",
+   "site": "Uludağ Sözlük",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://www.uludagsozluk.com/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://www.uludagsozluk.com/qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "text/html; charset=UTF-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "m_string present",
+   "captured_at": "2026-11-29T07:20:55Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 1337,
+   "trimmed_len": 1337
+  },
+  {
+   "file": "extra/donanimhaber_known.html",
+   "site": "DonanımHaber Forum",
+   "username": "powerstorm",
+   "url": "https://forum.donanimhaber.com/profil/powerstorm",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://forum.donanimhaber.com/profil/powerstorm",
+   "headers": {
+    "server": "nginx",
+    "content-type": "text/html; charset=utf-8"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:20:56Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 156073,
+   "trimmed_len": 1083
+  },
+  {
+   "file": "extra/donanimhaber_missing.html",
+   "site": "DonanımHaber Forum",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://forum.donanimhaber.com/profil/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://forum.donanimhaber.com/profil/qzx7kv2wpl9m",
+   "headers": {
+    "server": "nginx"
+   },
+   "decision": "missing",
+   "reason": "empty response (HTTP 200)",
+   "captured_at": "2026-11-29T07:21:00Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 0,
+   "trimmed_len": 0
+  },
+  {
+   "file": "extra/r10net_known.html",
+   "site": "R10.net",
+   "username": "NymO",
+   "url": "https://www.r10.net/member.php?username=NymO",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://www.r10.net/nymo",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:21:01Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 1071233,
+   "trimmed_len": 1036
+  },
+  {
+   "file": "extra/r10net_missing.html",
+   "site": "R10.net",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://www.r10.net/member.php?username=qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://www.r10.net/member.php?username=qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "m_string present",
+   "captured_at": "2026-11-29T07:21:06Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 1045626,
+   "trimmed_len": 1305
+  },
+  {
+   "file": "extra/tahribat_known.html",
+   "site": "Tahribat",
+   "username": "HolyOne",
+   "url": "https://www.tahribat.com/Members/HolyOne",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://www.tahribat.com/Members/HolyOne",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:21:08Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 152371,
+   "trimmed_len": 1299
+  },
+  {
+   "file": "extra/tahribat_missing.html",
+   "site": "Tahribat",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://www.tahribat.com/Members/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "404",
+   "realurl": "https://www.tahribat.com/Members/qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "HTTP 404, expected 200",
+   "captured_at": "2026-11-29T07:21:09Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 19180,
+   "trimmed_len": 666
+  },
+  {
+   "file": "extra/1000kitap_known.html",
+   "site": "1000Kitap",
+   "username": "1000kitap",
+   "url": "https://1000kitap.com/1000kitap",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://1000kitap.com/1000kitap",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:21:10Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 103353,
+   "trimmed_len": 1271
+  },
+  {
+   "file": "extra/1000kitap_missing.html",
+   "site": "1000Kitap",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://1000kitap.com/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "404",
+   "realurl": "https://1000kitap.com/qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "HTTP 404, expected 200",
+   "captured_at": "2026-11-29T07:21:11Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 13289,
+   "trimmed_len": 679
+  },
+  {
+   "file": "extra/yemekcom_known.html",
+   "site": "Yemek.com",
+   "username": "yemekcom",
+   "url": "https://yemek.com/profil/yemekcom/",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://yemek.com/profil/yemekcom/",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:21:12Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 172436,
+   "trimmed_len": 1125
+  },
+  {
+   "file": "extra/yemekcom_missing.html",
+   "site": "Yemek.com",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://yemek.com/profil/qzx7kv2wpl9m/",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://yemek.com/yazarlar/",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "redirected away from the profile",
+   "captured_at": "2026-11-29T07:21:14Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 129138,
+   "trimmed_len": 578
+  },
+  {
+   "file": "wmn/gamejolt_known.json",
+   "site": "Game Jolt",
+   "username": "gamejolt",
+   "url": "https://gamejolt.com/site-api/web/profile/@gamejolt/",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://gamejolt.com/site-api/web/profile/@gamejolt/",
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:21:15Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 8400,
+   "trimmed_len": 1621,
+   "note": "real profile that also contains WMN's m_string 'null,'"
+  },
+  {
+   "file": "wmn/gamejolt_missing.json",
+   "site": "Game Jolt",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://gamejolt.com/site-api/web/profile/@qzx7kv2wpl9m/",
+   "post": null,
+   "http_code": "404",
+   "realurl": "https://gamejolt.com/site-api/web/profile/@qzx7kv2wpl9m/",
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "HTTP 404, expected 200",
+   "captured_at": "2026-11-29T07:21:18Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 74,
+   "trimmed_len": 74
+  },
+  {
+   "file": "wmn/osu_known.html",
+   "site": "osu!",
+   "username": "peppy",
+   "url": "https://osu.ppy.sh/users/peppy",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://osu.ppy.sh/users/2",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:21:19Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 314371,
+   "trimmed_len": 670,
+   "note": "osu.ppy.sh/users/peppy redirects to /users/2; this is the final page"
+  },
+  {
+   "file": "wmn/osu_missing.html",
+   "site": "osu!",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://osu.ppy.sh/users/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "404",
+   "realurl": "https://osu.ppy.sh/users/qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "HTTP 404, expected 302",
+   "captured_at": "2026-11-29T07:21:21Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 109799,
+   "trimmed_len": 1307
+  },
+  {
+   "file": "wmn/discord_ratelimited.json",
+   "site": "Discord (User)",
+   "username": "discord",
+   "url": "https://discord.com/api/v9/unique-username/username-attempt-unauthed",
+   "post": "{\"username\":\"discord\"}",
+   "http_code": "429",
+   "realurl": "https://discord.com/api/v9/unique-username/username-attempt-unauthed",
+   "headers": {
+    "content-type": "application/json",
+    "server": "cloudflare",
+    "retry-after": "1196"
+   },
+   "decision": "blocked",
+   "reason": "rate limited (HTTP 429)",
+   "captured_at": "2026-11-29T07:21:22Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 92,
+   "trimmed_len": 92,
+   "note": "POST answered HTTP 429 on the first request from this IP"
+  },
+  {
+   "file": "wmn/steemit_known.json",
+   "site": "Steemit",
+   "username": "steemit",
+   "url": "https://signup.steemit.com/api/check_username",
+   "post": "{\"username\":\"steemit\"}",
+   "http_code": "200",
+   "realurl": "https://signup.steemit.com/api/check_username",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T07:31:23Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 62,
+   "trimmed_len": 62,
+   "note": "POST username check for the official @steemit account; the answer does not repeat the name"
+  },
+  {
+   "file": "wmn/steemit_missing.json",
+   "site": "Steemit",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://signup.steemit.com/api/check_username",
+   "post": "{\"username\":\"qzx7kv2wpl9m\"}",
+   "http_code": "200",
+   "realurl": "https://signup.steemit.com/api/check_username",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "server": "cloudflare"
+   },
+   "decision": "missing",
+   "reason": "m_string present",
+   "captured_at": "2026-11-29T07:31:24Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 16,
+   "trimmed_len": 16
+  },
+  {
+   "file": "blocked/oguser_challenge.html",
+   "site": "OGU",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://oguser.com/qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "403",
+   "realurl": "https://oguser.com/qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "text/html; charset=UTF-8",
+    "cf-mitigated": "challenge",
+    "server": "cloudflare"
+   },
+   "decision": "blocked",
+   "reason": "Cloudflare challenge",
+   "captured_at": "2026-11-29T07:22:09Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 86191,
+   "trimmed_len": 150,
+   "note": "profile path of oguser.com behind a Cloudflare managed challenge (random name only); challenge scripts and tokens removed"
+  },
+  {
+   "file": "blocked/yougame_429.html",
+   "site": "YouGame",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://yougame.biz/members/qzx7kv2wpl9m.1/",
+   "post": null,
+   "http_code": "429",
+   "realurl": "https://yougame.biz/members/qzx7kv2wpl9m.1/",
+   "headers": {
+    "server": "nginx",
+    "content-type": "text/html; charset=utf-8"
+   },
+   "decision": "blocked",
+   "reason": "rate limited (HTTP 429)",
+   "captured_at": "2026-11-29T07:22:09Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, Firefox 128 UA, from a datacenter egress IP",
+   "full_len": 4609,
+   "trimmed_len": 631,
+   "note": "yougame.biz browser-check page served with HTTP 429 (random name only); fingerprinting script removed"
+  },
+  {
+   "file": "wmn/x_taken.json",
+   "site": "X",
+   "username": "WebBreacher",
+   "url": "https://api.x.com/i/users/username_available.json?username=WebBreacher",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://api.x.com/i/users/username_available.json?username=WebBreacher",
+   "headers": {
+    "content-type": "application/json;charset=utf-8",
+    "server": "cloudflare envoy"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T15:19:25Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, spiderfoot.config.DEFAULT_USER_AGENT, from a datacenter egress IP",
+   "full_len": 134,
+   "trimmed_len": 134,
+   "note": "username-availability check (availability_checks): taken answer, which does not repeat the name; the decision is with availability_checks on, which exempts it from musthavename"
+  },
+  {
+   "file": "wmn/x_free.json",
+   "site": "X",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://api.x.com/i/users/username_available.json?username=qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://api.x.com/i/users/username_available.json?username=qzx7kv2wpl9m",
+   "headers": {
+    "content-type": "application/json;charset=utf-8",
+    "server": "cloudflare envoy"
+   },
+   "decision": "missing",
+   "reason": "m_string present",
+   "captured_at": "2026-11-29T15:19:03Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, spiderfoot.config.DEFAULT_USER_AGENT, from a datacenter egress IP",
+   "full_len": 74,
+   "trimmed_len": 74,
+   "note": "username-availability check (availability_checks): the random name is free"
+  },
+  {
+   "file": "wmn/roblox_taken.json",
+   "site": "Roblox",
+   "username": "builderman",
+   "url": "https://auth.roblox.com/v1/usernames/validate?username=builderman&birthday=2019-12-31T23:00:00.000Z",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://auth.roblox.com/v1/usernames/validate?username=builderman&birthday=2019-12-31T23:00:00.000Z",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "server": "public-gateway"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T15:19:05Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, spiderfoot.config.DEFAULT_USER_AGENT, from a datacenter egress IP",
+   "full_len": 49,
+   "trimmed_len": 49,
+   "note": "username-availability check (availability_checks): taken answer, which does not repeat the name; the decision is with availability_checks on, which exempts it from musthavename"
+  },
+  {
+   "file": "wmn/roblox_free.json",
+   "site": "Roblox",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://auth.roblox.com/v1/usernames/validate?username=qzx7kv2wpl9m&birthday=2019-12-31T23:00:00.000Z",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://auth.roblox.com/v1/usernames/validate?username=qzx7kv2wpl9m&birthday=2019-12-31T23:00:00.000Z",
+   "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "server": "public-gateway"
+   },
+   "decision": "missing",
+   "reason": "m_string present",
+   "captured_at": "2026-11-29T15:19:06Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, spiderfoot.config.DEFAULT_USER_AGENT, from a datacenter egress IP",
+   "full_len": 40,
+   "trimmed_len": 40,
+   "note": "username-availability check (availability_checks): the random name is free"
+  },
+  {
+   "file": "wmn/boardgamegeek_taken.json",
+   "site": "BoardGameGeek",
+   "username": "Aldie",
+   "url": "https://api.geekdo.com/api/accounts/validate/username?username=Aldie",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://api.geekdo.com/api/accounts/validate/username?username=Aldie",
+   "headers": {
+    "server": "nginx",
+    "content-type": "application/json"
+   },
+   "decision": "found",
+   "reason": "found",
+   "captured_at": "2026-11-29T15:19:08Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, spiderfoot.config.DEFAULT_USER_AGENT, from a datacenter egress IP",
+   "full_len": 68,
+   "trimmed_len": 68,
+   "note": "username-availability check (availability_checks): taken answer, which does not repeat the name; the decision is with availability_checks on, which exempts it from musthavename"
+  },
+  {
+   "file": "wmn/boardgamegeek_free.json",
+   "site": "BoardGameGeek",
+   "username": "qzx7kv2wpl9m",
+   "url": "https://api.geekdo.com/api/accounts/validate/username?username=qzx7kv2wpl9m",
+   "post": null,
+   "http_code": "200",
+   "realurl": "https://api.geekdo.com/api/accounts/validate/username?username=qzx7kv2wpl9m",
+   "headers": {
+    "server": "nginx",
+    "content-type": "application/json"
+   },
+   "decision": "missing",
+   "reason": "m_string present",
+   "captured_at": "2026-11-29T15:19:10Z",
+   "captured_how": "sflib.SpiderFoot.fetchUrl, spiderfoot.config.DEFAULT_USER_AGENT, from a datacenter egress IP",
+   "full_len": 16,
+   "trimmed_len": 16,
+   "note": "username-availability check (availability_checks): the random name is free"
+  }
+ ]
+}

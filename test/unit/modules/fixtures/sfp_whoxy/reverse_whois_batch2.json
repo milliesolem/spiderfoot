@@ -1,0 +1,45 @@
+{
+  "status": 1,
+  "api_query": "reverse_whois",
+  "search_identifier": {
+    "email": "domain@example.com",
+    "after": "1419408000000_2037489"
+  },
+  "total_results": 4,
+  "current_results": 2,
+  "search_result": [
+    {
+      "num": 4,
+      "domain_name": "722.email",
+      "query_time": "2014-07-03 07:00:00",
+      "create_date": "2014-07-02",
+      "update_date": "2014-07-03",
+      "expiry_date": "2015-07-02",
+      "domain_registrar": {
+        "registrar_name": "1&1 Internet AG"
+      },
+      "name_servers": [
+        "ns1.hostmonster.com",
+        "ns2.hostmonster.com"
+      ]
+    },
+    {
+      "num": 5,
+      "domain_name": "freewaremission.com",
+      "query_time": "2014-07-31 07:00:00",
+      "create_date": "2014-07-30",
+      "update_date": "2014-07-30",
+      "expiry_date": "2015-07-30",
+      "domain_registrar": {
+        "iana_id": 69,
+        "registrar_name": "Tucows Domains, Inc."
+      },
+      "name_servers": [
+        "ns1.livedns.co.uk",
+        "ns2.livedns.co.uk",
+        "ns3.livedns.co.uk"
+      ]
+    }
+  ],
+  "api_execution_time": 0.25
+}

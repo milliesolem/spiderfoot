@@ -1,0 +1,854 @@
+{
+  "license": [
+    "Copyright (C) 2015-2026 Micah Hoffman",
+    "This work is licensed under the Creative Commons Attribution-ShareAlike",
+    "4.0 International License. To view a copy of this license, visit",
+    "http://creativecommons.org/licenses/by-sa/4.0/ or send a letter to",
+    "Creative Commons, PO Box 1866, Mountain View, CA 94042, USA."
+  ],
+  "authors": [
+    "3xp0rt",
+    "AlexisPradoOficial",
+    "funnyzak",
+    "jschibberges",
+    "mbiesiad",
+    "Micah Hoffman",
+    "mtedholm",
+    "NovaCode37",
+    "Owen Ross"
+  ],
+  "categories": [
+    "archived",
+    "art",
+    "blog",
+    "business",
+    "coding",
+    "dating",
+    "finance",
+    "gaming",
+    "health",
+    "hobby",
+    "images",
+    "misc",
+    "music",
+    "news",
+    "political",
+    "search",
+    "shopping",
+    "social",
+    "tech",
+    "video",
+    "xx NSFW xx"
+  ],
+  "sites": [
+    {
+      "name": "AniList",
+      "uri_check": "https://graphql.anilist.co",
+      "uri_pretty": "https://anilist.co/user/{account}",
+      "post_body": "{\"query\":\"query{User(name:\\\"{account}\\\"){id name}}\"}",
+      "headers": {
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+      },
+      "e_code": 200,
+      "e_string": "\"id\":",
+      "m_string": "Not Found",
+      "m_code": 404,
+      "known": [
+        "test",
+        "johndoe"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "Anime-Planet",
+      "uri_check": "https://www.anime-planet.com/api/validation/username",
+      "uri_pretty": "https://www.anime-planet.com/users/{account}",
+      "post_body": "{\"username\":\"{account}\"}",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "e_code": 400,
+      "e_string": "\"msg\":\"Username is unavailable\"",
+      "m_string": "\"status\":\"ok\"",
+      "m_code": 200,
+      "known": [
+        "zala",
+        "lindapearl"
+      ],
+      "cat": "social",
+      "protection": [
+        "cloudflare"
+      ]
+    },
+    {
+      "name": "BoardGameGeek",
+      "uri_check": "https://api.geekdo.com/api/accounts/validate/username?username={account}",
+      "uri_pretty": "https://boardgamegeek.com/user/{account}",
+      "e_code": 200,
+      "e_string": "\"message\":\"Sorry, this username is already taken.\"",
+      "m_string": "\"isValid\":true",
+      "m_code": 200,
+      "known": [
+        "ntrautner",
+        "Petdoc"
+      ],
+      "cat": "gaming"
+    },
+    {
+      "name": "Buy Me a Coffee",
+      "uri_check": "https://app.buymeacoffee.com/api/v1/check_availability",
+      "uri_pretty": "https://buymeacoffee.com/{account}",
+      "post_body": "{\"project_slug\":\"{account}\"}",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "e_code": 200,
+      "e_string": "\"available\":false",
+      "m_string": "\"available\":true",
+      "m_code": 200,
+      "known": [
+        "freebird",
+        "robinwong"
+      ],
+      "cat": "finance",
+      "protection": [
+        "cloudflare"
+      ]
+    },
+    {
+      "name": "Codeforces",
+      "uri_check": "https://codeforces.com/api/user.info?handles={account}",
+      "uri_pretty": "https://codeforces.com/profile/{account}",
+      "e_code": 200,
+      "e_string": "\"status\":\"OK\"",
+      "m_string": "\"status\":\"FAILED\"",
+      "m_code": 400,
+      "known": [
+        "Abdul01",
+        "Abdullah"
+      ],
+      "cat": "coding"
+    },
+    {
+      "name": "COLOURlovers",
+      "uri_check": "https://www.colourlovers.com/ajax/check-username-availability",
+      "uri_pretty": "https://www.colourlovers.com/lover/{account}",
+      "post_body": "userName={account}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
+      },
+      "e_code": 200,
+      "e_string": "\"_status\":\"unavailable\"",
+      "m_string": "\"_status\":\"available\"",
+      "m_code": 200,
+      "known": [
+        "timanttimaarit",
+        "tsoloweyko"
+      ],
+      "cat": "hobby",
+      "protection": [
+        "cloudflare"
+      ]
+    },
+    {
+      "name": "Cropty",
+      "uri_check": "https://api.cropty.io/v1/auth/{account}",
+      "uri_pretty": "https://www.cropty.io/@{account}",
+      "e_code": 200,
+      "e_string": "\"name\":",
+      "m_string": "\"errors\":",
+      "m_code": 404,
+      "known": [
+        "mailmal",
+        "dosash"
+      ],
+      "cat": "finance"
+    },
+    {
+      "name": "devRant",
+      "uri_check": "https://devrant.com/api/get-user-id?app=3&username={account}",
+      "uri_pretty": "https://devrant.com/users/{account}",
+      "e_code": 200,
+      "e_string": "\"success\":true",
+      "m_string": "\"success\":false",
+      "m_code": 400,
+      "known": [
+        "dfox",
+        "trogus"
+      ],
+      "cat": "coding"
+    },
+    {
+      "name": "Discord (User)",
+      "uri_check": "https://discord.com/api/v9/unique-username/username-attempt-unauthed",
+      "post_body": "{\"username\":\"{account}\"}",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "e_code": 200,
+      "e_string": "\"taken\":true",
+      "m_string": "\"taken\":false",
+      "m_code": 200,
+      "known": [
+        "test",
+        "web"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "Electrobel",
+      "uri_check": "https://be.electrobel.org/register.ajax",
+      "uri_pretty": "https://be.electrobel.org/{account}",
+      "post_body": "action=checkUsername&username={account}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "e_code": 200,
+      "e_string": "\"html\":\"Username exists<br\\/>Please choose another\"",
+      "m_string": "\"html\":\"Name is available\"",
+      "m_code": 200,
+      "known": [
+        "wixel",
+        "Gloomer"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "EPORNER",
+      "uri_check": "https://www.eporner.com/xhr/check/",
+      "uri_pretty": "https://www.eporner.com/profile/{account}/",
+      "post_body": "xhr=1&act=check_login&login={account}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
+      },
+      "e_code": 200,
+      "e_string": "\"msg_body\":\"This login already exists. Choose another one\"",
+      "m_string": "\"msg_body\":\"Available\"",
+      "m_code": 200,
+      "known": [
+        "LAM_2030",
+        "DianaX814"
+      ],
+      "cat": "xx NSFW xx"
+    },
+    {
+      "name": "Etoro",
+      "uri_check": "https://www.etoro.com/api/logininfo/v1.1/users/{account}",
+      "uri_pretty": "https://www.etoro.com/people/{account}",
+      "e_code": 200,
+      "e_string": "\"gcid\":",
+      "m_string": "\"ErrorCode\":\"NotFound\"",
+      "m_code": 404,
+      "known": [
+        "jeepsontrading",
+        "armandofoschini"
+      ],
+      "cat": "finance",
+      "protection": [
+        "cloudflare"
+      ]
+    },
+    {
+      "name": "Fiverr",
+      "uri_check": "https://www.fiverr.com/validate_username",
+      "uri_pretty": "https://www.fiverr.com/{account}",
+      "post_body": "{\"username\": \"{account}\"}",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "e_code": 201,
+      "e_string": "\"errorKeys\":[[\"username\",\"user_taken\"]]",
+      "m_string": "\"status\":\"success\"",
+      "m_code": 201,
+      "known": [
+        "yellowdd",
+        "samanvay"
+      ],
+      "cat": "shopping"
+    },
+    {
+      "name": "Folkd",
+      "uri_check": "https://www.folkd.com/?app=core&module=system&controller=ajax&do=usernameExists&input={account}",
+      "uri_pretty": "https://www.folkd.com/search/?q={account}&quick=1&type=core_members",
+      "e_code": 200,
+      "e_string": "\"message\":\"That display name is in use by another member.\"",
+      "m_string": "\"result\":\"ok\"",
+      "m_code": 200,
+      "known": [
+        "smartplayapk",
+        "abdulmerfantz"
+      ],
+      "cat": "social",
+      "protection": [
+        "other"
+      ]
+    },
+    {
+      "name": "Fotolog Archived Profile",
+      "uri_check": "https://archive.org/wayback/available?url=https://www.fotolog.com/{account}",
+      "uri_pretty": "https://web.archive.org/web/2/fotolog.com/{account}",
+      "e_code": 200,
+      "e_string": "\"archived_snapshots\": {\"closest\"",
+      "m_string": "\"archived_snapshots\": {}",
+      "m_code": 200,
+      "known": [
+        "x_zudex_x",
+        "angelito"
+      ],
+      "cat": "archived"
+    },
+    {
+      "name": "HackerOne",
+      "uri_check": "https://hackerone.com/graphql",
+      "uri_pretty": "https://hackerone.com/{account}",
+      "post_body": "{\"query\":\"query($url: URI!) {\\n        resource(url: $url) {\\n            ... on User { username }\\n        }\\n    }\",\"variables\":{\"url\":\"{account}\"}}",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "e_code": 200,
+      "e_string": "\"username\":",
+      "m_string": "\"type\":\"NOT_FOUND\"",
+      "m_code": 200,
+      "known": [
+        "born2hack",
+        "godiego"
+      ],
+      "cat": "tech"
+    },
+    {
+      "name": "Holopin",
+      "uri_check": "https://www.holopin.io/api/auth/username",
+      "uri_pretty": "https://holopin.io/@{account}#",
+      "post_body": "{\"username\":\"{account}\"}",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "e_code": 200,
+      "e_string": "\"available\":false",
+      "m_string": "\"available\":true",
+      "m_code": 200,
+      "known": [
+        "holo",
+        "john",
+        "fire"
+      ],
+      "cat": "hobby"
+    },
+    {
+      "name": "Instagram_archives",
+      "uri_check": "https://archive.org/wayback/available?url=https://instagram.com/{account}/",
+      "e_code": 200,
+      "e_string": "\"archived_snapshots\": {\"closest\"",
+      "m_string": "\"archived_snapshots\": {}}",
+      "m_code": 200,
+      "known": [
+        "zuck",
+        "jack"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "Instructables",
+      "uri_check": "https://www.instructables.com/json-api/showAuthorExists?screenName={account}",
+      "uri_pretty": "https://www.instructables.com/member/{account}/",
+      "e_code": 200,
+      "e_string": "\"exists\": true",
+      "m_string": "\"error\": \"Sorry, we couldn't find that one!\"",
+      "m_code": 404,
+      "known": [
+        "davidandora",
+        "test"
+      ],
+      "cat": "hobby"
+    },
+    {
+      "name": "kashipara",
+      "uri_check": "https://www.kashipara.com/ajax/checkNewUser.php",
+      "uri_pretty": "https://www.kashipara.com/profile/user/{account}",
+      "post_body": "id=UserName&value={account}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "e_code": 200,
+      "e_string": "\"message\":\"UserName already Exist\"",
+      "m_string": "\"message\":\"UserName avalible\"",
+      "m_code": 200,
+      "known": [
+        "lopalopa",
+        "westde123"
+      ],
+      "cat": "tech"
+    },
+    {
+      "name": "Kwork",
+      "uri_check": "https://kwork.ru/user_kworks/{account}",
+      "uri_pretty": "https://kwork.ru/user/{account}",
+      "post_body": "{\"username\":\"{account}\",\"offset\":0,\"limit\":10}",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "e_code": 200,
+      "e_string": "\"success\":true",
+      "m_string": "\"success\":false",
+      "m_code": 200,
+      "known": [
+        "ilkarkarakurt",
+        "sergeymeshiy"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "Learn CW Online",
+      "uri_check": "https://lcwo.net/api/user_exists.php",
+      "uri_pretty": "https://lcwo.net/profile/{account}",
+      "post_body": "username={account}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "e_code": 200,
+      "e_string": "\"user_exists\": 1",
+      "m_string": "\"user_exists\": 0",
+      "m_code": 200,
+      "known": [
+        "wm3o",
+        "test"
+      ],
+      "cat": "hobby"
+    },
+    {
+      "name": "LeetCode",
+      "uri_check": "https://leetcode.com/graphql/",
+      "uri_pretty": "https://leetcode.com/u/{account}/",
+      "post_body": "{\"query\":\"query userPublicProfile($username: String!) { matchedUser(username: $username) { username } }\",\"variables\":{\"username\":\"{account}\"},\"operationName\":\"userPublicProfile\"}",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "e_code": 200,
+      "e_string": "\"username\":",
+      "m_string": "\"matchedUser\":null",
+      "m_code": 200,
+      "known": [
+        "aku_2000",
+        "wengh"
+      ],
+      "cat": "coding"
+    },
+    {
+      "name": "LevelBlue",
+      "uri_check": "https://otx.alienvault.com/otxapi/auth/validate?username={account}",
+      "uri_pretty": "https://otx.alienvault.com/user/{account}/pulses",
+      "e_code": 400,
+      "e_string": "\"username\": [\"This username is already taken\"]",
+      "m_string": "{}",
+      "m_code": 200,
+      "known": [
+        "BotnetExposer",
+        "jamesbrine"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "lichess.org",
+      "uri_check": "https://lichess.org/api/player/autocomplete?term={account}&exists=1",
+      "uri_pretty": "https://lichess.org/@/{account}",
+      "e_code": 200,
+      "e_string": "true",
+      "m_string": "false",
+      "m_code": 200,
+      "known": [
+        "mohammed01",
+        "mohammed03"
+      ],
+      "cat": "gaming"
+    },
+    {
+      "name": "Maroc_nl",
+      "uri_check": "https://www.maroc.nl/forums/members/{account}.html",
+      "e_code": 200,
+      "e_string": "Bekijk Profiel:",
+      "m_string": "Deze gebruiker is niet geregistreerd",
+      "m_code": 200,
+      "known": [
+        "brahim",
+        "brahim01"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "Meta-Wiki (Wikimedia)",
+      "uri_check": "https://meta.wikimedia.org/wiki/Special:CentralAuth?target={account}",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:147.0) Gecko/20100101 Firefox/147.0"
+      },
+      "e_code": 200,
+      "e_string": "id='mw-centralauth-info'",
+      "m_string": "There is no global account for",
+      "m_code": 200,
+      "known": [
+        "sector051",
+        "webbreacher"
+      ],
+      "cat": "news",
+      "protection": [
+        "user-agent"
+      ]
+    },
+    {
+      "name": "Minds",
+      "uri_check": "https://www.minds.com/api/v3/register/validate?username={account}",
+      "uri_pretty": "https://www.minds.com/{account}/",
+      "e_code": 200,
+      "e_string": "\"valid\":false",
+      "m_string": "\"valid\":true",
+      "m_code": 200,
+      "known": [
+        "gigan996",
+        "mindsgaming"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "Minecraft List",
+      "uri_check": "https://minecraftlist.com/api/legacy/players/{account}",
+      "uri_pretty": "https://minecraftlist.com/players/{account}",
+      "e_code": 200,
+      "e_string": "\"found\":true",
+      "m_string": "\"found\":false",
+      "m_code": 200,
+      "known": [
+        "fear837",
+        "dream"
+      ],
+      "cat": "gaming"
+    },
+    {
+      "name": "Mod DB",
+      "uri_check": "https://www.moddb.com/html/scripts/autocomplete.php?a=username&q={account}",
+      "uri_pretty": "https://www.moddb.com/members/{account}",
+      "e_code": 200,
+      "e_string": "\"available\":false",
+      "m_string": "\"available\":true",
+      "m_code": 200,
+      "known": [
+        "sprinklesoup",
+        "emargy"
+      ],
+      "cat": "gaming"
+    },
+    {
+      "name": "OpenStreetMap Wiki",
+      "uri_check": "https://wiki.openstreetmap.org/w/api.php?action=query&format=json&list=users&ususers={account}",
+      "uri_pretty": "https://wiki.openstreetmap.org/wiki/User:{account}",
+      "e_code": 200,
+      "e_string": "\"userid\":",
+      "m_string": "\"missing\":\"\"",
+      "m_code": 200,
+      "known": [
+        "kemkim",
+        "john"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "Pikabu",
+      "uri_check": "https://pikabu.ru/ajax.php",
+      "uri_pretty": "https://pikabu.ru/@{account}",
+      "post_body": "route=signup/check-username&username={account}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
+      },
+      "e_code": 200,
+      "e_string": "\"result\":false",
+      "m_string": "\"result\":true",
+      "m_code": 200,
+      "known": [
+        "igor01",
+        "serguei"
+      ],
+      "cat": "social",
+      "protection": [
+        "ddos-guard"
+      ]
+    },
+    {
+      "name": "Plurk",
+      "uri_check": "https://www.plurk.com/{account}",
+      "e_code": 200,
+      "e_string": "Profile views",
+      "m_string": "Register your plurk account",
+      "m_code": 200,
+      "known": [
+        "test"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "PromoDJ",
+      "uri_check": "https://promodj.com/ajax/register.html?lang=en",
+      "uri_pretty": "https://promodj.com/{account}",
+      "post_body": "kind=nick&value={account}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
+      },
+      "e_code": 200,
+      "e_string": "Address you entered is already taken",
+      "m_string": "The address is free, it's great;)",
+      "m_code": 200,
+      "known": [
+        "sekoy",
+        "vovasmallny"
+      ],
+      "cat": "music"
+    },
+    {
+      "name": "Quizlet",
+      "uri_check": "https://quizlet.com/webapi/3.2/users/check-username?username={account}",
+      "uri_pretty": "https://quizlet.com/user/{account}/sets",
+      "e_code": 200,
+      "e_string": "\"identifier\":\"username_is_taken\"",
+      "m_string": "\"success\":true",
+      "m_code": 200,
+      "known": [
+        "Rita426",
+        "Muyao_531"
+      ],
+      "cat": "hobby",
+      "protection": [
+        "cloudflare"
+      ]
+    },
+    {
+      "name": "Roblox",
+      "uri_check": "https://auth.roblox.com/v1/usernames/validate?username={account}&birthday=2019-12-31T23:00:00.000Z",
+      "uri_pretty": "https://www.roblox.com/search/users?keyword={account}",
+      "e_code": 200,
+      "e_string": "Username is already in use",
+      "m_string": "Username is valid",
+      "m_code": 200,
+      "known": [
+        "LeetPawn",
+        "elephant459"
+      ],
+      "cat": "gaming"
+    },
+    {
+      "name": "ScoutWiki",
+      "uri_check": "https://en.scoutwiki.org/User:{account}",
+      "e_code": 200,
+      "e_string": "NewPP limit report",
+      "m_string": "is not registered",
+      "m_code": 301,
+      "known": [
+        "Mlh_nl",
+        "Benjism89"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "Scratch",
+      "uri_check": "https://api.scratch.mit.edu/accounts/checkusername/{account}/",
+      "uri_pretty": "https://scratch.mit.edu/users/{account}/",
+      "e_code": 200,
+      "e_string": "\"msg\":\"username exists\"",
+      "m_string": "\"msg\":\"valid username\"",
+      "m_code": 200,
+      "known": [
+        "griffpatch",
+        "-Zaire-"
+      ],
+      "cat": "coding"
+    },
+    {
+      "name": "Slideshare",
+      "uri_check": "https://www.slideshare.net/{account}",
+      "e_code": 200,
+      "e_string": "data-testid=\"report-button\"",
+      "m_string": "id=\"username-available\"",
+      "m_code": 200,
+      "known": [
+        "rebeccaskeeles",
+        "john"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "Steemit",
+      "uri_check": "https://signup.steemit.com/api/check_username",
+      "uri_pretty": "https://steemit.com/@{account}",
+      "post_body": "{\"username\":\"{account}\"}",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "e_code": 200,
+      "e_string": "\"type\":\"error_api_username_used\"",
+      "m_string": "\"success\":true",
+      "m_code": 200,
+      "known": [
+        "petlover",
+        "zalat"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "Stripchat",
+      "uri_check": "https://stripchat.com/api/front/users/checkUsername?username={account}",
+      "uri_pretty": "https://stripchat.com/{account}",
+      "e_code": 400,
+      "e_string": "\"error\":\"This username already exists\"",
+      "m_string": "[]",
+      "m_code": 200,
+      "known": [
+        "DulcieRichard",
+        "Katie-Mili"
+      ],
+      "cat": "xx NSFW xx"
+    },
+    {
+      "name": "TAPiTAG",
+      "uri_check": "https://account.tapitag.co/tapitag/api/v1/{account}",
+      "uri_pretty": "https://account.tapitag.co/{account}",
+      "e_code": 200,
+      "e_string": "User details are Showing",
+      "m_string": "The rf number is not valid",
+      "m_code": 200,
+      "known": [
+        "JonathanWallace",
+        "gearoidconsidine"
+      ],
+      "cat": "business"
+    },
+    {
+      "name": "Tindie",
+      "uri_check": "https://www.tindie.com/accounts/check_username/",
+      "uri_pretty": "https://www.tindie.com/stores/{account}/",
+      "post_body": "username={account}",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "e_code": 200,
+      "e_string": "\"errors\": [\"Username taken!\"]",
+      "m_string": "\"valid\": true",
+      "m_code": 200,
+      "known": [
+        "tehrabbitt",
+        "dekunukem"
+      ],
+      "cat": "shopping"
+    },
+    {
+      "name": "TryHackMe",
+      "uri_check": "https://tryhackme.com/api/user/exist/{account}",
+      "uri_pretty": "https://tryhackme.com/r/p/{account}",
+      "e_code": 200,
+      "e_string": "\"success\":true",
+      "m_string": "\"success\":false",
+      "m_code": 200,
+      "known": [
+        "user",
+        "goyalyuval15"
+      ],
+      "cat": "tech"
+    },
+    {
+      "name": "Venmo",
+      "uri_check": "https://account.venmo.com/u/{account}",
+      "e_code": 200,
+      "e_string": "profileInfo_username__",
+      "m_string": "Sorry, the page you requested does not exist!",
+      "m_code": 404,
+      "known": [
+        "John-Goolsby-8",
+        "kate-mura"
+      ],
+      "cat": "finance"
+    },
+    {
+      "name": "Wikimapia",
+      "uri_check": "https://wikimapia.org/user/register/?check=username&value={account}",
+      "uri_pretty": "https://wikimapia.org/user/tools/users_rating/?username={account}",
+      "e_code": 200,
+      "e_string": "\"ok\":false",
+      "m_string": "\"ok\":true",
+      "m_code": 200,
+      "known": [
+        "bubnilka",
+        "Teresa"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "Wishlistr",
+      "uri_check": "https://www.wishlistr.com/sign-up/?rs=checkUserName&rsargs[]={account}",
+      "uri_pretty": "https://www.wishlistr.com/{account}/",
+      "e_code": 200,
+      "e_string": "+:var res = \"",
+      "m_string": "+:var res = parseInt(0);",
+      "m_code": 200,
+      "known": [
+        "bodymodgrrrl",
+        "kethistle"
+      ],
+      "cat": "shopping"
+    },
+    {
+      "name": "WordPress.org (Forums)",
+      "uri_check": "https://login.wordpress.org/wp-json/wporg/v1/username-available/{account}",
+      "uri_pretty": "https://wordpress.org/support/users/{account}/",
+      "e_code": 200,
+      "e_string": "\"error\":\"That username is already in use.",
+      "m_string": "\"available\":true",
+      "m_code": 200,
+      "known": [
+        "jane",
+        "david"
+      ],
+      "cat": "blog"
+    },
+    {
+      "name": "WordPress.org (Profiles)",
+      "uri_check": "https://login.wordpress.org/wp-json/wporg/v1/username-available/{account}",
+      "uri_pretty": "https://profiles.wordpress.org/{account}/",
+      "e_code": 200,
+      "e_string": "\"error\":\"That username is already in use.",
+      "m_string": "\"available\":true",
+      "m_code": 200,
+      "known": [
+        "toszcze",
+        "mattsson"
+      ],
+      "cat": "blog"
+    },
+    {
+      "name": "X",
+      "uri_check": "https://api.x.com/i/users/username_available.json?username={account}",
+      "uri_pretty": "https://x.com/{account}",
+      "e_code": 200,
+      "e_string": "\"reason\":\"taken\"",
+      "m_string": "\"reason\":\"available\"",
+      "m_code": 200,
+      "known": [
+        "WebBreacher",
+        "OSINT_Tactical"
+      ],
+      "cat": "social"
+    },
+    {
+      "name": "Znanija",
+      "uri_check": "https://znanija.com/graphql/ru?operationName=NickAvailability&query=query%20NickAvailability%28%24nick%3AString%21%29%7BnickAvailability%28nick%3A%24nick%29%7BisAvailable%7D%7D&variables=%7B%22nick%22%3A%22{account}%22%7D",
+      "uri_pretty": "https://www.google.com/search?q=site:znanija.com+intext:{account}",
+      "e_code": 200,
+      "e_string": "\"isAvailable\":false",
+      "m_string": "\"isAvailable\":true",
+      "m_code": 200,
+      "known": [
+        "ila817674",
+        "abduabubakir42"
+      ],
+      "cat": "misc",
+      "protection": [
+        "cloudflare"
+      ]
+    }
+  ]
+}

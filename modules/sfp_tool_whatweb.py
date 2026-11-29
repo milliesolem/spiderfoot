@@ -2,7 +2,7 @@
 # -------------------------------------------------------------------------------
 # Name:        sfp_tool_whatweb
 # Purpose:     SpiderFoot plug-in for using the 'WhatWeb' tool.
-#              Tool: https://github.com/urbanadventurer/whatweb
+#              Tool: https://github.com/urbanadventurer/WhatWeb
 #
 # Author:      <bcoles@gmail.com>
 #
@@ -13,7 +13,7 @@
 
 import json
 import os.path
-from subprocess import PIPE, Popen, TimeoutExpired
+from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin, SpiderFootHelpers
 
@@ -33,8 +33,8 @@ class sfp_tool_whatweb(SpiderFootPlugin):
             "blogging platforms, statistic/analytics packages, JavaScript libraries, web servers, and embedded devices. "
             "WhatWeb has over 1800 plugins, each to recognise something different. "
             "WhatWeb also identifies version numbers, email addresses, account IDs, web framework modules, SQL errors, and more.",
-            'website': 'https://github.com/urbanadventurer/whatweb',
-            'repository': 'https://github.com/urbanadventurer/whatweb'
+            'website': 'https://morningstarsecurity.com/research/whatweb',
+            'repository': 'https://github.com/urbanadventurer/WhatWeb'
         },
     }
 
@@ -47,13 +47,26 @@ class sfp_tool_whatweb(SpiderFootPlugin):
 
     # Option descriptions
     optdescs = {
-        'aggression': 'Set WhatWeb aggression level (1-4)',
+        'aggression': 'Set WhatWeb aggression level: 1 (stealthy, one request), 3 (aggressive) or 4 (heavy).',
         'ruby_path': "Path to Ruby interpreter to use for WhatWeb. If just 'ruby' then it must be in your $PATH.",
         'whatweb_path': "Path to the whatweb executable file. Must be set."
     }
 
     results = None
     errorState = False
+
+    # Plugins that describe the page or its headers rather than software.
+    blacklist = [
+        'Country', 'IP',
+        'Script', 'Title',
+        'HTTPServer', 'RedirectLocation', 'UncommonHeaders', 'Via-Proxy', 'Cookies', 'HttpOnly',
+        'Strict-Transport-Security', 'x-hacker', 'x-machine', 'x-pingback', 'X-Backend', 'X-Cache',
+        'X-UA-Compatible', 'X-Powered-By', 'X-Forwarded-For', 'X-Frame-Options', 'X-XSS-Protection',
+        'Email', 'Meta-Author', 'PasswordField', 'Frame', 'HTML5', 'Open-Graph-Protocol',
+        'Content-Language', 'Meta-Refresh-Redirect', 'Allow', 'Access-Control-Allow-Methods',
+        'MetaGenerator', 'MetaPoweredBy', 'Meta-Geo', 'Content-Security-Policy', 'Modern-Security-Headers',
+        'WWW-Authenticate', 'X-Host', 'Object', 'Index-Of', 'robots_txt'
+    ]
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -69,6 +82,24 @@ class sfp_tool_whatweb(SpiderFootPlugin):
 
     def producedEvents(self):
         return ['RAW_RIR_DATA', 'WEBSERVER_BANNER', 'WEBSERVER_TECHNOLOGY']
+
+    def aggressionLevel(self):
+        """WhatWeb accepts aggression levels 1, 3 and 4 only.
+
+        Returns:
+            int: aggression level to pass to WhatWeb
+        """
+        try:
+            aggression = int(self.opts['aggression'])
+        except Exception:
+            return 1
+
+        if aggression >= 4:
+            return 4
+        if aggression == 3:
+            return 3
+        # Level 2 is not implemented and makes WhatWeb exit without scanning.
+        return 1
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -106,93 +137,96 @@ class sfp_tool_whatweb(SpiderFootPlugin):
             self.error("Invalid input, refusing to run.")
             return
 
-        # Set aggression level
-        try:
-            aggression = int(self.opts['aggression'])
-            if aggression > 4:
-                aggression = 4
-            if aggression < 1:
-                aggression = 1
-        except Exception:
-            aggression = 1
-
         # Run WhatWeb
         args = [
             self.opts['ruby_path'],
             exe,
             "--quiet",
-            "--aggression=" + str(aggression),
+            "--aggression=" + str(self.aggressionLevel()),
             "--log-json=/dev/stdout",
             "--user-agent=Mozilla/5.0",
             "--follow-redirect=never",
             eventData
         ]
         try:
-            p = Popen(args, stdout=PIPE, stderr=PIPE, timeout=300)
-            stdout, stderr = p.communicate(input=None)
+            p = Popen(args, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)
+        except OSError as e:
+            self.error(f"Unable to run WhatWeb: {e}")
+            self.errorState = True
+            return
+
+        try:
+            out, err = p.communicate(input=None, timeout=300)
         except TimeoutExpired:
             p.kill()
-            stdout, stderr = p.communicate()
+            p.communicate()
             self.debug(f"Timed out waiting for WhatWeb to finish against {eventData}")
             return
-        except Exception as e:
-            self.error(f"Unable to run WhatWeb: {e}")
-            return
+
+        stdout = out.decode('utf-8', errors='replace')
+        stderr = err.decode('utf-8', errors='replace')
 
         if p.returncode != 0:
             self.error("Unable to read WhatWeb output.")
-            self.debug("Error running WhatWeb: " + stderr + ", " + stdout)
+            self.debug(f"Error running WhatWeb: {stderr}, {stdout}")
             return
 
-        if not stdout:
+        if not stdout.strip():
             self.debug(f"WhatWeb returned no output for {eventData}")
+            if stderr:
+                self.debug(f"WhatWeb stderr: {stderr}")
             return
 
         try:
             result_json = json.loads(stdout)
-        except Exception as e:
+        except ValueError as e:
             self.error(f"Couldn't parse the JSON output of WhatWeb: {e}")
             return
 
-        if len(result_json) == 0:
+        if not isinstance(result_json, list):
+            self.error(f"Unexpected WhatWeb output for {eventData}")
             return
 
-        blacklist = [
-            'Country', 'IP',
-            'Script', 'Title',
-            'HTTPServer', 'RedirectLocation', 'UncommonHeaders', 'Via-Proxy', 'Cookies', 'HttpOnly',
-            'Strict-Transport-Security', 'x-hacker', 'x-machine', 'x-pingback', 'X-Backend', 'X-Cache',
-            'X-UA-Compatible', 'X-Powered-By', 'X-Forwarded-For', 'X-Frame-Options', 'X-XSS-Protection'
-        ]
+        if len(result_json) == 0:
+            # Unreachable targets are reported on stderr and logged as "[ ]".
+            self.debug(f"WhatWeb found nothing on {eventData}: {stderr}")
+            return
 
-        found = False
+        reported = list()
+
+        def report(etype, value):
+            if not value or not isinstance(value, str) or (etype, value) in reported:
+                return
+            reported.append((etype, value))
+            evt = SpiderFootEvent(etype, value, self.__name__, event)
+            self.notifyListeners(evt)
+
         for result in result_json:
-            plugin_matches = result.get('plugins')
-
-            if not plugin_matches:
+            if not isinstance(result, dict):
                 continue
 
-            if plugin_matches.get('HTTPServer'):
-                for w in plugin_matches.get('HTTPServer').get('string'):
-                    evt = SpiderFootEvent('WEBSERVER_BANNER', w, self.__name__, event)
-                    self.notifyListeners(evt)
-                    found = True
+            plugin_matches = result.get('plugins')
 
-            if plugin_matches.get('X-Powered-By'):
-                for w in plugin_matches.get('X-Powered-By').get('string'):
-                    evt = SpiderFootEvent('WEBSERVER_TECHNOLOGY', w, self.__name__, event)
-                    self.notifyListeners(evt)
-                    found = True
+            if not plugin_matches or not isinstance(plugin_matches, dict):
+                continue
+
+            for header, etype in [('HTTPServer', 'WEBSERVER_BANNER'), ('X-Powered-By', 'WEBSERVER_TECHNOLOGY')]:
+                match = plugin_matches.get(header)
+                if not isinstance(match, dict):
+                    continue
+                strings = match.get('string') or []
+                if isinstance(strings, str):
+                    strings = [strings]
+                for w in strings:
+                    report(etype, w)
 
             for plugin in plugin_matches:
-                if plugin in blacklist:
+                if plugin in self.blacklist:
                     continue
-                evt = SpiderFootEvent('WEBSERVER_TECHNOLOGY', plugin, self.__name__, event)
-                self.notifyListeners(evt)
-                found = True
+                report('WEBSERVER_TECHNOLOGY', plugin)
 
-        if found:
-            evt = SpiderFootEvent('RAW_RIR_DATA', str(result_json), self.__name__, event)
+        if reported:
+            evt = SpiderFootEvent('RAW_RIR_DATA', json.dumps(result_json), self.__name__, event)
             self.notifyListeners(evt)
 
 # End of sfp_tool_whatweb class

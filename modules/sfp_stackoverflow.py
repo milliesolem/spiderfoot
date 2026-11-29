@@ -10,9 +10,12 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import html
+import ipaddress
 import json
 import re
 import time
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
@@ -22,7 +25,7 @@ class sfp_stackoverflow(SpiderFootPlugin):
     meta = {
         'name': "StackOverflow",
         'summary': "Search StackOverflow for any mentions of a target domain. Returns potentially related information.",
-        'flags': ["errorprone", "apikey"],
+        'flags': ["errorprone", "apikey-optional"],
         'useCases': ["Passive"],
         'categories': ["Content Analysis"],
         'dataSource': {
@@ -34,13 +37,13 @@ class sfp_stackoverflow(SpiderFootPlugin):
             'apiKeyInstructions': [
                 "Visit https://stackapps.com/apps/oauth/register",
                 "Fill out the details in the form with as much details as you're comfortable with.",
-                "The OAuth Domain can either be a valid domain you own or control, or stackexchange.com."
-                "Select 'Register Your Application'."
+                "The OAuth Domain can either be a valid domain you own or control, or stackexchange.com.",
+                "Select 'Register Your Application'.",
                 "Under the Title 'Key' is your API key, use this for an increased request quota."
             ],
             'favIcon': "https://cdn.sstatic.net/Sites/stackoverflow/Img/favicon.ico?v=ec617d715196",
             'logo': "https://cdn.sstatic.net/Sites/stackoverflow/Img/apple-touch-icon.png",
-            'description': "StackOverflow is a knowledge sharing public platform for IT professionals"
+            'description': "StackOverflow is a knowledge sharing public platform for IT professionals "
             "and students where users can post questions and get answers from other users."
         }
     }
@@ -81,100 +84,120 @@ class sfp_stackoverflow(SpiderFootPlugin):
             "AFFILIATE_EMAILADDR",
             "USERNAME",
             "AFFILIATE_IPADDR",
-            "AFFILIATE_IPV6_ADDRESS",
-            "HUMAN_NAME"
+            "AFFILIATE_IPV6_ADDRESS"
         ]
 
-    def query(self, qry, qryType):
-        # The StackOverflow excerpts endpoint will search the site for mentions of a keyword and returns a snippet of relevant results
-        if qryType == "excerpts":
-            try:
-                res = self.sf.fetchUrl(
-                    f"https://api.stackexchange.com/2.3/search/excerpts?order=desc&q={qry}&site=stackoverflow",
-                    timeout=self.opts['_fetchtimeout'],
-                    useragent="SpiderFoot"
-                )
-                time.sleep(1)
-            except Exception as e:
-                self.error(f"Error querying StackExchange API: {e}")
-                self.errorState = True
-                return None
+    def query(self, path, params):
+        """Call one Stack Exchange API 2.3 method on the stackoverflow site."""
+        params = dict(params, site="stackoverflow")
+        if self.opts['api_key']:
+            params['key'] = self.opts['api_key']
 
-        # Questions profile endpoint, used to return displayname
-        elif qryType == "questions":
-            try:
-                res = self.sf.fetchUrl(
-                    f"https://api.stackexchange.com/2.3/questions/{qry}?order=desc&sort=activity&site=stackoverflow",
-                    timeout=self.opts['_fetchtimeout'],
-                    useragent="SpiderFoot"
-                )
-                time.sleep(1)
-            except Exception as e:
-                self.error(f"Error querying StackExchange API: {e}")
-                self.errorState = True
-                return None
-
-        else:
-            self.info(f"Invalid query type: {qryType}")
+        try:
+            res = self.sf.fetchUrl(
+                f"https://api.stackexchange.com/2.3/{path}?{urllib.parse.urlencode(params)}",
+                timeout=self.opts['_fetchtimeout'],
+                useragent="SpiderFoot"
+            )
+            time.sleep(1)
+        except Exception as e:
+            self.error(f"Error querying StackExchange API: {e}")
+            self.errorState = True
             return None
 
         if res['content'] is None:
-            self.info(f"No StackOverflow info found for {qry}")
-            return None
-
-        if res['code'] == '502':
-            self.error("Throttling Error. To increase requests, use an API key.")
+            self.info(f"No StackOverflow info found for {path}")
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
+            # API errors are JSON; a non-JSON error page (e.g. a 503 from the
+            # front end) is transient and should not disable the module.
+            if res['code'] != "200":
+                self.error(f"Unexpected reply from StackExchange API: HTTP {res['code']}")
+                return None
             self.error(f"Error processing JSON response from StackOverflow: {e}")
             self.errorState = True
             return None
 
-    def extractUsername(self, questionId):
-        # Need to query the questions endpoint with the question_id to find the username
-        query_results = self.query(questionId, "questions")
-
-        items = query_results.get('items')
-
-        if items is None:
+        if not isinstance(data, dict):
             return None
 
-        for item in items:
-            owner = item['owner']
-            username = owner.get('display_name')
+        # Errors come back as {"error_id": 502, "error_name": "throttle_violation", "error_message": ...}
+        if data.get('error_id'):
+            message = data.get('error_message') or ''
+            self.error(f"StackExchange API error {data['error_id']} ({data.get('error_name')}): {message}")
+            if data.get('error_name') in ['throttle_violation', 'access_denied', 'key_invalid'] or '`key`' in message:
+                if data.get('error_name') == 'throttle_violation':
+                    self.error("Throttling Error. To increase requests, use an API key.")
+                self.errorState = True
+            return None
 
-        return str(username)
+        if res['code'] != "200":
+            self.error(f"Unexpected reply from StackExchange API: HTTP {res['code']}")
+            return None
+
+        # The API asks clients to wait 'backoff' seconds before calling that method again.
+        if data.get('backoff'):
+            self.debug(f"StackExchange API asked for a {data['backoff']} second backoff")
+            time.sleep(min(int(data['backoff']), 60))
+
+        return data
+
+    def queryOwners(self, kind, ids):
+        """Map question or answer ids to their owners' display names."""
+        owners = dict()
+        ids = sorted(set(ids))[:100]
+        if not ids:
+            return owners
+
+        data = self.query(f"{kind}/{';'.join(str(i) for i in ids)}",
+                          {'order': 'desc', 'sort': 'activity', 'pagesize': 100})
+        if not data:
+            return owners
+
+        id_key = 'answer_id' if kind == 'answers' else 'question_id'
+        for item in data.get('items') or []:
+            owner = item.get('owner') or {}
+            # Deleted accounts keep a placeholder name such as "user123456".
+            if owner.get('user_type') == 'does_not_exist':
+                continue
+            if owner.get('display_name') and item.get(id_key) in ids:
+                owners[item[id_key]] = html.unescape(owner['display_name'])
+
+        return owners
+
+    @staticmethod
+    def itemText(item):
+        """Body and excerpt as plain text (the excerpt wraps hits in <span class="highlight">)."""
+        text = f"{item.get('title') or ''}\n{item.get('body') or ''}\n{item.get('excerpt') or ''}"
+        return html.unescape(re.sub(r"<[^>]+>", "", text))
+
+    @staticmethod
+    def isPublicIp(ip):
+        try:
+            return ipaddress.ip_address(ip).is_global
+        except ValueError:
+            return False
 
     def extractIP4s(self, text):
-        ips = list()
+        ips = set()
 
-        matches = re.findall(r'^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$', text)
-
-        if not matches:
-            return ips
-
-        for m in matches:
-            if self.sf.validIP(m) and not self.sf.isValidLocalOrLoopbackIP(m):
+        for m in re.findall(r'(?<![\d.])((?:\d{1,3}\.){3}\d{1,3})(?!\.?\d)', text):
+            if self.sf.validIP(m) and self.isPublicIp(m):
                 ips.add(m)
 
-        return list(set(ips))
+        return sorted(ips)
 
     def extractIP6s(self, text):
-        ips = list()
+        ips = set()
 
-        matches = re.findall(r'(?:^|(?<=\s))(([0-9a-fA-F]{1,4}:){7,7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,}|::(ffff(:0{1,4}){0,1}:){0,1}((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])|([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9]))(?=\s|$)', text)
+        for m in re.findall(r'(?<![0-9A-Za-z:.])((?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4})(?![0-9A-Za-z:])', text):
+            if self.sf.validIP6(m) and self.isPublicIp(m):
+                ips.add(str(ipaddress.ip_address(m)))
 
-        if not matches:
-            return ips
-
-        for m in matches:
-            if self.sf.validIP6(m) and not self.sf.isValidLocalOrLoopbackIP(m):
-                ips.add(m)
-
-        return list(set(ips))
+        return sorted(ips)
 
     def handleEvent(self, event):
         eventData = event.data
@@ -188,25 +211,28 @@ class sfp_stackoverflow(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        query_results = self.query(eventData, "excerpts")
-        items = query_results.get('items')
-        allEmails = []
-        allUsernames = []
-        allIP4s = []
-        allIP6s = []
+        query_results = self.query("search/excerpts", {'order': 'desc', 'q': eventData})
+        if not query_results:
+            return
 
+        items = query_results.get('items')
         if not items:
             return
+
+        allEmails = set()
+        allIP4s = set()
+        allIP6s = set()
+        questionIds = list()
+        answerIds = list()
 
         # Iterate through all results from query, creating raw_rir_data events and extracting emails
         for item in items:
             if self.checkForStop():
                 return
 
-            body = item["body"]
-            excerpt = item["excerpt"]
-            question = item["question_id"]
-            text = body + excerpt
+            question = item.get("question_id")
+            if not question:
+                continue
 
             # create raw_rir_data event
             e = SpiderFootEvent(
@@ -217,47 +243,43 @@ class sfp_stackoverflow(SpiderFootPlugin):
             )
             self.notifyListeners(e)
 
-            emails = SpiderFootHelpers.extractEmailsFromText(text)
-            if emails:
-                for email in emails:
-                    allEmails.append(str(email))
+            text = self.itemText(item)
 
-            questionId = item["question_id"]
-            username = self.extractUsername(questionId)
-            if username:
-                allUsernames.append(username)
+            for email in SpiderFootHelpers.extractEmailsFromText(text):
+                allEmails.add(str(email).lower())
 
-            ip4s = self.extractIP4s(text)
-            if ip4s:
-                allIP4s.append(ip4s)
+            allIP4s.update(self.extractIP4s(text))
+            allIP6s.update(self.extractIP6s(text))
 
-            ip6s = self.extractIP6s(text)
-            if ip6s:
-                allIP6s.append(ip6s)
+            # The author of the matching text: the answer's owner for answers.
+            if item.get('item_type') == 'answer' and item.get('answer_id'):
+                answerIds.append(item['answer_id'])
+            else:
+                questionIds.append(question)
+
+        allUsernames = set(self.queryOwners("questions", questionIds).values())
+        allUsernames.update(self.queryOwners("answers", answerIds).values())
 
         # create events for emails, username and IPs
-        for email in set(allEmails):
-            email = str(email).lower()
-            if self.getTarget().matches(email):
+        for email in sorted(allEmails):
+            if self.getTarget().matches(email.split('@')[1]):
                 e = SpiderFootEvent('EMAILADDR', email, self.__name__, event)
             else:
                 e = SpiderFootEvent('AFFILIATE_EMAILADDR', email, self.__name__, event)
             self.notifyListeners(e)
 
-        for username in set(allUsernames):
+        for username in sorted(allUsernames):
             if " " in username:
                 e = SpiderFootEvent('RAW_RIR_DATA', 'Possible full name: ' + username, self.__name__, event)
             else:
                 e = SpiderFootEvent('USERNAME', username, self.__name__, event)
             self.notifyListeners(e)
 
-        for ip in set(allIP4s):
-            ip = str(ip)
-            e = SpiderFootEvent('AFFILIATE_IP_ADDRESS', ip, self.__name__, event)
+        for ip in sorted(allIP4s):
+            e = SpiderFootEvent('AFFILIATE_IPADDR', ip, self.__name__, event)
             self.notifyListeners(e)
 
-        for ip in set(allIP6s):
-            ip = str(ip)
+        for ip in sorted(allIP6s):
             e = SpiderFootEvent('AFFILIATE_IPV6_ADDRESS', ip, self.__name__, event)
             self.notifyListeners(e)
 

@@ -86,7 +86,7 @@ class sfp_dnsneighbor(SpiderFootPlugin):
             self.error(f"Invalid IP address received: {eventData}")
             return
 
-        self.debug(f"Lookaside max: {network.network_address}, min: {network.broadcast_address}")
+        self.debug(f"Lookaside min: {network.network_address}, max: {network.broadcast_address}")
 
         for ip in network:
             sip = str(ip)
@@ -113,8 +113,10 @@ class sfp_dnsneighbor(SpiderFootPlugin):
                         affil = False
 
             # Generate the event for the look-aside IP, but don't let it re-trigger
-            # this module by adding it to self.events first.
-            self.events[sip] = True
+            # this module by adding it to self.events first. handleEvent()
+            # looks events up by hash, so store the hash (storing the bare IP
+            # let every reported neighbour start another look-aside sweep).
+            self.events[self.sf.hashstring(sip)] = True
             ev = self.processHost(sip, parentEvent, affil)
 
             if not ev:

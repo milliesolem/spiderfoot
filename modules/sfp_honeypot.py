@@ -75,25 +75,35 @@ class sfp_honeypot(SpiderFootPlugin):
     results = None
     errorState = False
 
-    # Status codes according to:
-    # http://www.projecthoneypot.org/httpbl_api.php
-    statuses = {
-        "0": "Search Engine",
-        "1": "Suspicious",
-        "2": "Harvester",
-        "3": "Suspicious & Harvester",
-        "4": "Comment Spammer",
-        "5": "Suspicious & Comment Spammer",
-        "6": "Harvester & Comment Spammer",
-        "7": "Suspicious & Harvester & Comment Spammer",
-        "8": "Unknown (8)",
-        "9": "Unknown (9)",
-        "10": "Unknown (10)"
+    # Visitor type bitset (fourth octet) according to:
+    # https://www.projecthoneypot.org/httpbl_api.php
+    visitor_types = [
+        (1, "Suspicious"),
+        (2, "Harvester"),
+        (4, "Comment Spammer"),
+    ]
+
+    # Third octet of a search engine (type 0) answer
+    search_engines = {
+        0: "Undocumented",
+        1: "AltaVista",
+        2: "Ask",
+        3: "Baidu",
+        4: "Excite",
+        5: "Google",
+        6: "Looksmart",
+        7: "Lycos",
+        8: "MSN",
+        9: "Yahoo",
+        10: "Cuil",
+        11: "InfoSeek",
+        12: "Miscellaneous",
     }
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -122,29 +132,64 @@ class sfp_honeypot(SpiderFootPlugin):
     def reverseAddr(self, ipaddr):
         return '.'.join(reversed(ipaddr.split('.')))
 
+    def visitorType(self, bitset):
+        """Describe the visitor type bitset of an http:BL answer.
+
+        Args:
+            bitset (int): fourth octet of the answer
+
+        Returns:
+            str: human readable visitor type
+        """
+        names = [name for bit, name in self.visitor_types if bitset & bit]
+        unknown = bitset & ~0x07
+        if unknown:
+            names.append(f"Unknown ({unknown})")
+        return " & ".join(names) if names else f"Unknown ({bitset})"
+
     # Returns text about the IP status returned from DNS
     def parseDNS(self, addr):
         bits = addr.split(".")
-        if int(bits[1]) > self.opts['timelimit']:
+        if len(bits) != 4 or not all(b.isdigit() for b in bits):
+            # Not an address; it may be the query name, which carries the key.
+            self.debug("Unexpected http:BL answer that is not an IPv4 address, ignoring")
             return None
 
-        if int(bits[2]) < self.opts['threatscore']:
+        # The first octet is always 127; anything else is an error answer
+        # (for example a malformed query or an invalid access key).
+        if bits[0] != "127":
+            self.debug(f"http:BL returned an error answer: {addr}")
             return None
 
-        if int(bits[3]) == 0 and self.opts['searchengine']:
+        days, score, visitor = int(bits[1]), int(bits[2]), int(bits[3])
+
+        # Type 0 is a search engine: the second octet is reserved and the third
+        # is the search engine serial, so age and threat score do not apply.
+        if visitor == 0:
+            if not self.opts['searchengine']:
+                return None
+            engine = self.search_engines.get(score, f"Unknown ({score})")
+            return f"Search Engine ({engine})"
+
+        if days > self.opts['timelimit']:
             return None
 
-        return f"{self.statuses[bits[3]]}\nLast Activity: {bits[1]} days ago\nThreat Level: {bits[2]}"
+        if score < self.opts['threatscore']:
+            return None
+
+        return f"{self.visitorType(visitor)}\nLast Activity: {days} days ago\nThreat Level: {score}"
 
     def queryAddr(self, qaddr, parentEvent):
         eventName = parentEvent.eventType
 
         text = None
         try:
+            # The query name starts with the access key, so it is never
+            # logged here, and sflib is asked to leave it out too.
             lookup = f"{self.opts['api_key']}.{self.reverseAddr(qaddr)}.dnsbl.httpbl.org"
 
-            self.debug(f"Checking ProjectHoneyPot: {lookup}")
-            addrs = self.sf.resolveHost(lookup)
+            self.debug(f"Checking ProjectHoneyPot for {qaddr}")
+            addrs = self.sf.resolveHost(lookup, quiet=True)
             if not addrs:
                 return
 
@@ -155,7 +200,7 @@ class sfp_honeypot(SpiderFootPlugin):
                 if text is not None:
                     break
         except Exception as e:
-            self.debug(f"ProjectHoneyPot did not resolve {qaddr} / {lookup}: {e}")
+            self.debug(f"ProjectHoneyPot did not resolve {qaddr}: {e}")
 
         if not text:
             return

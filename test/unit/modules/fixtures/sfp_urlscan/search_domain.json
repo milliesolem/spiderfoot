@@ -1,0 +1,55 @@
+{
+  "results": [
+    {
+      "task": {
+        "visibility": "public",
+        "method": "api",
+        "domain": "sf-481e9e1.hx.spiderfoot.net",
+        "apexDomain": "spiderfoot.net",
+        "time": "2026-11-08T08:39:05.182Z",
+        "uuid": "01a1ba4f-87de-73ed-8ee4-54504dc62ab0",
+        "url": "https://sf-481e9e1.hx.spiderfoot.net/"
+      },
+      "page": {
+        "country": "US",
+        "server": "nginx/1.31.1",
+        "ip": "134.209.128.174",
+        "url": "https://sf-481e9e1.hx.spiderfoot.net/down",
+        "domain": "sf-481e9e1.hx.spiderfoot.net",
+        "apexDomain": "spiderfoot.net",
+        "asnname": "DIGITALOCEAN-ASN - DigitalOcean, LLC, US",
+        "asn": "AS14061",
+        "status": "200"
+      },
+      "_id": "01a1ba4f-87de-73ed-8ee4-54504dc62ab0",
+      "result": "https://urlscan.io/api/v1/result/01a1ba4f-87de-73ed-8ee4-54504dc62ab0/"
+    },
+    {
+      "task": {
+        "visibility": "public",
+        "method": "api",
+        "domain": "rappler.com",
+        "apexDomain": "rappler.com",
+        "time": "2026-11-29T05:32:29.535Z",
+        "uuid": "01a225c9-b0b5-7389-9093-854f77001f2c",
+        "url": "http://rappler.com/"
+      },
+      "page": {
+        "country": "US",
+        "server": "Google Frontend",
+        "ip": "35.244.254.91",
+        "url": "https://www.rappler.com/",
+        "domain": "www.rappler.com",
+        "apexDomain": "rappler.com",
+        "asnname": "GOOGLE-CLOUD-PLATFORM - Google LLC, US",
+        "asn": "AS396982",
+        "status": "200"
+      },
+      "_id": "01a225c9-b0b5-7389-9093-854f77001f2c",
+      "result": "https://urlscan.io/api/v1/result/01a225c9-b0b5-7389-9093-854f77001f2c/"
+    }
+  ],
+  "total": 2,
+  "took": 8,
+  "has_more": false
+}

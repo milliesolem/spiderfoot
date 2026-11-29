@@ -28,22 +28,20 @@ class sfp_fullcontact(SpiderFootPlugin):
             'website': "https://www.fullcontact.com",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://dashboard.fullcontact.com/api-ref",
-                "https://www.fullcontact.com/developer-portal/",
-                "https://www.fullcontact.com/insights-bundles/",
-                "https://dashboard.fullcontact.com/docs",
-                "https://www.fullcontact.com/faq/"
+                "https://docs.fullcontact.com/docs/getting-started-with-enrich-1",
+                "https://docs.fullcontact.com/docs/company-enrich-overview",
+                "https://docs.fullcontact.com/docs/person-insights-bundles",
+                "https://docs.fullcontact.com/changelog/key-people-v2-company-apis-v3-company-name-lookup-deprecated"
             ],
             'apiKeyInstructions': [
-                "Visit https://fullcontact.com",
-                "Register a free account",
-                "Navigate to https://dashboard.fullcontact.com",
-                "Click on 'Get an API Key'",
-                "Verify your account using your contact number",
-                "The API Key will be listed under 'Your API Keys'"
+                "Visit https://platform.fullcontact.com/register",
+                "Register an account",
+                "Navigate to the 'API Keys' menu",
+                "Click on 'Generate New API Key' and give it a name",
+                "Copy the key; it is only shown once"
             ],
-            'favIcon': "https://1a3asl4eps7u26kl661u3bi9-wpengine.netdna-ssl.com/wp-content/uploads/2019/11/cropped-full-contact-isologo-32x32.png",
-            'logo': "https://1a3asl4eps7u26kl661u3bi9-wpengine.netdna-ssl.com/wp-content/themes/fc-theme/assets/images/common/full-contact-logo.svg?1574450351",
+            'favIcon': "https://www.google.com/s2/favicons?domain=https://www.fullcontact.com/",
+            'logo': "https://www.google.com/s2/favicons?domain=https://www.fullcontact.com/",
             'description': "Connecting data. Consolidating identities. Applying insights. Amplifying media reach. "
             "We provide person-centered identity resolution to improve your customer interactions with a simple, "
             "real-time API integration.\n"
@@ -87,9 +85,11 @@ class sfp_fullcontact(SpiderFootPlugin):
             "PHYSICAL_ADDRESS"
         ]
 
+    # https://docs.fullcontact.com/docs/getting-started-with-enrich-1
     def query(self, url, data, failcount=0):
         headers = {
-            'Authorization': f"Bearer {self.opts['api_key']}"
+            'Authorization': f"Bearer {self.opts['api_key']}",
+            'Content-Type': "application/json"
         }
 
         res = self.sf.fetchUrl(
@@ -100,19 +100,38 @@ class sfp_fullcontact(SpiderFootPlugin):
             headers=headers
         )
 
-        if res['code'] in ["401", "400"]:
+        if not res:
+            self.error("No response from FullContact")
+            return None
+
+        if res['code'] in ["401", "403"]:
             self.error("API key rejected by FullContact")
             self.errorState = True
             return None
 
-        if res['code'] == "403":
-            if failcount == 3:
+        if res['code'] in ["429", "503"]:
+            if failcount >= 3:
                 self.error("Throttled or other blocking by FullContact")
                 return None
 
             time.sleep(2)
-            failcount += 1
-            return self.query(url, data, failcount)
+            return self.query(url, data, failcount + 1)
+
+        if res['code'] == "202":
+            self.debug("FullContact queued the lookup, no data available yet.")
+            return None
+
+        if res['code'] == "404":
+            self.debug("No FullContact record found.")
+            return None
+
+        if res['code'] in ["400", "422"]:
+            self.debug(f"FullContact rejected the query ({res['code']}).")
+            return None
+
+        if res['code'] != "200":
+            self.error(f"Unexpected reply from FullContact: {res['code']}")
+            return None
 
         if not res['content']:
             self.error("No content returned from FullContact")
@@ -124,8 +143,16 @@ class sfp_fullcontact(SpiderFootPlugin):
             self.error(f"Error processing JSON response from FullContact: {e}")
             return None
 
-        if "updated" in ret and int(self.opts['max_age_days']) > 0:
-            last_dt = datetime.strptime(ret['updated'], '%Y-%m-%d')
+        if not isinstance(ret, dict):
+            return None
+
+        if ret.get("updated") and int(self.opts['max_age_days']) > 0:
+            try:
+                last_dt = datetime.strptime(str(ret['updated'])[:10], '%Y-%m-%d')
+            except ValueError:
+                self.debug(f"Unparsable FullContact update date: {ret['updated']}")
+                return ret
+
             last_ts = int(time.mktime(last_dt.timetuple()))
             age_limit_ts = int(time.time()) - (86400 * int(self.opts['max_age_days']))
 
@@ -190,7 +217,7 @@ class sfp_fullcontact(SpiderFootPlugin):
 
             full_name = data.get('fullName')
 
-            if full_name:
+            if isinstance(full_name, str) and full_name:
                 e = SpiderFootEvent("RAW_RIR_DATA", f"Possible full name: {full_name}", self.__name__, event)
                 self.notifyListeners(e)
 
@@ -202,14 +229,14 @@ class sfp_fullcontact(SpiderFootPlugin):
             if not data:
                 return
 
-            if data.get("details"):
+            if isinstance(data.get("details"), dict):
                 data = data['details']
 
-            if data.get("emails"):
+            if isinstance(data.get("emails"), list):
                 for r in data['emails']:
-                    email = r.get('value')
+                    email = r.get('value') if isinstance(r, dict) else None
 
-                    if not email:
+                    if not email or '@' not in email:
                         continue
 
                     if email.split("@")[0] in self.opts['_genericusers'].split(","):
@@ -220,9 +247,9 @@ class sfp_fullcontact(SpiderFootPlugin):
                     e = SpiderFootEvent(evttype, email, self.__name__, event)
                     self.notifyListeners(e)
 
-            if data.get("phones"):
+            if isinstance(data.get("phones"), list):
                 for r in data['phones']:
-                    phone = r.get('value')
+                    phone = r.get('value') if isinstance(r, dict) else None
 
                     if not phone:
                         continue
@@ -230,8 +257,11 @@ class sfp_fullcontact(SpiderFootPlugin):
                     e = SpiderFootEvent("PHONE_NUMBER", phone, self.__name__, event)
                     self.notifyListeners(e)
 
-            if data.get("locations"):
+            if isinstance(data.get("locations"), list):
                 for r in data['locations']:
+                    if not isinstance(r, dict):
+                        continue
+
                     location = ', '.join([_f for _f in [r.get('city'), r.get('country')] if _f])
                     if location:
                         e = SpiderFootEvent(
@@ -242,7 +272,7 @@ class sfp_fullcontact(SpiderFootPlugin):
                         )
                         self.notifyListeners(e)
 
-                    if r.get("formatted"):
+                    if isinstance(r.get("formatted"), str):
                         # Seems to contain some junk sometimes
                         if len(r['formatted']) > 10:
                             e = SpiderFootEvent(
@@ -252,17 +282,5 @@ class sfp_fullcontact(SpiderFootPlugin):
                                 event
                             )
                             self.notifyListeners(e)
-
-            if data.get("keyPeople"):
-                for r in data['keyPeople']:
-                    full_name = r.get('fullName')
-                    if full_name:
-                        e = SpiderFootEvent(
-                            "RAW_RIR_DATA",
-                            f"Possible full name: {full_name}",
-                            self.__name__,
-                            event
-                        )
-                        self.notifyListeners(e)
 
 # End of sfp_fullcontact class

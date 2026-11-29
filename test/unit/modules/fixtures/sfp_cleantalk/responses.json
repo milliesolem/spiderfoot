@@ -1,0 +1,83 @@
+{
+  "_source": "spam_check examples from https://cleantalk.org/help/api-spam-check (fetched 2026-11-29), except unknown_key, which api.cleantalk.org returned (HTTP 501) for a request without a valid key on 2026-11-29. Record values are re-keyed to the documentation IPs used in the tests.",
+  "single_ip_listed": {
+    "data": {
+      "198.51.100.7": {
+        "domains_count": 0,
+        "domains_list": null,
+        "spam_rate": 1,
+        "submitted": "2018-07-29 07:09:45",
+        "updated": "2019-09-25 15:33:00",
+        "frequency": 13627,
+        "in_antispam": 1,
+        "in_security": 0,
+        "appears": 1,
+        "network_type": "hosting",
+        "country": "GB",
+        "sha256": "f46604ded89bbd0e8e478172a9a650f4825a763053ad2e3582c8286864ec4074"
+      }
+    }
+  },
+  "single_ip_clean": {
+    "data": {
+      "127.0.0.1": {
+        "domains_count": 0,
+        "domains_list": null,
+        "spam_rate": 0,
+        "submitted": "2021-08-10 04:32:53",
+        "updated": "2021-10-14 10:58:10",
+        "frequency": 9,
+        "in_antispam": 0,
+        "in_security": 0,
+        "appears": 0,
+        "network_type": "good_bots",
+        "country": null,
+        "sha256": "12ca17b49af2289436f303e0166030a21e525d266e209267433801a8fd4071a0"
+      }
+    }
+  },
+  "email_listed": {
+    "data": {
+      "stop_email@example.com": {
+        "frequency": 3,
+        "submitted": "2021-01-01 02:25:06",
+        "updated": "2021-01-15 03:01:02",
+        "spam_rate": 1,
+        "appears": 1,
+        "disposable_email": 1,
+        "exists": null,
+        "sha256": "6d42ca0235d72b01a2b086ad53b5cfac24b5a444847fad70250e042d7ca8bf59"
+      }
+    }
+  },
+  "multi": {
+    "data": {
+      "stop_email@example.com": {
+        "appears": 1,
+        "frequency": "999",
+        "updated": "2019-04-24 23:33:00"
+      },
+      "10.0.0.1": {
+        "appears": 0
+      },
+      "10.0.0.2": {
+        "appears": 0
+      }
+    }
+  },
+  "record_error": {
+    "data": {
+      "10.0.0.3": {
+        "error": "Database error"
+      }
+    }
+  },
+  "in_progress": {
+    "data": "In progress"
+  },
+  "calls_limit": {
+    "error_message": "Calls limit exceeded.",
+    "error_no": 10
+  },
+  "unknown_key": "{\"error_message\":\"Unknown access key. Check if the key is correct https:\\/\\/cleantalk.org\\/my\",\"error_no\":6}"
+}

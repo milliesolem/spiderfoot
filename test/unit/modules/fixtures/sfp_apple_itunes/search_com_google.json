@@ -1,0 +1,63 @@
+{
+ "resultCount": 5,
+ "results": [
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "artistName": "Google",
+   "sellerName": "Google LLC",
+   "bundleId": "com.google.GoogleMobile",
+   "trackId": 284815942,
+   "trackName": "Google",
+   "version": "448.4",
+   "trackViewUrl": "https://apps.apple.com/us/app/google/id284815942?uo=4",
+   "sellerUrl": "http://www.google.com/search/about"
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "artistName": "Google",
+   "sellerName": "Google LLC",
+   "bundleId": "com.google.AnalyticsApp",
+   "trackId": 881599038,
+   "trackName": "Google Analytics",
+   "version": "4.14.6557",
+   "trackViewUrl": "https://apps.apple.com/us/app/google-analytics/id881599038?uo=4"
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "artistName": "Aurora Innovation",
+   "sellerName": "Aurora Innovation Limited",
+   "bundleId": "com.bd.formsapp",
+   "trackId": 1619382448,
+   "trackName": "Forms for Google Docs",
+   "version": "2.6.3",
+   "trackViewUrl": "https://apps.apple.com/us/app/forms-for-google-docs/id1619382448?uo=4"
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "artistName": "Google",
+   "sellerName": "Google LLC",
+   "bundleId": "com.google.Maps",
+   "trackId": 585027354,
+   "trackName": "Google Maps",
+   "version": "26.47.1",
+   "trackViewUrl": "https://apps.apple.com/us/app/google-maps/id585027354?uo=4",
+   "sellerUrl": "http://maps.google.com/about"
+  },
+  {
+   "wrapperType": "software",
+   "kind": "software",
+   "artistName": "GFiber",
+   "sellerName": "Google Fiber Inc.",
+   "bundleId": "com.google.myfiber",
+   "trackId": 1063844759,
+   "trackName": "gFiber: The Google Fiber App",
+   "version": "3.26.0",
+   "trackViewUrl": "https://apps.apple.com/us/app/gfiber-the-google-fiber-app/id1063844759?uo=4",
+   "sellerUrl": "http://gfiber.com"
+  }
+ ]
+}

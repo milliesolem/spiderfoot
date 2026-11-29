@@ -1,0 +1,15 @@
+{
+  "ip": "82.40.11.200",
+  "is_vpn": false,
+  "is_proxy": true,
+  "is_bot": false,
+  "is_tor": false,
+  "is_datacenter": true,
+  "city": "Berlin",
+  "country": "Germany",
+  "iso_code": "de",
+  "is_in_european_union": true,
+  "flag": "🇩🇪",
+  "autonomous_system_number": 6830,
+  "autonomous_system_organization": "N1 Network Solutions"
+}

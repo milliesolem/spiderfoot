@@ -1,0 +1,14 @@
+{
+  "country": "New Zealand",
+  "country-code": "NZ",
+  "country-code3": "NZL",
+  "currency-code": "NZD",
+  "international-calling-code": "64",
+  "international-number": "+6495552000",
+  "is-mobile": false,
+  "local-number": "09 555 2000",
+  "location": "Auckland",
+  "prefix-network": "",
+  "type": "fixed-line",
+  "valid": true
+}

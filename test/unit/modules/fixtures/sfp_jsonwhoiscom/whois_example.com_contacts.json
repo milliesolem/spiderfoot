@@ -1,0 +1,63 @@
+{
+  "disclaimer": null,
+  "domain": "example.com",
+  "domain_id": "2336799_DOMAIN_COM-VRSN",
+  "status": "registered",
+  "available?": false,
+  "registered?": true,
+  "created_on": "1995-08-14T04:00:00.000Z",
+  "updated_on": "2026-01-16T18:26:50.000Z",
+  "expires_on": "2026-08-13T04:00:00.000Z",
+  "registrar": {
+    "id": "376",
+    "name": "RESERVED-Internet Assigned Numbers Authority",
+    "organization": "RESERVED-Internet Assigned Numbers Authority",
+    "url": null
+  },
+  "registrant_contacts": [
+    {
+      "id": null,
+      "type": 1,
+      "name": "Example Registrant",
+      "organization": "Example Org",
+      "address": "12025 Waterfront Drive, Suite 300",
+      "city": "Los Angeles",
+      "zip": "90094",
+      "state": "CA",
+      "country": "UNITED STATES",
+      "country_code": "US",
+      "phone": "+1.310-301-5800",
+      "fax": null,
+      "email": "hostmaster@example.com",
+      "url": null,
+      "created_on": null,
+      "updated_on": null
+    }
+  ],
+  "admin_contacts": [
+    {
+      "id": null,
+      "type": 2,
+      "name": "REDACTED FOR PRIVACY",
+      "organization": null,
+      "address": "REDACTED FOR PRIVACY",
+      "city": "REDACTED FOR PRIVACY",
+      "zip": "REDACTED FOR PRIVACY",
+      "state": "CA",
+      "country": "UNITED STATES",
+      "country_code": "US",
+      "phone": "REDACTED FOR PRIVACY",
+      "fax": null,
+      "email": "admin@iana.org",
+      "url": null,
+      "created_on": null,
+      "updated_on": null
+    }
+  ],
+  "technical_contacts": [],
+  "nameservers": [
+    { "name": "A.IANA-SERVERS.NET", "ipv4": null, "ipv6": null },
+    { "name": "b.iana-servers.net", "ipv4": null, "ipv6": null }
+  ],
+  "raw": "Domain Name: EXAMPLE.COM\r\nRegistry Domain ID: 2336799_DOMAIN_COM-VRSN\r\nRegistrar: RESERVED-Internet Assigned Numbers Authority\r\nName Server: A.IANA-SERVERS.NET\r\nName Server: B.IANA-SERVERS.NET\r\n"
+}

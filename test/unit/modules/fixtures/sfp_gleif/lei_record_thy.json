@@ -1,0 +1,52 @@
+{
+  "data": {
+    "type": "lei-records",
+    "id": "789000EV8M3BL7ZPFB03",
+    "attributes": {
+      "lei": "789000EV8M3BL7ZPFB03",
+      "entity": {
+        "legalName": {
+          "name": "Türk Hava Yolları Anonim Ortaklığı",
+          "language": "tr"
+        },
+        "otherNames": [],
+        "transliteratedOtherNames": [],
+        "legalAddress": {
+          "language": "tr",
+          "addressLines": [
+            "Türk Hava Yolları Genel Yönetim Binası, Yeşilköy Mahallesi, Havaalanı Caddesi No: 3 / 1, Bakırköy, İstanbul"
+          ],
+          "addressNumber": null,
+          "addressNumberWithinBuilding": null,
+          "mailRouting": null,
+          "city": "İSTANBUL",
+          "region": "TR-34",
+          "country": "TR",
+          "postalCode": "34149"
+        },
+        "headquartersAddress": {
+          "language": "tr",
+          "addressLines": [
+            "Türk Hava Yolları Genel Yönetim Binası, Yeşilköy Mahallesi, Havaalanı Caddesi No: 3/1, Bakırköy, İstanbul"
+          ],
+          "addressNumber": null,
+          "addressNumberWithinBuilding": null,
+          "mailRouting": null,
+          "city": "İSTANBUL",
+          "region": "TR-34",
+          "country": "TR",
+          "postalCode": "34149"
+        },
+        "jurisdiction": "TR",
+        "status": "ACTIVE"
+      },
+      "registration": {
+        "status": "ISSUED",
+        "initialRegistrationDate": "2014-04-06T22:00:00Z"
+      }
+    },
+    "links": {
+      "self": "https://api.gleif.org/api/v1/lei-records/789000EV8M3BL7ZPFB03"
+    }
+  }
+}

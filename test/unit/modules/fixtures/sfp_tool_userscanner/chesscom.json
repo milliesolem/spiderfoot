@@ -1,0 +1,23 @@
+[
+  {
+    "status": "Found",
+    "reason": "",
+    "username": "chesscom",
+    "site_name": "Chess.com",
+    "category": "Gaming",
+    "url": "https://www.chess.com/member/chesscom",
+    "extra": {
+      "name": "Chess.com Team",
+      "username": "chesscom",
+      "status": "staff",
+      "league": "Bronze",
+      "followers": "78765",
+      "country": "XX",
+      "joined": "2007-05-07",
+      "last_online": "2026-11-25"
+    },
+    "media": {
+      "avatar": "https://images.chesscomfiles.com/uploads/v1/user/33.862d5ff1.200x200o.0fc116e99993.png"
+    }
+  }
+]

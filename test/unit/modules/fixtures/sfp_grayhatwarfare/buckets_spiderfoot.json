@@ -1,0 +1,43 @@
+{
+  "query": {
+    "keywords": "spiderfoot",
+    "exact": false,
+    "start": 0,
+    "limit": 1000
+  },
+  "meta": {
+    "results": 5
+  },
+  "buckets": [
+    {
+      "id": 432,
+      "bucket": "spiderfoot-backups.s3-eu-west-1.amazonaws.com",
+      "fileCount": 2944,
+      "type": "aws"
+    },
+    {
+      "id": 65434,
+      "bucket": "spiderfootassets.blob.core.windows.net/public",
+      "fileCount": 12,
+      "type": "azure"
+    },
+    {
+      "id": 7781,
+      "bucket": "www.spiderfoot.net.s3.amazonaws.com",
+      "fileCount": 3,
+      "type": "aws"
+    },
+    {
+      "id": 9120,
+      "bucket": "xspiderfootx.storage.googleapis.com",
+      "fileCount": 41,
+      "type": "gcp"
+    },
+    {
+      "id": 9121,
+      "bucket": "media.nyc3.digitaloceanspaces.com",
+      "fileCount": 7,
+      "type": "dos"
+    }
+  ]
+}

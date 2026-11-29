@@ -14,7 +14,7 @@
 import io
 import json
 import os.path
-from subprocess import PIPE, Popen
+from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin, SpiderFootHelpers
 
@@ -49,6 +49,21 @@ class sfp_tool_cmseek(SpiderFootPlugin):
 
     results = None
     errorState = False
+
+    # CMSeeK stores the version under cms_version, except in its WordPress
+    # and Joomla deep scans (deepscans/wp, deepscans/joom).
+    VERSION_KEYS = ['cms_version', 'wp_version', 'joomla_version']
+
+    # cms.json is updated in place, so keys from an earlier scan of the same
+    # site survive. Read the version key that belongs to the detected cms_id.
+    CMS_VERSION_KEYS = {
+        'wp': ['wp_version', 'cms_version'],
+        'joom': ['joomla_version', 'cms_version'],
+    }
+
+    # Printed when CMSeeK gives up on a site. cms.json is then left over from
+    # any earlier scan of the same site, so it must not be read.
+    FAILURE_MARKERS = [b"CMS Detection failed", b"Aborting CMSeek", b"Aborting detection"]
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -122,30 +137,51 @@ class sfp_tool_cmseek(SpiderFootPlugin):
             eventData
         ]
         try:
-            p = Popen(args, stdout=PIPE, stderr=PIPE)
-            stdout, stderr = p.communicate(input=None)
-        except Exception as e:
+            p = Popen(args, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)
+        except OSError as e:
             self.error(f"Unable to run CMSeeK: {e}")
+            self.errorState = True
+            return
+
+        try:
+            stdout, stderr = p.communicate(input=None, timeout=300)
+        except TimeoutExpired:
+            p.kill()
+            p.communicate()
+            self.debug(f"Timed out waiting for CMSeeK to finish on {eventData}")
             return
 
         if p.returncode != 0:
             self.error(f"Unable to read CMSeeK output\nstderr: {stderr}\nstdout: {stdout}")
             return
 
-        if b"CMS Detection failed" in stdout:
-            self.debug(f"Could not detect the CMS for {eventData}")
-            return
+        for marker in self.FAILURE_MARKERS:
+            if marker in stdout:
+                self.debug(f"Could not detect the CMS for {eventData}")
+                return
 
-        log_path = f"{resultpath}/{eventData}/cms.json"
-        if not os.path.isfile(log_path):
-            self.error(f"File does not exist: {log_path}")
+        # CMSeeK writes its reports to its own directory when it can,
+        # otherwise to the directory it was started from.
+        log_path = None
+        for resultdir in [resultpath, os.path.join(os.getcwd(), "Result")]:
+            candidate = os.path.join(resultdir, eventData, "cms.json")
+            if os.path.isfile(candidate):
+                log_path = candidate
+                break
+
+        if not log_path:
+            self.error(f"File does not exist: {resultpath}/{eventData}/cms.json")
             return
 
         try:
-            f = io.open(log_path, encoding='utf-8')
-            j = json.loads(f.read())
+            with io.open(log_path, encoding='utf-8') as f:
+                j = json.loads(f.read())
         except Exception as e:
             self.error(f"Could not parse CMSeeK output file {log_path} as JSON: {e}")
+            return
+
+        if not isinstance(j, dict):
+            self.error(f"Unexpected content in CMSeeK output file {log_path}")
             return
 
         cms_name = j.get('cms_name')
@@ -153,7 +189,20 @@ class sfp_tool_cmseek(SpiderFootPlugin):
         if not cms_name:
             return
 
-        cms_version = j.get('cms_version')
+        cms_id = j.get('cms_id')
+        if cms_id in self.CMS_VERSION_KEYS:
+            version_keys = self.CMS_VERSION_KEYS[cms_id]
+        elif cms_id:
+            version_keys = ['cms_version']
+        else:
+            version_keys = self.VERSION_KEYS
+
+        cms_version = None
+        for key in version_keys:
+            value = j.get(key)
+            if value and isinstance(value, str) and value != '0':
+                cms_version = value
+                break
 
         software = ' '.join(filter(None, [cms_name, cms_version]))
 

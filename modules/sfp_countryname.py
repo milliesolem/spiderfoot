@@ -14,7 +14,7 @@
 import re
 
 import phonenumbers
-from phonenumbers.phonenumberutil import region_code_for_country_code
+from phonenumbers.phonenumberutil import region_code_for_country_code, region_code_for_number
 
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
@@ -74,13 +74,19 @@ class sfp_countryname(SpiderFootPlugin):
             self.debug(f"Skipped invalid phone number: {srcPhoneNumber}")
             return None
 
+        # Calling codes such as +1 and +7 are shared by several countries,
+        # so prefer the region of the number itself (+1 416 is Canada,
+        # +7 701 is Kazakhstan) and fall back to the calling code.
         try:
-            countryCode = region_code_for_country_code(phoneNumber.country_code)
+            countryCode = region_code_for_number(phoneNumber)
+            if not countryCode or countryCode == "ZZ":
+                countryCode = region_code_for_country_code(phoneNumber.country_code)
         except Exception:
             self.debug(f"Lookup of region code failed for phone number: {srcPhoneNumber}")
             return None
 
-        if not countryCode:
+        # "ZZ" is libphonenumber's unknown region
+        if not countryCode or countryCode == "ZZ":
             return None
 
         return SpiderFootHelpers.countryNameFromCountryCode(countryCode.upper())
@@ -97,17 +103,16 @@ class sfp_countryname(SpiderFootPlugin):
         if not isinstance(srcDomain, str):
             return None
 
-        # Split domain into parts by '.'
-        # Country TLDs are reserved
-        domainParts = srcDomain.split(".")
+        # Only the top level label says anything about a country;
+        # "de.example.xyz" or "my.example.app" are not German or Malaysian.
+        tld = srcDomain.strip().rstrip(".").split(".")[-1]
+        if not tld:
+            return None
 
-        # Search for country TLD in the domain parts - reversed
-        for part in domainParts[::-1]:
-            country_name = SpiderFootHelpers.countryNameFromTld(part)
-            if country_name:
-                return country_name
+        if self.opts["noncountrytld"]:
+            return SpiderFootHelpers.countryNameFromTld(tld)
 
-        return None
+        return SpiderFootHelpers.countryNameFromCountryCode(tld)
 
     def detectCountryFromIBAN(self, srcIBAN: str) -> str:
         """Detect name of country from IBAN.
@@ -140,30 +145,43 @@ class sfp_countryname(SpiderFootPlugin):
         # Get dictionary of country codes and  country names
         abbvCountryCodes = SpiderFootHelpers.countryCodes()
 
+        # str.lower() turns the Turkish dotted capital I into "i" plus a
+        # combining dot, so "TÜRKİYE" would never contain "türkiye".
+        srcData = srcData.replace("İ", "I")
+
+        lowerData = srcData.lower()
+
+        # Current official and long-form names ("Türkiye", "Czechia",
+        # "Korea, Republic of") are reported under the names countryCodes()
+        # uses, so every module reports the same COUNTRY_NAME for a country.
+        names = [(name, name) for name in abbvCountryCodes.values()] + list(SpiderFootHelpers.countryNameAliases().items())
+
         # Look for countrycodes and country in source data
-        for countryName in abbvCountryCodes.values():
-            if countryName.lower() not in srcData.lower():
+        for name, countryName in names:
+            if name.lower() not in lowerData:
                 continue
 
-            # Look for country name in source data
+            # Look for country name in source data, delimited by punctuation
+            # or the start/end of the data ("Mountain View, CA, United States",
+            # "Çankaya / ANKARA / TÜRKİYE").
             # Spaces are not included since "New Jersey" and others
             # will get interpreted as "Jersey", etc.
-            matchCountries = re.findall(r"[,'\"\:\=\[\(\[\n\t\r\.] ?" + countryName + r"[,'\"\:\=\[\(\[\n\t\r\.]", srcData, re.IGNORECASE)
+            matchCountries = re.findall(r"(?:^|[,'\"\:\=\[\(\n\t\r\./]) ?" + re.escape(name) + r"(?:[,'\"\:\=\[\(\)\n\t\r\./]|$)", srcData, re.IGNORECASE)
 
             if matchCountries:
                 countries.append(countryName)
 
         # Look for "Country: ", usually found in Whois records
-        matchCountries = re.findall("country: (.+?)", srcData, re.IGNORECASE)
-        if matchCountries:
-            for m in matchCountries:
-                m = m.strip()
-                if m in abbvCountryCodes:
-                    countries.append(abbvCountryCodes[m])
-                if m in abbvCountryCodes.values():
-                    countries.append(m)
+        # ("Registrant Country: US", "country:        TR", "country: TR # Turkey")
+        matchCountries = re.findall(r"country:[ \t]*([^\r\n#]+)", srcData, re.IGNORECASE)
+        for m in matchCountries:
+            m = m.strip()
+            if m.upper() in abbvCountryCodes:
+                countries.append(abbvCountryCodes[m.upper()])
+            elif (countryName := SpiderFootHelpers.countryNameFromName(m)):
+                countries.append(countryName)
 
-        return list(set(countries))
+        return list(dict.fromkeys(countries))
 
     # What events is this module interested in for input
     def watchedEvents(self):
@@ -188,6 +206,18 @@ class sfp_countryname(SpiderFootPlugin):
             moduleDataSource = "Unknown"
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
+
+        # Check the options before marking the data as seen, so a disabled
+        # event type does not stop the same data being checked when it
+        # arrives as an enabled one.
+        if eventName in ["AFFILIATE_DOMAIN_NAME", "AFFILIATE_DOMAIN_WHOIS"] and not self.opts["affiliate"]:
+            return
+
+        if eventName in ["CO_HOSTED_SITE_DOMAIN", "CO_HOSTED_SITE_DOMAIN_WHOIS"] and not self.opts["cohosted"]:
+            return
+
+        if eventName == "SIMILARDOMAIN" and not self.opts["similardomain"]:
+            return
 
         eventDataHash = self.sf.hashstring(eventData)
 
@@ -223,7 +253,7 @@ class sfp_countryname(SpiderFootPlugin):
             self.debug(f"Found no country names associated with {eventName}: {eventData}")
             return
 
-        for countryName in set(countryNames):
+        for countryName in dict.fromkeys(countryNames):
             if not countryName:
                 continue
 

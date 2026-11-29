@@ -27,13 +27,15 @@ class sfp_fullhunt(SpiderFootPlugin):
             'website': "https://fullhunt.io/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://api-docs.fullhunt.io/",
+                "https://docs.fullhunt.io/api/domain-apis",
+                "https://docs.fullhunt.io/authentication",
+                "https://docs.fullhunt.io/rate-limiting",
             ],
             'apiKeyInstructions': [
-                "Visit https://fullhunt.io/",
+                "Visit https://fullhunt.io/signup/",
                 "Register a free account",
-                "Navigate to https://fullhunt.io/user/settings/",
-                "Your API key is listed under 'API Access'"
+                "Open your profile settings",
+                "Copy the active API key"
             ],
             'favIcon': "https://fullhunt.io/static/theme/images/logo/favicon.ico",
             'logo': "https://fullhunt.io/static/theme/images/logo/Icon.png",
@@ -128,13 +130,29 @@ class sfp_fullhunt(SpiderFootPlugin):
             self.error("Too Many Requests -- You are sending too many requests.")
             return None
 
+        if not res['content']:
+            self.debug("No content returned from FullHunt.")
+            return None
+
         try:
             results = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response: {e}")
             return None
 
-        return results.get('hosts')
+        if not isinstance(results, dict):
+            self.debug("Unexpected response from FullHunt.")
+            return None
+
+        if res['code'] != "200":
+            self.error(f"Unexpected HTTP response code {res['code']} from FullHunt: {results.get('message')}")
+            return None
+
+        hosts = results.get('hosts')
+        if not isinstance(hosts, list):
+            return None
+
+        return hosts
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -172,6 +190,9 @@ class sfp_fullhunt(SpiderFootPlugin):
         mail_servers = list()
 
         for record in res:
+            if not isinstance(record, dict):
+                continue
+
             host = record.get('host')
 
             if not host:
@@ -180,7 +201,7 @@ class sfp_fullhunt(SpiderFootPlugin):
             hosts.append(host)
 
             dns = record.get('dns')
-            if dns:
+            if isinstance(dns, dict):
                 mx = dns.get('mx')
                 if mx:
                     for mail_server in mx:

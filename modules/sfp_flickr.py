@@ -12,11 +12,8 @@
 # -------------------------------------------------------------------------------
 
 import json
-import re
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
@@ -26,32 +23,38 @@ class sfp_flickr(SpiderFootPlugin):
     meta = {
         'name': "Flickr",
         'summary': "Search Flickr for domains, URLs and emails related to the specified domain.",
-        'flags': [],
+        'flags': ["apikey"],
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Social Media"],
         'dataSource': {
             'website': "https://www.flickr.com/",
-            'model': "FREE_NOAUTH_UNLIMITED",
+            'model': "FREE_AUTH_LIMITED",
             'references': [
                 "https://www.flickr.com/services/api/",
-                "https://www.flickr.com/services/developer/api/",
-                "https://code.flickr.net/"
+                "https://www.flickr.com/services/api/flickr.photos.search.html",
+                "https://www.flickr.com/services/api/response.json.html",
+                "https://www.flickr.com/services/api/tos/"
+            ],
+            'apiKeyInstructions': [
+                "Visit https://www.flickr.com/services/apps/create/apply/ and sign in with a Flickr account",
+                "Apply for a non-commercial key (Flickr may require an active Flickr Pro subscription to issue new keys)",
+                "Describe your application and accept the Flickr API terms of use",
+                "The API key is shown as 'Key' on the page that follows (the 'Secret' is not needed)"
             ],
             'favIcon': "https://combo.staticflickr.com/pw/favicon.ico",
             'logo': "https://combo.staticflickr.com/pw/favicon.ico",
-            'description': "Flickr is almost certainly the best online photo management and sharing application in the world.\n "
+            'description': "Flickr is an online photo management and sharing application.\n "
                            "On Flickr, members upload photos, share them securely, supplement their photos with "
                            "metadata like license information, geo-location, people, tags, etc., "
                            "and interact with their family, friends, contacts or anyone in the community. "
-                           "Practically all the features on Flickr's various platforms -- web, mobile and desktop -- "
-                           "are accompanied by a longstanding API program. "
-                           "Since 2005, developers have collaborated on top of Flickr's APIs to build fun, creative, "
-                           "and gorgeous experiences around photos that extend beyond Flickr.",
+                           "The Flickr API requires an API key; Flickr may charge for commercial "
+                           "keys or for usage over a certain rate.",
         }
     }
 
     # Default options
     opts = {
+        'api_key': '',
         'pause': 1,
         'per_page': 100,
         'maxpages': 20,
@@ -60,17 +63,20 @@ class sfp_flickr(SpiderFootPlugin):
 
     # Option descriptions
     optdescs = {
+        'api_key': "Flickr API key.",
         'pause': "Number of seconds to pause between fetches.",
-        'per_page': "Maximum number of results per page.",
+        'per_page': "Maximum number of results per page (Flickr allows up to 500).",
         'maxpages': "Maximum number of pages of results to fetch.",
         'dns_resolve': "DNS resolve each identified domain.",
     }
 
     results = None
+    errorState = False
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -82,56 +88,73 @@ class sfp_flickr(SpiderFootPlugin):
     # What events this module produces
     def producedEvents(self):
         return ["EMAILADDR", "EMAILADDR_GENERIC", "INTERNET_NAME",
-                "DOMAIN_NAME", "LINKED_URL_INTERNAL"]
-
-    # Retrieve API key
-    def retrieveApiKey(self):
-        res = self.sf.fetchUrl("https://www.flickr.com/", timeout=self.opts['_fetchtimeout'], useragent=self.opts['_useragent'])
-
-        if res['content'] is None:
-            return None
-
-        keys = re.findall(r'YUI_config.flickr.api.site_key = "([a-zA-Z0-9]+)"', str(res['content']))
-
-        if not keys:
-            return None
-
-        return keys[0]
+                "INTERNET_NAME_UNRESOLVED", "DOMAIN_NAME", "LINKED_URL_INTERNAL"]
 
     # Query the REST API
-    def query(self, qry, api_key, page=1, per_page=200):
+    # https://www.flickr.com/services/api/flickr.photos.search.html
+    def query(self, qry, page=1, per_page=100):
         params = {
-            "sort": "relevance",
-            "parse_tags": "1",
-            "content_type": "7",
-            "extras": "description,owner_name,path_alias,realname",
-            "hermes": "1",
-            "hermesClient": "1",
-            "reqId": "",
-            "nojsoncallback": "1",
-            "viewerNSID": "",
             "method": "flickr.photos.search",
-            "csrf": "",
-            "lang": "en-US",
+            "api_key": self.opts['api_key'],
+            "text": qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
+            "sort": "relevance",
+            "content_type": "7",
+            "extras": "description,owner_name,path_alias",
             "per_page": str(per_page),
             "page": str(page),
-            "text": qry.encode('raw_unicode_escape').decode("ascii", errors='replace'),
-            "api_key": api_key,
-            "format": "json"
+            "format": "json",
+            "nojsoncallback": "1"
         }
 
-        res = self.sf.fetchUrl("https://api.flickr.com/services/rest?" + urllib.parse.urlencode(params),
+        res = self.sf.fetchUrl("https://www.flickr.com/services/rest/?" + urllib.parse.urlencode(params),
                                useragent=self.opts['_useragent'],
                                timeout=self.opts['_fetchtimeout'])
 
         time.sleep(self.opts['pause'])
 
+        if res['code'] != '200':
+            self.error(f"Unexpected HTTP response code {res['code']} from Flickr")
+            return None
+
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.debug(f"Error processing JSON response: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            self.debug("Unexpected JSON response from Flickr")
+            return None
+
+        if data.get('stat') != "ok":
+            # Error codes: https://www.flickr.com/services/api/flickr.photos.search.html
+            code = str(data.get('code'))
+            self.error(f"Flickr API error {code}: {data.get('message')}")
+            if code in ['100', '105']:
+                # 100: invalid or expired key, 105: service unavailable
+                self.errorState = True
+            return None
+
+        return data
+
+    # Text fields of a photo record that may hold e-mail addresses or URLs
+    def photoText(self, photo):
+        if not isinstance(photo, dict):
+            return ""
+
+        texts = list()
+        for field in ['title', 'ownername', 'path_alias']:
+            value = photo.get(field)
+            if isinstance(value, str):
+                texts.append(value)
+
+        description = photo.get('description')
+        if isinstance(description, dict):
+            description = description.get('_content')
+        if isinstance(description, str):
+            texts.append(description)
+
+        return "\n".join(texts)
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -151,14 +174,13 @@ class sfp_flickr(SpiderFootPlugin):
             self.debug(f"Ignoring {eventData}, from self.")
             return
 
-        # Retrieve API key
-        api_key = self.retrieveApiKey()
-
-        if not api_key:
-            self.error("Failed to obtain API key")
+        if self.errorState:
             return
 
-        self.debug(f"Retrieved API key: {api_key}")
+        if not self.opts['api_key']:
+            self.error("You enabled sfp_flickr but did not set an API key!")
+            self.errorState = True
+            return
 
         # Query API for event data
         hosts = list()
@@ -172,38 +194,40 @@ class sfp_flickr(SpiderFootPlugin):
             if self.errorState:
                 return
 
-            data = self.query(eventData, api_key, page=page, per_page=per_page)
+            data = self.query(eventData, page=page, per_page=per_page)
 
             if data is None:
                 return
 
-            # Check the response is ok
-            if data.get('stat') != "ok":
-                self.debug("Error retrieving search results.")
-                return
-
             photos = data.get('photos')
 
-            if not photos:
+            if not photos or not isinstance(photos, dict):
                 self.debug("No search results.")
                 return
 
             # Calculate number of pages to retrieve
-            result_pages = int(photos.get('pages', 0))
+            try:
+                result_pages = int(photos.get('pages', 0))
+            except (TypeError, ValueError):
+                result_pages = 0
 
             if result_pages < pages:
                 pages = result_pages
 
             if 'max_allowed_pages' in photos:
-                allowed_pages = int(photos.get('max_allowed_pages', 0))
+                try:
+                    allowed_pages = int(photos.get('max_allowed_pages', 0))
+                except (TypeError, ValueError):
+                    allowed_pages = pages
                 if pages > allowed_pages:
                     pages = allowed_pages
 
             self.info(f"Parsing page {page} of {pages}")
 
             # Extract data
-            for photo in photos.get('photo', list()):
-                emails = SpiderFootHelpers.extractEmailsFromText(str(photo))
+            for photo in photos.get('photo') or list():
+                text = self.photoText(photo)
+                emails = SpiderFootHelpers.extractEmailsFromText(text)
                 for email in emails:
                     if email in self.results:
                         continue
@@ -224,7 +248,7 @@ class sfp_flickr(SpiderFootPlugin):
                     self.notifyListeners(evt)
                     self.results[email] = True
 
-                links = SpiderFootHelpers.extractUrlsFromText(str(photo))
+                links = SpiderFootHelpers.extractUrlsFromText(text)
                 for link in links:
                     if link in self.results:
                         continue

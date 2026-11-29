@@ -2,7 +2,7 @@
 # -------------------------------------------------------------------------------
 # Name:        sfp_tool_testsslsh
 # Purpose:     SpiderFoot plug-in for using the testssl.sh tool.
-#              Tool: https://github.com/drwetter/testssl.sh
+#              Tool: https://github.com/testssl/testssl.sh
 #
 # Author:      <steve@binarypool.com>
 #
@@ -12,11 +12,10 @@
 # -------------------------------------------------------------------------------
 
 import os
-import sys
 import json
 import tempfile
 from netaddr import IPNetwork
-from subprocess import PIPE, Popen, TimeoutExpired
+from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired
 
 from spiderfoot import SpiderFootPlugin, SpiderFootEvent, SpiderFootHelpers
 
@@ -36,7 +35,7 @@ class sfp_tool_testsslsh(SpiderFootPlugin):
                            "TLS/SSL ciphers, protocols as well as some "
                            "cryptographic flaws.",
             'website': "https://testssl.sh",
-            'repository': "https://github.com/drwetter/testssl.sh"
+            'repository': "https://github.com/testssl/testssl.sh"
         },
     }
 
@@ -56,6 +55,14 @@ class sfp_tool_testsslsh(SpiderFootPlugin):
 
     results = None
     errorState = False
+
+    SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+
+    # testssl.sh 3.x exits with 1+n when a scan finished with n ambiguous
+    # results or errors (the JSON report is still complete), and with
+    # 242-255 on fatal errors (see EXIT STATUS in doc/testssl.1.md).
+    ERR_FATAL = 242
+    ERR_CONNECT = 246
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -79,6 +86,108 @@ class sfp_tool_testsslsh(SpiderFootPlugin):
             'IP_ADDRESS'
         ]
 
+    def runTool(self, exe, target):
+        """Run testssl.sh against one target and return its JSON findings.
+
+        Args:
+            exe (str): path to testssl.sh
+            target (str): host name or IP address
+
+        Returns:
+            list: findings, or None if the scan failed
+        """
+        # testssl.sh refuses to overwrite a non-empty file, an empty one is fine.
+        fd, fname = tempfile.mkstemp("testssl.json")
+        os.close(fd)
+
+        args = [
+            exe,
+            "-U",
+            "--warnings",
+            "batch",
+            "--connect-timeout",
+            "5",
+            "--openssl-timeout",
+            "5",
+            "--severity",
+            self.opts['mincve'].upper().strip(),
+            "--jsonfile",
+            fname,
+            target
+        ]
+
+        try:
+            try:
+                p = Popen(args, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)
+            except OSError as e:
+                self.error(f"Unable to run testssl.sh: {e}")
+                self.errorState = True
+                return None
+
+            try:
+                out, err = p.communicate(input=None, timeout=300)
+            except TimeoutExpired:
+                p.kill()
+                p.communicate()
+                self.debug(f"Timed out waiting for testssl.sh to finish on {target}")
+                return None
+
+            stdout = out.decode('utf-8', errors='replace')
+            stderr = err.decode('utf-8', errors='replace')
+
+            if p.returncode >= self.ERR_FATAL or p.returncode < 0:
+                if p.returncode == self.ERR_CONNECT or "Unable to open a socket" in stdout:
+                    self.debug(f"Unable to read testssl.sh output for {target}: Unable to connect")
+                else:
+                    self.error(f"Unable to read testssl.sh output for {target}: exit code {p.returncode}\nstderr: {stderr}")
+                return None
+
+            if p.returncode != 0:
+                self.debug(f"testssl.sh reported {p.returncode} ambiguous result(s) for {target}")
+
+            try:
+                with open(fname, "r", encoding="utf-8", errors="replace") as f:
+                    result_json = json.loads(f.read())
+            except (OSError, ValueError) as e:
+                self.error(f"Could not parse testssl.sh output as JSON: {e}\nstderr: {stderr}\nstdout: {stdout}")
+                return None
+        finally:
+            if os.path.exists(fname):
+                os.unlink(fname)
+
+        if not isinstance(result_json, list):
+            self.error(f"Unexpected testssl.sh output for {target}")
+            return None
+
+        return result_json
+
+    def findings(self, result_json):
+        """Keep the findings worth reporting.
+
+        Args:
+            result_json (list): testssl.sh flat JSON findings
+
+        Returns:
+            list: findings at LOW severity or above that are not a pass
+        """
+        ret = list()
+        for result in result_json:
+            if not isinstance(result, dict):
+                continue
+
+            if str(result.get('finding', '')).startswith("not vulnerable"):
+                continue
+
+            # WARN and FATAL are scan problems (always written), INFO and OK are passes.
+            if result.get('severity') not in self.SEVERITIES:
+                continue
+
+            if not result.get('id'):
+                continue
+
+            ret.append(result)
+        return ret
+
     def handleEvent(self, event):
         eventName = event.eventType
         srcModuleName = event.module
@@ -98,7 +207,7 @@ class sfp_tool_testsslsh(SpiderFootPlugin):
             self.errorState = True
             return
 
-        if self.opts['mincve'].upper().strip() not in ["CRITICAL", "HIGH", "MEDIUM", "LOW"]:
+        if self.opts['mincve'].upper().strip() not in self.SEVERITIES:
             self.error("Invalid CVE threshold configuration. Must be CRITICAL, HIGH, MEDIUM or LOW.")
             self.errorState = True
             return
@@ -117,17 +226,22 @@ class sfp_tool_testsslsh(SpiderFootPlugin):
             return
 
         targets = list()
-        try:
-            if eventName == "NETBLOCK_OWNER" and self.opts['netblockscan']:
+        if eventName == "NETBLOCK_OWNER":
+            # testssl.sh takes one host per run, never a CIDR range.
+            if not self.opts['netblockscan']:
+                self.debug(f"Skipping netblock {eventData}, netblock scanning is disabled.")
+                return
+
+            try:
                 net = IPNetwork(eventData)
                 if net.prefixlen < self.opts['netblockscanmax']:
                     self.debug("Skipping scanning of " + eventData + ", too big.")
                     return
                 for addr in net.iter_hosts():
                     targets.append(str(addr))
-        except BaseException as e:
-            self.error(f"Strange netblock identified, unable to parse: {eventData} ({e})")
-            return
+            except BaseException as e:
+                self.error(f"Strange netblock identified, unable to parse: {eventData} ({e})")
+                return
 
         # Don't look up stuff twice, check IP == IP here
         if eventData in self.results:
@@ -150,92 +264,37 @@ class sfp_tool_testsslsh(SpiderFootPlugin):
             targets.append(eventData)
 
         for target in targets:
+            if self.checkForStop():
+                return
+
+            # A host of this netblock may already have been tested on its own,
+            # or as part of an identical netblock reported by another module.
+            if target in self.results:
+                self.debug(f"Skipping {target} as already scanned.")
+                continue
+
             self.results[target] = True
 
-            # Create a temporary output file
-            _, fname = tempfile.mkstemp("testssl.json")
-
-            args = [
-                exe,
-                "-U",
-                "--connect-timeout",
-                "5",
-                "--openssl-timeout",
-                "5",
-                "--severity",
-                self.opts['mincve'].upper().strip(),
-                "--jsonfile",
-                fname,
-                target
-            ]
-            try:
-                p = Popen(args, stdout=PIPE, stderr=PIPE)
-                out, stderr = p.communicate(input=None, timeout=300)
-                stdout = out.decode(sys.stdin.encoding)
-            except TimeoutExpired:
-                p.kill()
-                stdout, stderr = p.communicate()
-                self.debug(f"Timed out waiting for testssl.sh to finish on {target}")
-                continue
-            except Exception as e:
-                self.error(f"Unable to run testssl.sh: {e}")
-                os.unlink(fname)
-                continue
-
-            if p.returncode != 0:
-                if "Unable to open a socket" in stdout:
-                    self.debug(f"Unable to read testssl.sh output for {target}: Unable to connect")
-                else:
-                    self.error(f"Unable to read testssl.sh output for {target}: Internal error")
-                os.unlink(fname)
-                continue
-
-            if not stdout:
-                self.debug(f"testssl.sh returned no output for {target}")
-                os.unlink(fname)
-                continue
-
-            try:
-                with open(fname, "r") as f:
-                    result_json = json.loads(f.read())
-                os.unlink(fname)
-            except Exception as e:
-                self.error(f"Could not parse testssl.sh output as JSON: {e}\nstderr: {stderr}\nstdout: {stdout}")
-                continue
-
+            result_json = self.runTool(exe, target)
             if not result_json:
                 self.debug(f"testssl.sh returned no output for {target}")
                 continue
 
+            findings = self.findings(result_json)
+            if not findings:
+                continue
+
             pevent = event
-            # For netblocks, we need to create the IP address event so that
-            # the event is more meaningful but check if we have applicable
-            # vulnerabilities to report.
+            # For netblocks, report the IP address that has the
+            # vulnerabilities so that the findings are more meaningful.
             if eventName == 'NETBLOCK_OWNER':
-                generate = False
-                for result in result_json:
-                    if result['finding'] == "not vulnerable":
-                        continue
-
-                    if result['severity'] not in ["LOW", "MEDIUM", "HIGH", "CRITICAL"]:
-                        continue
-
-                    generate = True
-
-                if generate:
-                    pevent = SpiderFootEvent("IP_ADDRESS", target, self.__name__, event)
-                    self.notifyListeners(pevent)
+                pevent = SpiderFootEvent("IP_ADDRESS", target, self.__name__, event)
+                self.notifyListeners(pevent)
 
             cves = list()
-            for result in result_json:
-                if result['finding'] == "not vulnerable":
-                    continue
-
-                if result['severity'] not in ["LOW", "MEDIUM", "HIGH", "CRITICAL"]:
-                    continue
-
-                if 'cve' in result:
-                    for cve in result['cve'].split(" "):
+            for result in findings:
+                if result.get('cve'):
+                    for cve in result['cve'].split():
                         if cve in cves:
                             continue
                         cves.append(cve)
@@ -246,7 +305,7 @@ class sfp_tool_testsslsh(SpiderFootPlugin):
                     if result['id'] in cves:
                         continue
                     cves.append(result['id'])
-                    evt = SpiderFootEvent("VULNERABILITY_GENERAL", f"{result['id']} ({result['finding']})", self.__name__, pevent)
+                    evt = SpiderFootEvent("VULNERABILITY_GENERAL", f"{result['id']} ({result.get('finding')})", self.__name__, pevent)
                     self.notifyListeners(evt)
 
 # End of sfp_tool_testsslsh class

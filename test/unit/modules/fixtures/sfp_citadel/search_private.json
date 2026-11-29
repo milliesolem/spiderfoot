@@ -1,0 +1,12 @@
+{
+ "error": "false",
+ "message": {
+ "breach_sitename_1": [
+ { "column1": "value1", "column2": "value2", "column3": "value3" },
+ { "column1": "value1", "column2": "value2" }
+ ],
+ "breach_sitename_2": [
+ { "column1": "value1", "column2": "value2" }
+ ]
+ }
+}

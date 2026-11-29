@@ -1,11 +1,18 @@
 # -*- coding: utf-8 -*-
 # -------------------------------------------------------------------------------
 # Name:        sfp_dnsgrep
-# Purpose:     SpiderFoot plug-in for retrieving domain names
-#              from Rapid7 Sonar Project data sets using DNSGrep API.
-#              - https://opendata.rapid7.com/about/
-#              - https://blog.erbbysam.com/index.php/2019/02/09/dnsgrep/
+# Purpose:     SpiderFoot plug-in for retrieving host names under a domain from
+#              the bufferover.run DNS API.
+#              - https://tls.bufferover.run/
 #              - https://github.com/erbbysam/DNSGrep
+#
+#              The module used the keyless DNSGrep endpoint at
+#              dns.bufferover.run, which served Rapid7 Project Sonar forward
+#              and reverse DNS data. Rapid7 stopped publishing that data in
+#              2022 and dns.bufferover.run no longer resolves. The same
+#              operator serves the same /dns?q=.<domain> lookup from
+#              tls.bufferover.run, over TLS certificates seen in scans of
+#              IPv4 space, behind a (free) API key.
 #
 # Author:      <bcoles@gmail.com>
 #
@@ -15,60 +22,70 @@
 # -------------------------------------------------------------------------------
 
 import json
-import urllib.error
+import re
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+
+HOSTNAME = re.compile(r"(?:[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z0-9\-]{2,63}")
 
 
 class sfp_dnsgrep(SpiderFootPlugin):
 
     meta = {
-        'name': "DNSGrep",
-        'summary': "Obtain Passive DNS information from Rapid7 Sonar Project using DNSGrep API.",
-        'flags': [],
+        'name': "BufferOver (DNSGrep)",
+        'summary': "Obtain host names under a domain from TLS certificates seen in IPv4 scans, using the bufferover.run DNS API.",
+        'flags': ["apikey"],
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Passive DNS"],
         'dataSource': {
-            'website': "https://opendata.rapid7.com/",
-            'model': "FREE_AUTH_UNLIMITED",
+            'website': "https://tls.bufferover.run/",
+            'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://opendata.rapid7.com/apihelp/",
-                "https://www.rapid7.com/about/research"
+                "https://tls.bufferover.run/",
+                "https://rapidapi.com/projectxio/api/bufferover-run-tls",
+                "https://github.com/erbbysam/DNSGrep"
             ],
             'apiKeyInstructions': [
-                "Visit https://opendata.rapid7.com/apihelp/",
-                "Submit form requesting for access",
-                "After getting access, navigate to https://insight.rapid7.com/platform#/apiKeyManagement",
-                "Create an User Key",
-                "The API key will be listed after creation"
+                "Visit https://tls.bufferover.run/",
+                "Under the Free plan (100 requests a month, non-commercial use), enter your email address "
+                "in the 'Request a x-api-key header' form and submit it",
+                "Use the key you are sent as the API key; it goes in the x-api-key header",
+                "The paid Pro and Ultra plans are sold through RapidAPI "
+                "(https://rapidapi.com/projectxio/api/bufferover-run-tls/pricing) and use a different host "
+                "that this module does not query"
             ],
-            'favIcon': "https://www.rapid7.com/includes/img/favicon.ico",
-            'logo': "https://www.rapid7.com/includes/img/Rapid7_logo.svg",
-            'description': "Offering researchers and community members open access to data from Project Sonar, "
-            "which conducts internet-wide surveys to gain insights into global exposure "
-            "to common vulnerabilities.",
+            'favIcon': "https://dgfm6y5owtm93.cloudfront.net/favicon.ico",
+            'logo': "https://dgfm6y5owtm93.cloudfront.net/small.PNG",
+            'description': "tls.bufferover.run offers fast domain name lookups for TLS certificates in IPv4 space. "
+            "Each result pairs an IP address with the common name or SNI value of a certificate it served. "
+            "It is the successor of the DNSGrep endpoint that served Rapid7 Project Sonar DNS data.",
         }
     }
 
     # Default options
     opts = {
+        'api_key': '',
         'timeout': 30,
         'dns_resolve': True
     }
 
     # Option descriptions
     optdescs = {
+        'api_key': "tls.bufferover.run API key (x-api-key).",
         'timeout': "Query timeout, in seconds.",
         'dns_resolve': "DNS resolve each identified domain."
     }
 
     results = None
+    reported = None
+    errorState = False
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.reported = self.tempStorage()
+        self.errorState = False
 
         for opt in userOpts.keys():
             self.opts[opt] = userOpts[opt]
@@ -81,30 +98,95 @@ class sfp_dnsgrep(SpiderFootPlugin):
     def producedEvents(self):
         return ["INTERNET_NAME", "INTERNET_NAME_UNRESOLVED", "RAW_RIR_DATA"]
 
-    # Query the DNSGrep REST API
     def query(self, qry):
-        params = {
-            'q': '.' + qry.encode('raw_unicode_escape').decode("ascii", errors='replace')
-        }
+        """Look up the names under a domain.
 
-        res = self.sf.fetchUrl('https://dns.bufferover.run/dns?' + urllib.parse.urlencode(params),
-                               timeout=self.opts['timeout'],
-                               useragent=self.opts['_useragent'])
+        Args:
+            qry (str): domain
+
+        Returns:
+            dict: the decoded response ({"Meta": {...}, "Results": [...]}), or None
+        """
+        params = urllib.parse.urlencode({'q': '.' + qry})
+
+        res = self.sf.fetchUrl(
+            f"https://tls.bufferover.run/dns?{params}",
+            timeout=self.opts['timeout'],
+            useragent=self.opts['_useragent'],
+            headers={'x-api-key': self.opts['api_key']}
+        )
+
+        if res['code'] in ('401', '403'):
+            # API Gateway answers {"message":"Forbidden"} for a missing or unknown key.
+            self.error(f"bufferover.run rejected the API key (HTTP {res['code']}: {str(res['content'])[:80]})")
+            self.errorState = True
+            return None
+
+        if res['code'] == '429':
+            self.error("You are being rate-limited by bufferover.run (monthly request quota exceeded)")
+            self.errorState = True
+            return None
 
         if res['content'] is None:
-            self.info("No results found for " + qry)
+            self.info(f"No results found for {qry}")
             return None
 
         if res['code'] != '200':
-            self.debug("Error retrieving search results for " + qry)
+            self.error(f"Unexpected HTTP response code {res['code']} from bufferover.run for {qry}")
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
-            self.error(f"Error processing JSON response from DNSGrep: {e}")
+            self.error(f"Error processing JSON response from bufferover.run: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            self.error(f"Unexpected response from bufferover.run for {qry}")
+            return None
+
+        meta = data.get('Meta')
+        if isinstance(meta, dict) and meta.get('Errors'):
+            self.error(f"bufferover.run reported errors for {qry}: {meta.get('Errors')}")
+
+        return data
+
+    @staticmethod
+    def hostnames(data):
+        """Host names in a bufferover.run response, lower case, in response order.
+
+        "Results" rows read "<ip>,<sha256 certificate hash>,<certificate organization>,<CN or SNI>";
+        the organization may itself contain commas, so the name is the last field. The
+        retired endpoint's "FDNS_A" and "RDNS" rows read "<ip>,<name>".
+
+        Args:
+            data (dict): decoded response
+
+        Returns:
+            list: host names
+        """
+        names = list()
+        for key in ('Results', 'FDNS_A', 'RDNS'):
+            rows = data.get(key)
+            if not isinstance(rows, list):
+                continue
+
+            for row in rows:
+                if not isinstance(row, str) or ',' not in row:
+                    continue
+
+                name = row.rsplit(',', 1)[-1].strip().lower().rstrip('.')
+                if name.startswith('*.'):
+                    name = name[2:]
+
+                # A certificate CN need not be a host name ("Plesk", "localhost").
+                if not HOSTNAME.fullmatch(name) or len(name) > 253:
+                    continue
+
+                if name not in names:
+                    names.append(name)
+
+        return names
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -112,11 +194,19 @@ class sfp_dnsgrep(SpiderFootPlugin):
         srcModuleName = event.module
         eventData = event.data
 
+        if self.errorState:
+            return
+
+        self.debug(f"Received event, {eventName}, from {srcModuleName}")
+
+        if self.opts['api_key'] == "":
+            self.error(f"You enabled {self.__class__.__name__} but did not set an API key!")
+            self.errorState = True
+            return
+
         if eventData in self.results:
             return
         self.results[eventData] = True
-
-        self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
         data = self.query(eventData)
 
@@ -124,39 +214,25 @@ class sfp_dnsgrep(SpiderFootPlugin):
             self.info("No DNS records found for " + eventData)
             return
 
-        evt = SpiderFootEvent('RAW_RIR_DATA', str(data), self.__name__, event)
+        domains = self.hostnames(data)
+        if not domains:
+            self.info("No host names found for " + eventData)
+            return
+
+        evt = SpiderFootEvent('RAW_RIR_DATA', json.dumps(data), self.__name__, event)
         self.notifyListeners(evt)
 
-        domains = list()
-
-        # Forward DNS A records
-        fdns = data.get("FDNS_A")
-        if fdns:
-            for r in fdns:
-                try:
-                    ip, domain = r.split(',')
-                except Exception:
-                    continue
-
-                domains.append(domain)
-
-        # Reverse DNS records
-        rdns = data.get("RDNS")
-        if rdns:
-            for r in rdns:
-                try:
-                    ip, domain = r.split(',')
-                except Exception:
-                    continue
-
-                domains.append(domain)
-
         for domain in domains:
-            if domain in self.results:
+            if self.checkForStop():
+                return
+
+            if domain == eventData.lower() or domain in self.reported:
                 continue
 
             if not self.getTarget().matches(domain, includeParents=True):
                 continue
+
+            self.reported[domain] = True
 
             evt_type = "INTERNET_NAME"
 

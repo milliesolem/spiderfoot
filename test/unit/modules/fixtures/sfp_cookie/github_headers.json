@@ -1,0 +1,21 @@
+{
+ "date": "Sun, 29 Nov 2026 05:51:38 GMT",
+ "content-type": "text/html; charset=utf-8",
+ "vary": "X-PJAX, X-PJAX-Container, Turbo-Visit, Turbo-Frame, X-Requested-With, X-GitHub-Client-Version, Accept-Language, Sec-Fetch-Site,Accept-Encoding, Accept, X-Requested-With",
+ "content-language": "en-US",
+ "etag": "W/\"f1046a7508ab497c20e16e5531e93b0d\"",
+ "cache-control": "max-age=0, private, must-revalidate",
+ "strict-transport-security": "max-age=31536000; includeSubdomains; preload",
+ "x-frame-options": "deny",
+ "x-content-type-options": "nosniff",
+ "x-xss-protection": "0",
+ "referrer-policy": "origin-when-cross-origin, strict-origin-when-cross-origin",
+ "content-security-policy": "default-src 'none'; base-uri 'self'",
+ "server": "github.com",
+ "content-encoding": "gzip",
+ "accept-ranges": "bytes",
+ "set-cookie": "_gh_sess=QEQp0Zce%2BeJI0ZCiz6%2FkjxUcUpbypc7P20xSZPVfnCw%3D%3D; path=/; HttpOnly; secure; SameSite=Lax, _octo=GH1.1.413454179.1795931508; expires=Mon, 29 Nov 2027 05:51:48 GMT; domain=.github.com; path=/; secure; SameSite=Lax, logged_in=no; expires=Mon, 29 Nov 2027 05:51:48 GMT; domain=.github.com; path=/; HttpOnly; secure; SameSite=Lax",
+ "x-github-request-id": "E6ED:72A73:DB096E:1050AC3:6B0BBD80",
+ "x-github-edge-region": "fra",
+ "transfer-encoding": "chunked"
+}

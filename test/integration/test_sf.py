@@ -1,7 +1,24 @@
 # test_sf.py
+import atexit
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
+
+from test.conftest import seed_offline_cache
+
+
+# sf.py keeps its database (and the scanner lock files beside it), its cache
+# and its logs in SPIDERFOOT_DATA, SPIDERFOOT_CACHE and SPIDERFOOT_LOGS, by
+# default ~/.spiderfoot: without these the -s tests would add their scans to
+# the operator's own database. The cache is seeded with the bundled public
+# suffix list, so no scan downloads it from publicsuffix.org.
+_DATA_DIR = tempfile.mkdtemp(prefix="sf-it-")
+atexit.register(shutil.rmtree, _DATA_DIR, True)
+_ENV = dict(os.environ, SPIDERFOOT_DATA=os.path.join(_DATA_DIR, "data"), SPIDERFOOT_LOGS=os.path.join(_DATA_DIR, "logs"),
+            SPIDERFOOT_CACHE=seed_offline_cache(os.path.join(_DATA_DIR, "cache")))
 
 
 class TestSf(unittest.TestCase):
@@ -40,6 +57,7 @@ class TestSf(unittest.TestCase):
             command,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=_ENV,
         )
         out, err = proc.communicate()
         return out, err, proc.returncode
@@ -66,12 +84,55 @@ class TestSf(unittest.TestCase):
         self.assertIn(b"Types available:", err)
         self.assertEqual(0, code)
 
-    @unittest.skip("todo")
     def test_l_arg_should_start_web_server(self):
-        listen = "127.0.0.1:5001"
-        out, err, code = self.execute([sys.executable, "sf.py", "-l", listen])
-        self.assertIn(bytes(f"Starting web server at {listen}", 'utf-8'), err)
-        self.assertEqual(0, code)
+        import json
+        import socket
+        import time
+        import urllib.error
+        import urllib.request
+        # a free port on loopback, never 5001 (where a developer's own SpiderFoot listens)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        listen = f"127.0.0.1:{port}"
+        output = tempfile.TemporaryFile()
+        self.addCleanup(output.close)
+        # unbuffered: the banner sf.py prints must reach the file even if it ends with os._exit (below)
+        proc = subprocess.Popen([sys.executable, "sf.py", "-l", listen], stdout=output, stderr=subprocess.STDOUT,
+                                env=dict(_ENV, PYTHONUNBUFFERED="1"))
+        self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.wait(10)))
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+        def get(path, host=None):
+            request = urllib.request.Request(f"http://{listen}{path}", headers={"Host": host} if host else {})
+            try:
+                with opener.open(request, timeout=10) as response:
+                    return response.status, response.read()
+            except urllib.error.HTTPError as e:
+                return e.code, e.read()
+
+        answer = None
+        deadline = time.monotonic() + 60
+        while answer is None and time.monotonic() < deadline and proc.poll() is None:
+            try:
+                answer = get("/ping")
+            except OSError:
+                time.sleep(0.25)
+        self.assertIsNotNone(answer, "the web server did not answer within 60 seconds")
+        self.assertEqual(answer[0], 200)
+        self.assertEqual(json.loads(answer[1])[0], "SUCCESS")
+        # bound to loopback, it answers this machine's names at any port (an SSH tunnel), not other names
+        self.assertEqual(get("/", "localhost:9000")[0], 200)
+        self.assertEqual(get("/", f"evil.example:{port}")[0], 403)
+
+        # SIGTERM stops it. CherryPy's bus ends with os._exit(70) (EX_SOFTWARE) instead of 0 when the
+        # signal arrives while it is still finishing its start, which an answer to /ping does not rule out.
+        proc.terminate()
+        self.assertIn(proc.wait(30), (0, 70))
+        output.seek(0)
+        out = output.read()
+        self.assertIn(bytes(f"Starting web server at {listen}", 'utf-8'), out)
+        self.assertIn(bytes(f"browse to http://{listen}/", 'utf-8'), out)
 
     def test_debug_arg_should_enable_and_print_debug_output(self):
         out, err, code = self.execute([sys.executable, "sf.py", "-d", "-m", "example module", "-s", "spiderfoot.net"])
@@ -89,6 +150,16 @@ class TestSf(unittest.TestCase):
         out, err, code = self.execute([sys.executable, "sf.py", "-s", invalid_target])
         self.assertIn(bytes(f"Could not determine target type. Invalid target: {invalid_target}", 'utf-8'), err)
         self.assertEqual(255, code)
+
+    def test_run_scan_with_unusable_csv_delimiter_should_exit(self):
+        # csv.writer takes one character, and a quote or line break would break every row
+        for delimiter in ("ab", '"', "\n"):
+            with self.subTest(delimiter=delimiter):
+                out, err, code = self.execute([sys.executable, "sf.py", "-s", "192.0.2.1", "-m", "sfp_countryname",
+                                               "-o", "csv", "-D", delimiter])
+                self.assertIn(b"-D must be a single character other than a quote or a line break.", err)
+                self.assertEqual(b"", out)
+                self.assertEqual(255, code)
 
     def test_run_scan_with_modules_no_target_should_exit(self):
         out, err, code = self.execute([sys.executable, "sf.py", "-m", ",".join(self.default_modules)])
@@ -120,6 +191,13 @@ class TestSf(unittest.TestCase):
         for module in self.default_modules:
             with self.subTest(module=module):
                 self.assertIn(module.encode(), err)
+
+        # the scan went into this test's own database, not ~/.spiderfoot's
+        import sqlite3
+        database = os.path.join(_ENV["SPIDERFOOT_DATA"], "spiderfoot.db")
+        with sqlite3.connect(database) as conn:
+            rows = conn.execute("SELECT status FROM tbl_scan_instance WHERE seed_target = ?", (target,)).fetchall()
+        self.assertIn(("FINISHED",), rows)
 
     @unittest.skip("output buffering sometimes causes this test to fail")
     def test_run_scan_should_print_scan_result_and_exit(self):

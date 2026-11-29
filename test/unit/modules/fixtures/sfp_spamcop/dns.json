@@ -1,0 +1,10 @@
+{
+  "_source": "sf.resolveHost() answers captured 2026-11-29 from the system resolver (127.0.0.2 is the SpamCop test point; TXT: \"Blocked - see https://www.spamcop.net/bl.shtml?127.0.0.2\").",
+  "captured": {
+    "2.0.0.127.bl.spamcop.net": [
+      "127.0.0.2",
+      "2.0.0.127.bl.spamcop.net"
+    ],
+    "1.0.0.127.bl.spamcop.net": []
+  }
+}

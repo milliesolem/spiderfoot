@@ -1,0 +1,5 @@
+{"rrtype": "A", "rrname": "185.194.93.67", "rdata": "fetta2.circl.lu", "count": "77", "time_first": "1696798385", "time_last": "1795000000"}
+{"rrtype": "CNAME", "rrname": "fetta2.circl.lu", "rdata": "cve.circl.lu", "count": "50", "time_first": "1696798385", "time_last": "1795000000"}
+{"rrtype": "CNAME", "rrname": "fetta2.circl.lu", "rdata": "vulnerability.circl.lu", "count": "41", "time_first": "1696798385", "time_last": "1795000000"}
+{"rrtype": "CNAME", "rrname": "fetta2.circl.lu", "rdata": "cve-mirror.example.org", "count": "4", "time_first": "1696798385", "time_last": "1795000000"}
+{"rrtype": "NS", "rrname": "fetta2.circl.lu", "rdata": "example.net", "count": "2", "time_first": "1696798385", "time_last": "1795000000"}

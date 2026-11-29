@@ -1,0 +1,42 @@
+[
+  {
+    "status": "Skipped",
+    "reason": "Notifies the target by forgot password email or similar",
+    "site_name": "Ravelry",
+    "category": "Community",
+    "url": "",
+    "extra": {},
+    "media": {},
+    "email": "nobody@example.com"
+  },
+  {
+    "status": "Not Registered",
+    "reason": "",
+    "site_name": "Gravatar",
+    "category": "Social",
+    "url": "https://gravatar.com",
+    "extra": {},
+    "media": {},
+    "email": "nobody@example.com"
+  },
+  {
+    "status": "Registered",
+    "reason": "",
+    "site_name": "X (twitter)",
+    "category": "Social",
+    "url": "https://x.com",
+    "extra": {},
+    "media": {},
+    "email": "nobody@example.com"
+  },
+  {
+    "status": "Registered",
+    "reason": "",
+    "site_name": "Chess.com",
+    "category": "Gaming",
+    "url": "https://chess.com",
+    "extra": {},
+    "media": {},
+    "email": "nobody@example.com"
+  }
+]

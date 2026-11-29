@@ -25,13 +25,14 @@ class sfp_surbl(SpiderFootPlugin):
         'useCases': ["Investigate", "Passive"],
         'categories': ["Reputation Systems"],
         'dataSource': {
-            'website': "http://www.surbl.org/",
-            'model': "FREE_NOAUTH_UNLIMITED",  # 250,000 messages per day
+            'website': "https://www.surbl.org/",
+            'model': "FREE_NOAUTH_LIMITED",  # Public mirrors: under 1,000 users or 250,000 messages per day
             'references': [
-                "http://www.surbl.org/lists",
-                "http://www.surbl.org/guidelines",
+                "https://www.surbl.org/lists",
+                "https://www.surbl.org/guidelines",
+                "https://www.surbl.org/usage-policy",
             ],
-            'logo': "http://www.surbl.org/images/logo.png",
+            'logo': "https://www.surbl.org/images/logo.png",
             'description': "SURBLs are lists of web sites that have appeared in unsolicited messages. "
             "Unlike most lists, SURBLs are not lists of message senders."
         }
@@ -57,10 +58,27 @@ class sfp_surbl(SpiderFootPlugin):
 
     results = None
     errorState = False
+    resolverChecked = False
+
+    # multi.surbl.org answers 127.0.0.x where x is a bitmask of the lists an
+    # entry is on, https://www.surbl.org/lists. The middle octets are
+    # reserved for future use and must be ignored.
+    lists = {
+        4: "DM - Disposable email domain",
+        8: "PH - Phishing",
+        16: "MW - Malware",
+        32: "CT - Click tracker",
+        64: "ABUSE - Spam and abuse",
+        128: "CR - Cracked site",
+    }
+
+    # Disposable email providers and click trackers are listed, but are not malicious.
+    maliciousLists = 8 | 16 | 64 | 128
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.errorState = False
+        self.resolverChecked = False
         self.results = self.tempStorage()
 
         for opt in list(userOpts.keys()):
@@ -125,9 +143,66 @@ class sfp_surbl(SpiderFootPlugin):
 
         return None
 
+    def decode(self, result):
+        """Decode a multi.surbl.org answer.
+
+        Args:
+            result (str): DNS answer, such as 127.0.0.80
+
+        Returns:
+            list: names of the lists the entry is on
+        """
+        return [name for bit, name in self.lists.items() if self.mask(result) & bit]
+
+    def mask(self, result):
+        """Return the list bitmask, the last octet, of a 127/8 answer.
+
+        Args:
+            result (str): DNS answer
+
+        Returns:
+            int: bitmask, 0 for anything that is not a 127/8 address
+        """
+        octets = str(result).split('.')
+        if len(octets) != 4 or octets[0] != '127':
+            return 0
+
+        try:
+            return int(octets[3])
+        except ValueError:
+            return 0
+
+    def checkResolver(self):
+        """Look up the SURBL permanent test point once per scan.
+
+        SURBL refuses some public resolvers (Cloudflare answers SERVFAIL),
+        which would otherwise look like a clean result for every lookup.
+
+        Returns:
+            bool: True if the resolver returns SURBL data
+        """
+        self.resolverChecked = True
+        res = [str(r) for r in self.query('test.surbl.org') or []]
+
+        if '127.0.0.1' in res:
+            self.error('SURBL rejected lookup request.')
+            self.errorState = True
+            return False
+
+        if not [r for r in res if self.decode(r)]:
+            self.error("The DNS resolver did not return the SURBL test point test.surbl.org, "
+                       "so it is probably blocked by SURBL. Use a resolver of your own.")
+            self.errorState = True
+            return False
+
+        return True
+
     def handleEvent(self, event):
         eventName = event.eventType
         eventData = event.data
+
+        if self.errorState:
+            return
 
         self.debug(f"Received event, {eventName}, from {event.module}")
 
@@ -183,6 +258,9 @@ class sfp_surbl(SpiderFootPlugin):
             self.debug(f"Unexpected event type {eventName}, skipping")
             return
 
+        if not self.resolverChecked and not self.checkResolver():
+            return
+
         addrs = list()
         if eventName.startswith("NETBLOCK_"):
             for addr in IPNetwork(eventData):
@@ -209,7 +287,7 @@ class sfp_surbl(SpiderFootPlugin):
             for result in res:
                 k = str(result)
 
-                if not k.startswith('127.0.0.'):
+                if not self.mask(k):
                     continue
 
                 if k == '127.0.0.1':
@@ -217,10 +295,18 @@ class sfp_surbl(SpiderFootPlugin):
                     self.errorState = True
                     continue
 
-                evt = SpiderFootEvent(blacklist_type, f"SURBL [{addr}]", self.__name__, event)
+                lists = self.decode(k)
+                if not lists:
+                    self.debug(f"SURBL returned {k} for {addr}, which names no known list")
+                    continue
+
+                text = f"SURBL - {', '.join(lists)} [{addr}]"
+
+                evt = SpiderFootEvent(blacklist_type, text, self.__name__, event)
                 self.notifyListeners(evt)
 
-                evt = SpiderFootEvent(malicious_type, f"SURBL [{addr}]", self.__name__, event)
-                self.notifyListeners(evt)
+                if self.mask(k) & self.maliciousLists:
+                    evt = SpiderFootEvent(malicious_type, text, self.__name__, event)
+                    self.notifyListeners(evt)
 
 # End of sfp_surbl class

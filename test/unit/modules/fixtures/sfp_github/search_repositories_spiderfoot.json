@@ -1,0 +1,36 @@
+{
+ "total_count": 318,
+ "incomplete_results": false,
+ "items": [
+  {
+   "name": "spiderfoot",
+   "full_name": "smicallef/spiderfoot",
+   "html_url": "https://github.com/smicallef/spiderfoot",
+   "description": "SpiderFoot automates OSINT for threat intelligence and mapping your attack surface.",
+   "owner": {
+    "login": "smicallef",
+    "type": "User"
+   }
+  },
+  {
+   "name": "spiderfoot",
+   "full_name": "ParrotSec/spiderfoot",
+   "html_url": "https://github.com/ParrotSec/spiderfoot",
+   "description": null,
+   "owner": {
+    "login": "ParrotSec",
+    "type": "Organization"
+   }
+  },
+  {
+   "name": "spiderfoot-neo4j",
+   "full_name": "blacklanternsecurity/spiderfoot-neo4j",
+   "html_url": "https://github.com/blacklanternsecurity/spiderfoot-neo4j",
+   "description": "Import, visualize, and analyze SpiderFoot scans in Neo4j, a graph database",
+   "owner": {
+    "login": "blacklanternsecurity",
+    "type": "Organization"
+   }
+  }
+ ]
+}

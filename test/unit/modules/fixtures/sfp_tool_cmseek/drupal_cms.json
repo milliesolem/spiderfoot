@@ -1,0 +1,9 @@
+{
+    "cms_id": "dru",
+    "cms_name": "Drupal",
+    "cms_url": "https://drupal.org",
+    "cms_version": "10.3",
+    "detection_param": "generator",
+    "last_scanned": "2026-11-29 07:15:02.120417",
+    "url": "http://www.example.com"
+}

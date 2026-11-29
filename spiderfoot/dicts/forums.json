@@ -1,0 +1,918 @@
+{
+  "description": [
+    "Sites for sfp_forumaccounts: forums and communities that answer plain requests with a bot challenge",
+    "(Cloudflare, DDoS-Guard and the like) or show member profiles to logged-in members only. SpiderFoot checks",
+    "a site only when the operator's own exported browser cookies include cookies for one of its domains, and",
+    "sends those cookies only to that site (see docs/forum-sessions.md).",
+    "Fields: key (option value), name (label in ACCOUNT_EXTERNAL_OWNED), url (the one host every lookup goes to),",
+    "domains (registrable domains whose cookies are used and where redirects may go), category and tags,",
+    "engine (xenforo2, xenforo1, vbulletin, mybb, phpbb2, phpbb3, or custom for a one-off site described by",
+    "its markers and fields alone), login (required: profiles are for members only, so the file must hold one of",
+    "login_cookies; optional: cookies serve to clear the bot challenge), lookup (URL path templates; {name} is",
+    "percent-encoded in the site's charset, {uid} comes from the lookup's first step), name_transform,",
+    "name_pattern, markers (regular expressions added to the engine's own tests: found, found_url, not_found,",
+    "not_found_status, login_wall, logged_out, challenge, staff; a (?P<name>...) group is the name a hit is checked",
+    "against), fields (regular expressions whose first group is a public profile field), known_account (an",
+    "official, staff or brand account for the live check, never a private individual; null when none is",
+    "confirmed), confidence, evidence and notes.",
+    "Lookups were reconstructed on 2026-11-29 from live requests, Wayback Machine and Common Crawl captures and",
+    "the engines' source code; none was made with a logged-in session. Entries marked confidence low or with",
+    "an unverified not-found answer must be confirmed with test/live/test_live_sfp_forumaccounts.py."
+  ],
+  "categories": {
+    "cheats": "game cheating, game hacking and script communities",
+    "account-trading": "game account, item and social media account markets",
+    "hacking": "hacking, cracking and reverse engineering forums",
+    "modding": "game modding and private server development",
+    "marketplace": "marketplaces, storefronts and internet marketing forums",
+    "turkish": "Turkish communities (other Turkish sites carry the turkish tag)"
+  },
+  "sites": [
+    {
+      "key": "ogu",
+      "name": "OGU",
+      "url": "https://oguser.com",
+      "domains": ["oguser.com"],
+      "category": "account-trading",
+      "tags": [],
+      "engine": "mybb",
+      "login": "optional",
+      "lookup": {
+        "users": "/xmlhttp.php?action=get_users&query={name}",
+        "profile": "/member.php?action=profile&uid={uid}"
+      },
+      "login_cookies": ["ogumybbuser"],
+      "markers": {
+        "found": ["<title>(?P<name>[^<|]+?) \\| OGU</title>.*class=\"col_row_profile whole\""]
+      },
+      "fields": {
+        "name": "<title>([^<|]+?) \\| OGU</title>",
+        "user_id": "misc\\.php\\?action=username_history&amp;uhuid=(\\d+)",
+        "joined": "Join Date</div>\\s*<div class=\"statcount\">\\s*([^<]+?)\\s*</div>",
+        "last_active": "Last Visited</div>\\s*<div class=\"statcount\">\\s*([^<]+?)\\s*</div>",
+        "threads": "<div class=\"fullwidth\">(?:<a[^>]*>)?([\\d,]+)(?:</a>)?</div></br>\\s*<div>Threads</div>",
+        "posts": "<div class=\"fullwidth\">(?:<a[^>]*>)?([\\d,]+)(?:</a>)?</div></br>\\s*<div>Posts</div>",
+        "stats": {
+          "Likes": "<div class=\"fullwidth\">(?:<a[^>]*>)?([\\d,]+)(?:</a>)?</div></br>\\s*<div>Likes</div>"
+        }
+      },
+      "known_account": "OGU",
+      "confidence": "medium",
+      "evidence": "MyBB 1.8, cookie prefix ogu; profile layout from Wayback 20250118040756 (oguser.com/10percs), staff from showteam.php Wayback 20250528203836; Cloudflare managed challenge on every path 2026-11-29.",
+      "notes": "Name to uid through MyBB's get_users (prefix search, exact id picked); OGU's /<name> route has no archived not-found answer. Never use member.php?action=profile&username=, which shows a logged-in viewer their own profile."
+    },
+    {
+      "key": "unknowncheats",
+      "name": "UnknownCheats",
+      "url": "https://www.unknowncheats.me",
+      "domains": ["unknowncheats.me"],
+      "category": "cheats",
+      "tags": [],
+      "engine": "vbulletin",
+      "login": "optional",
+      "charset": "iso-8859-1",
+      "lookup": {"profile": "/forum/member.php?username={name}"},
+      "login_cookies": ["bbuserid", "bbpassword"],
+      "known_account": "Roverturbo",
+      "confidence": "high",
+      "evidence": "vBulletin 3.8.7; found and not-found answers from Wayback 20230316105301 and 20240114103738; staff from showgroups.php Wayback 20220105160841; 'Checking your browser' wall (HTTP 200, __Host-openwaf_ch) 2026-11-29.",
+      "notes": "Finding a profile while logged in adds the operator to its Recent Visitors list."
+    },
+    {
+      "key": "mpgh",
+      "name": "MPGH",
+      "url": "https://www.mpgh.net",
+      "domains": ["mpgh.net"],
+      "category": "cheats",
+      "tags": [],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/forum/member.php?username={name}"},
+      "login_cookies": ["mpgh_userid", "mpgh_password"],
+      "markers": {
+        "found": ["<h1 class=\"profile-name\">", "<span class=\"member_username"],
+        "found_url": ["^https://www\\.mpgh\\.net/(?:member/\\d+-[^/?#]+|forum/member\\.php\\?(?:u=\\d+|username=[^&#]+))$"],
+        "not_found": ["This user has not registered and therefore does not have a profile to view\\."],
+        "logged_out": ["SECURITYTOKEN\\s*=\\s*\"guest\""]
+      },
+      "fields": {
+        "name": ["<title>([^<]+?) - MPGH - MultiPlayer Game Hacking", "<title>View Profile: ([^<]+?) - MPGH</title>"],
+        "user_id": ["<link rel=\"canonical\" href=\"https://www\\.mpgh\\.net/member/(\\d+)-"],
+        "title": ["<div class=\"member-usertitle\">(.*?)</div>", "<span class=\"usertitle\">([^<]*)</span>"],
+        "ranks": "<span class=\"rank-badge\" title=\"([^\"]+)\"",
+        "posts": ["<dt>Posts</dt><dd>(?:<a[^>]*>)?([\\d,]+)", "<dt>Total Posts</dt>\\s*<dd>\\s*([\\d,]+)"],
+        "threads": "<dt>Threads</dt><dd>(?:<a[^>]*>)?([\\d,]+)",
+        "reputation": "<dt>Reputation</dt><dd>(?:<a[^>]*>)?([\\d,-]+)",
+        "joined": ["<dt>Joined</dt><dd>(?:<[^>]+>)*?<time dateTime=\"([^\"]+)\"", "<dt>Join Date</dt>\\s*<dd>\\s*([^<]+?)\\s*</dd>"],
+        "last_active": ["<dt>Last seen</dt><dd>(?:<[^>]+>)*?<time dateTime=\"([^\"]+)\"", "<dt>Last Activity</dt>\\s*<dd>\\s*([^<]+?)\\s*</dd>"],
+        "stats": {
+          "Thanks": "<dt>Thanks</dt><dd>(?:<a[^>]*>)?([\\d,]+)"
+        }
+      },
+      "known_account": "Dave84311",
+      "confidence": "low",
+      "evidence": "MPGH v3 (Next.js) profile /member/1-dave84311 at Wayback 20261114200904; legacy vBulletin 4.2.3 member.php?username= at Wayback 20250601142817; Cloudflare managed challenge 2026-11-29.",
+      "notes": "The legacy member.php?username= lookup is unverified on the 2026 v3 site, which has no member search. Only a page that ends on /member/<id>-<slug> (or the legacy profile) and names the member counts as found; confirm with the live test before relying on misses."
+    },
+    {
+      "key": "elitepvpers",
+      "name": "elitepvpers",
+      "url": "https://www.elitepvpers.com",
+      "domains": ["elitepvpers.com"],
+      "category": "cheats",
+      "tags": [],
+      "engine": "vbulletin",
+      "login": "optional",
+      "charset": "iso-8859-1",
+      "lookup": {"profile": "/forum/member.php?username={name}"},
+      "login_cookies": ["bbuserid", "bbpassword"],
+      "fields": {
+        "name": "<div id=\"username_box\">\\s*<h1>(.*?)</h1>",
+        "title": "<div id=\"username_box\">\\s*<h1>.*?</h1>\\s*<h2>(.*?)</h2>"
+      },
+      "known_account": null,
+      "confidence": "medium",
+      "evidence": "vBulletin 3.8.8 profile from Common Crawl CC-MAIN-2025-51 (2025-12-05); domain excluded from the Wayback Machine; Cloudflare 'Verify You're Human' challenge 2026-11-29.",
+      "notes": "No staff account could be confirmed from archives: give one from showgroups.php in SF_FORUM_KNOWN_ELITEPVPERS for the live test. The member.php?username= lookup is vBulletin 3.8 behaviour (seen on UnknownCheats), not observed on this site."
+    },
+    {
+      "key": "guidedhacking",
+      "name": "Guided Hacking",
+      "url": "https://guidedhacking.com",
+      "domains": ["guidedhacking.com"],
+      "category": "cheats",
+      "tags": [],
+      "engine": "xenforo2",
+      "login": "optional",
+      "lookup": {"profile": "/members/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "known_account": null,
+      "confidence": "low",
+      "evidence": "XenForo 2 URL shapes in the site's GitHub repositories; no page markup could be captured (Cloudflare block for datacenter egress, Wayback-excluded).",
+      "notes": "The owner is Rake on GitHub; the forum name is unconfirmed. Give a staff name in SF_FORUM_KNOWN_GUIDEDHACKING for the live test."
+    },
+    {
+      "key": "ownedcore",
+      "name": "OwnedCore",
+      "url": "https://www.ownedcore.com",
+      "domains": ["ownedcore.com"],
+      "category": "cheats",
+      "tags": [],
+      "engine": "vbulletin",
+      "login": "optional",
+      "charset": "iso-8859-1",
+      "lookup": {"profile": "/forums/member.php?username={name}"},
+      "login_cookies": ["ocf_userid", "ocf_password"],
+      "known_account": "devpmal",
+      "confidence": "medium",
+      "evidence": "vBulletin 4.2.3 (homepage Wayback 20261116021813); profile of administrator devpmal at Wayback 20130613195411; showgroups.php Wayback 20170715012922; Cloudflare managed challenge 2026-11-29.",
+      "notes": "Finding a profile while logged in adds the operator to its Recent Visitors list."
+    },
+    {
+      "key": "blasthack",
+      "name": "BlastHack",
+      "url": "https://www.blast.hk",
+      "domains": ["blast.hk"],
+      "category": "cheats",
+      "tags": ["russian"],
+      "engine": "xenforo2",
+      "login": "optional",
+      "lookup": {"profile": "/members/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "known_account": "FYP",
+      "confidence": "high",
+      "evidence": "XenForo 2.2 with UI.X, Russian labels; admin profile /members/2/ at Wayback 20260902151748; DDoS-Guard challenge (HTTP 403) 2026-11-29.",
+      "notes": "Labels are Russian, so fields are read from the XenForo markup, not from label text."
+    },
+    {
+      "key": "yougame",
+      "name": "YouGame",
+      "url": "https://yougame.biz",
+      "domains": ["yougame.biz"],
+      "category": "cheats",
+      "tags": ["russian"],
+      "engine": "xenforo2",
+      "login": "optional",
+      "lookup": {"profile": "/members/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "known_account": "GOVARD",
+      "confidence": "high",
+      "evidence": "XenForo 2.3; admin profile /members/1/ at Wayback 20260523204819; 'Проверка браузера' browser check served with HTTP 429 on every path 2026-11-29.",
+      "notes": "Its browser check answers HTTP 429, which is reported as a challenge, not a rate limit."
+    },
+    {
+      "key": "cheatengine",
+      "name": "Cheat Engine forum",
+      "url": "https://forum.cheatengine.org",
+      "domains": ["cheatengine.org"],
+      "category": "cheats",
+      "tags": [],
+      "engine": "phpbb2",
+      "login": "optional",
+      "charset": "iso-8859-1",
+      "lookup": {"profile": "/profile.php?mode=viewprofile&u={name}"},
+      "login_cookies": [],
+      "known_account": "Dark Byte",
+      "confidence": "high",
+      "evidence": "phpBB 2.0 (usercp_viewprofile.php of release-2.0.23 looks a non-numeric u= up by name); profile of Dark Byte at Wayback 20241221081548; profile.php behind a Cloudflare managed challenge 2026-11-29.",
+      "notes": "All-digit names are skipped: phpBB 2 reads them as user ids."
+    },
+    {
+      "key": "fearless",
+      "name": "FearLess Cheat Engine",
+      "url": "https://fearlessrevolution.com",
+      "domains": ["fearlessrevolution.com"],
+      "category": "cheats",
+      "tags": [],
+      "engine": "phpbb3",
+      "login": "optional",
+      "lookup": {"profile": "/memberlist.php?mode=viewprofile&un={name}"},
+      "login_cookies": ["*_k"],
+      "known_account": "admin",
+      "confidence": "high",
+      "evidence": "phpBB 3.3 (memberlist.php matches un= on username_clean; NO_USER answers HTTP 404); profiles at Wayback 20220729235740 and 20240424084035; Cloudflare managed challenge 2026-11-29.",
+      "notes": "phpBB's board cookie name is configurable (phpbb3_<random>); a logged-in session with 'Remember me' has its _k cookie."
+    },
+    {
+      "key": "cracked",
+      "name": "Cracked.st",
+      "url": "https://cracked.st",
+      "domains": ["cracked.st"],
+      "category": "hacking",
+      "tags": [],
+      "engine": "mybb",
+      "login": "optional",
+      "lookup": {
+        "users": "/xmlhttp.php?action=get_users&query={name}",
+        "profile": "/member.php?action=profile&uid={uid}"
+      },
+      "login_cookies": ["mybbuser"],
+      "fields": {
+        "title": "<span class=\"smalltext text-white usertitle\">(.*?)</span>",
+        "user_id": "UID: <span class=\"ml-auto\">(\\d+)</span>",
+        "joined": "Registration Date: <span class=\"ml-auto\">([^<]+)</span>",
+        "last_active": "Last Visit: <span class=\"ml-auto\">([^<]+)</span>",
+        "posts": "class=\"x-largetext\">([\\d.,]+)</a>\\s*<br />\\s*Posts\\s*</div>",
+        "threads": "class=\"x-largetext\">([\\d.,]+)</a>\\s*<br />\\s*Threads\\s*</div>",
+        "reputation": "<strong class=\"reputation_[a-z]+\">([^<]+)</strong>",
+        "stats": {
+          "Likes": "class=\"x-largetext\">([\\d.,]+)</span></strong></span>\\s*<br />\\s*Likes",
+          "Vouches": "class=\"x-largetext\">([\\d.,]+)</a>\\s*<br />\\s*Vouches"
+        }
+      },
+      "known_account": "Liars",
+      "confidence": "high",
+      "evidence": "MyBB 1.8 with Google SEO: get_users, member.php?action=profile&uid= (301 to /<name>), /<name> and its HTTP 404 nomember answer, all live 2026-11-29 (no challenge that day).",
+      "notes": "Not to be confused with cracked.com (WhatsMyName's 'Cracked'). cracked.sh, cracked.io and cracked.to are old domains. Cookies matter only while a challenge is up."
+    },
+    {
+      "key": "hackforums",
+      "name": "Hack Forums",
+      "url": "https://hackforums.net",
+      "domains": ["hackforums.net"],
+      "category": "hacking",
+      "tags": [],
+      "engine": "mybb",
+      "login": "optional",
+      "lookup": {
+        "users": "/xmlhttp.php?action=get_users&query={name}",
+        "profile": "/member.php?action=profile&uid={uid}"
+      },
+      "login_cookies": ["mybbuser"],
+      "markers": {
+        "challenge": ["<title>\\s*Hack Forums - Challenge\\s*</title>"]
+      },
+      "fields": {
+        "title": "<span class=\"largetext\"><strong><span class=\"group\\d+\">[^<]*</span></strong></span>\\s*(?:</div>\\s*)?<div[^>]*>([^<]+)</div>",
+        "joined": "<strong>Join Date:</strong>\\s*([^<]+)",
+        "posts": "<strong>Posts:</strong>\\s*<a[^>]*>([\\d,]+)</a>",
+        "threads": "<strong>Threads:</strong>\\s*<a[^>]*>([\\d,]+)</a>",
+        "reputation": "<strong>Popularity:</strong>\\s*<a[^>]*>\\s*<strong class=\"reputation_[a-z]+\">([^<]+)</strong>",
+        "stats": {
+          "Contracts Completed": "<strong>Contracts Completed:</strong>\\s*(?:<a[^>]*>)?([\\d,]+)",
+          "βytes": "<strong>βytes:</strong>\\s*<a[^>]*>([\\d,.]+)</a>"
+        },
+        "links": "<span class=\"pro-adv-aboutme-message\">(.*?)</span>"
+      },
+      "known_account": "Omniscient",
+      "confidence": "medium",
+      "evidence": "Heavily customised MyBB 1.8; profile of founder Omniscient (uid 1) at Wayback 20260812143114; 'Hack Forums - Challenge' Cloudflare page (HTTP 403) 2026-11-29.",
+      "notes": "get_users is MyBB core and works on cracked.st; it was not observed on Hack Forums, so confirm with the live test. Finding a profile while logged in lists the operator under Profile Visitors."
+    },
+    {
+      "key": "builtbybit",
+      "name": "BuiltByBit",
+      "url": "https://builtbybit.com",
+      "domains": ["builtbybit.com"],
+      "category": "modding",
+      "tags": [],
+      "engine": "xenforo2",
+      "login": "optional",
+      "lookup": {"profile": "/members/?username={name}"},
+      "login_cookies": ["bbb_user"],
+      "known_account": "Mick",
+      "confidence": "high",
+      "evidence": "XenForo 2 with a custom theme, cookie prefix bbb_; owner Mick on the staff list at Wayback 20260308215308; Cloudflare managed challenge 2026-11-29.",
+      "notes": "The custom theme's profile header was not captured; fields come from the standard XenForo markup."
+    },
+    {
+      "key": "blackhatworld",
+      "name": "BlackHatWorld",
+      "url": "https://www.blackhatworld.com",
+      "domains": ["blackhatworld.com"],
+      "category": "marketplace",
+      "tags": [],
+      "engine": "xenforo2",
+      "login": "optional",
+      "lookup": {"profile": "/members/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "known_account": "Diamond Damien",
+      "confidence": "high",
+      "evidence": "XenForo 2.3; profile of admin Diamond Damien (user 1) at Wayback 20261002220651; Cloudflare managed challenge 2026-11-29.",
+      "notes": ""
+    },
+    {
+      "key": "sythe",
+      "name": "Sythe",
+      "url": "https://www.sythe.org",
+      "domains": ["sythe.org"],
+      "category": "account-trading",
+      "tags": [],
+      "engine": "xenforo1",
+      "login": "optional",
+      "lookup": {"profile": "/members/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "fields": {
+        "ranks": "<div class=\"mtweaks_funranks\">.*?<img\\b[^>]*\\balt=\"([^\"]+)\""
+      },
+      "known_account": "Sythe",
+      "confidence": "high",
+      "evidence": "XenForo 1; ?username=Twitter answered 303 to members/twitter.206040/ (Wayback 20220709113242); profile of Sythe (user 1) at Wayback 20250613003648; Cloudflare managed challenge 2026-11-29.",
+      "notes": "Names are drawn as images; the name is read from the image's alt text. The not-found page (the member list with 'The specified member cannot be found') was not captured."
+    },
+    {
+      "key": "epicnpc",
+      "name": "EpicNPC",
+      "url": "https://www.epicnpc.com",
+      "domains": ["epicnpc.com"],
+      "category": "account-trading",
+      "tags": [],
+      "engine": "xenforo2",
+      "login": "optional",
+      "lookup": {"profile": "/members/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "known_account": "KingKanjut",
+      "confidence": "medium",
+      "evidence": "XenForo 2.3; moderator KingKanjut on the homepage at Wayback 20261112132734; Cloudflare 'Access denied' block for datacenter egress 2026-11-29.",
+      "notes": "Cloudflare blocks datacenter addresses outright; only an egress where your browser loads the site works."
+    },
+    {
+      "key": "playerup",
+      "name": "PlayerUp",
+      "url": "https://www.playerup.com",
+      "domains": ["playerup.com"],
+      "category": "account-trading",
+      "tags": [],
+      "engine": "xenforo1",
+      "login": "optional",
+      "lookup": {"profile": "/members/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "known_account": "Admin",
+      "confidence": "medium",
+      "evidence": "XenForo 1 (homepage Wayback 20261006205747); Admin (user 1) on the staff list at Wayback 20150330074246; Cloudflare 'Access denied' block 2026-11-29.",
+      "notes": "The lookup is XenForo 1 behaviour seen on Sythe, not observed on this site."
+    },
+    {
+      "key": "lolzteam",
+      "name": "Lolzteam",
+      "url": "https://lolz.live",
+      "domains": ["lolz.live"],
+      "category": "account-trading",
+      "tags": ["russian"],
+      "engine": "xenforo1",
+      "login": "optional",
+      "lookup": {"profile": "/members/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "markers": {
+        "not_found": ["Запрашиваемый пользователь не найден"]
+      },
+      "known_account": null,
+      "confidence": "low",
+      "evidence": "Heavily modified XenForo 1; every archived member page is the ddosfilter or slowAES JavaScript wall except one HTTP 404 'Запрашиваемый пользователь не найден' (zelenka.guru, Wayback 20240329093841).",
+      "notes": "Export cookies from lolz.live itself: lolz.guru redirects there and zelenka.guru is another domain. The lookup is unverified; give a known name in SF_FORUM_KNOWN_LOLZTEAM for the live test."
+    },
+    {
+      "key": "v3rmillion",
+      "name": "V3rmillion",
+      "url": "https://v3rm.net",
+      "domains": ["v3rm.net"],
+      "category": "cheats",
+      "tags": [],
+      "engine": "xenforo2",
+      "login": "required",
+      "lookup": {"profile": "/members/?username={name}"},
+      "login_cookies": ["xfbf_user"],
+      "markers": {
+        "challenge": ["VPNs are temporarily unavailable from interacting with v3rm"]
+      },
+      "known_account": "aris",
+      "confidence": "medium",
+      "evidence": "XenForo 2.3, cookie prefix xfbf_; member pages are the login template for guests (Wayback 20241125061712); datacenter egress refused with a 60-byte HTTP 403 2026-11-29.",
+      "notes": "The relaunch of the Roblox exploiting forum; the original v3rmillion.net closed in 2023."
+    },
+    {
+      "key": "rscripts",
+      "name": "Rscripts",
+      "url": "https://rscripts.net",
+      "domains": ["rscripts.net"],
+      "category": "cheats",
+      "tags": [],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/@{name}"},
+      "name_pattern": "^[A-Za-z0-9_.-]{2,32}$",
+      "login_cookies": [],
+      "markers": {
+        "found": ["<title>(?P<name>[^<]+?) - Profile \\| Rscripts</title>"],
+        "not_found_status": [404],
+        "not_found": ["<html id=\"__next_error__\">"]
+      },
+      "fields": {
+        "name": "<title>([^<]+?) - Profile \\| Rscripts</title>",
+        "link_values": "<meta property=\"og:description\" content=\"(https?://[^\"]+)\""
+      },
+      "known_account": null,
+      "confidence": "medium",
+      "evidence": "Next.js profile /@<name> at Wayback 20261102103840 and its HTTP 404 __next_error__ page at Wayback 20250920160604; Cloudflare 'Checking your browser' challenge 2026-11-29.",
+      "notes": "No staff account is known; give one in SF_FORUM_KNOWN_RSCRIPTS for the live test."
+    },
+    {
+      "key": "exetools",
+      "name": "Exetools",
+      "url": "https://forum.exetools.com",
+      "domains": ["exetools.com"],
+      "category": "hacking",
+      "tags": [],
+      "engine": "vbulletin",
+      "login": "required",
+      "lookup": {"profile": "/member.php?username={name}"},
+      "login_cookies": ["bbuserid", "bbpassword"],
+      "known_account": "Aaron",
+      "confidence": "medium",
+      "evidence": "vBulletin 3.8.11; member.php answers the no-permission page (HTTP 403) to guests, live 2026-11-29; owner Aaron on showgroups.php at Wayback 20090210191315.",
+      "notes": "Log in with 'Remember me' ticked so the export holds bbuserid and bbpassword."
+    },
+    {
+      "key": "ragezone",
+      "name": "RaGEZONE",
+      "url": "https://forum.ragezone.com",
+      "domains": ["ragezone.com"],
+      "category": "modding",
+      "tags": [],
+      "engine": "xenforo2",
+      "login": "required",
+      "lookup": {"profile": "/members/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "known_account": "MentaL",
+      "confidence": "high",
+      "evidence": "XenForo 2.3; /members/?username= answers the login template (HTTP 403) to guests, live 2026-11-29; admin MentaL (user 1) on the live homepage.",
+      "notes": "Log in with 'Stay logged in' ticked so the export holds xf_user."
+    },
+    {
+      "key": "eksisozluk",
+      "name": "Ekşi Sözlük",
+      "url": "https://eksisozluk.com",
+      "domains": ["eksisozluk.com"],
+      "category": "turkish",
+      "tags": ["turkish"],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/biri/{name}"},
+      "name_transform": ["lower", "spaces-to-hyphens"],
+      "login_cookies": [],
+      "markers": {
+        "found": ["<h1 id=\"user-profile-title\" data-nick=\"(?P<name>[^\"]+)\""],
+        "not_found_status": [404],
+        "not_found": ["<h1>böyle bir yazar yok</h1>"]
+      },
+      "fields": {
+        "name": "<h1 id=\"user-profile-title\" data-nick=\"([^\"]+)\"",
+        "title": "<div id=\"nick-container\">.*?<p class=\"muted\">([^<]+)</p>",
+        "ranks": ["<div id=\"verified-badge\" title=\"([^\"]+)\"", "class=\"user-profile-badge-item\"[^>]*?\\bdata-name=\"([^\"]+)\""],
+        "joined": "<div class=\"recorddate\"[^>]*>(?:\\s*<svg\\b.*?</svg>)?\\s*([^<]+?)\\s*</div>",
+        "posts": "<span id=\"entry-count-total\">(\\d+)</span>",
+        "stats": {
+          "Followers": "<span id=\"user-follower-count\">(\\d+)</span>",
+          "Following": "<span id=\"user-following-count\">(\\d+)</span>"
+        },
+        "links": "<div id=\"profile-biography\">\\s*<div class=\"content\">(.*?)</div>"
+      },
+      "known_account": "ssg",
+      "confidence": "high",
+      "evidence": "Profile /biri/ssg at Wayback 20250820113638 and the HTTP 404 'böyle bir yazar yok' answer at Wayback 20250316162912; Cloudflare managed challenge ('lütfen bekleyiniz') on every path 2026-11-29.",
+      "notes": "Profiles are public: only the challenge clearance cookies are needed. Nicks with spaces use hyphens in URLs. eksisozluk1923.com is a separate domain with its own cookies and is not used."
+    },
+    {
+      "key": "technopat",
+      "name": "Technopat Sosyal",
+      "url": "https://www.technopat.net",
+      "domains": ["technopat.net"],
+      "category": "turkish",
+      "tags": ["turkish"],
+      "engine": "xenforo2",
+      "login": "optional",
+      "lookup": {"profile": "/sosyal/uye/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "known_account": "Recep Baltaş",
+      "confidence": "medium",
+      "evidence": "XenForo 2.2, members route renamed uye; founder Recep Baltaş (user 1) at Wayback 20250226121720; Cloudflare WAF block for datacenter egress 2026-11-29.",
+      "notes": "A Cloudflare block cannot be cleared with cookies: run the scan from an egress where your browser loads the site."
+    },
+    {
+      "key": "turkhackteam",
+      "name": "TurkHackTeam",
+      "url": "https://www.turkhackteam.org",
+      "domains": ["turkhackteam.org"],
+      "category": "hacking",
+      "tags": ["turkish"],
+      "engine": "xenforo2",
+      "login": "required",
+      "lookup": {"profile": "/uye/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "known_account": "Admin",
+      "confidence": "high",
+      "evidence": "XenForo 2.3, members route renamed uye; profile of Admin (user 19) at Wayback 20250809001341 (guest-visible then); login template (HTTP 403) for guests since 2026-10 (Wayback 20261031054309, live 2026-11-29).",
+      "notes": "A 'show-viewers' add-on shows members who viewed their profile: use a dedicated account. Log in with 'Stay logged in' ticked."
+    },
+    {
+      "key": "frmtr",
+      "name": "FRMTR",
+      "url": "https://www.frmtr.com",
+      "domains": ["frmtr.com"],
+      "category": "turkish",
+      "tags": ["turkish"],
+      "engine": "vbulletin",
+      "login": "required",
+      "charset": "iso-8859-9",
+      "lookup": {"profile": "/member.php?username={name}"},
+      "login_cookies": ["bbftruserid", "bbftrpassword"],
+      "known_account": null,
+      "confidence": "medium",
+      "evidence": "vBulletin 3.8.9, ISO-8859-9, cookie prefix bbftr; profiles are login-only (Turkish no-permission page at Wayback 20230510222431); Cloudflare WAF block for datacenter egress 2026-11-29.",
+      "notes": "The Turkish not-found wording was not captured, so a miss is reported as an unexpected answer until the live test confirms it. showgroups.php is login-only: give a staff name in SF_FORUM_KNOWN_FRMTR."
+    },
+    {
+      "key": "cheatglobal",
+      "name": "CheatGlobal",
+      "url": "https://cheatglobal.com",
+      "domains": ["cheatglobal.com"],
+      "category": "cheats",
+      "tags": ["turkish"],
+      "engine": "xenforo2",
+      "login": "optional",
+      "lookup": {"profile": "/members/?username={name}"},
+      "login_cookies": ["xfy_user"],
+      "known_account": "Dreamfancy",
+      "confidence": "medium",
+      "evidence": "XenForo 2.3 since 2025, cookie prefix xfy_; founder Dreamfancy (user 1) at Wayback 20201016072029; 'Cloud WAF' interstitial (HTTP 503) at Wayback 20261110151501; 'Access denied' for datacenter egress 2026-11-29.",
+      "notes": ""
+    },
+    {
+      "key": "kizlarsoruyor",
+      "name": "Kızlar Soruyor",
+      "url": "https://www.kizlarsoruyor.com",
+      "domains": ["kizlarsoruyor.com"],
+      "category": "turkish",
+      "tags": ["turkish"],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/uye/{name}"},
+      "name_transform": ["lower"],
+      "name_pattern": "^[A-Za-z0-9_.-]{2,40}$",
+      "login_cookies": [],
+      "markers": {
+        "found": ["<div class=\"profile-username[^\"]*\"><h1[^>]*>"],
+        "found_url": ["^https://www\\.kizlarsoruyor\\.com/(?:uye|fenomen)/(?P<name>[^/?#]+)$"],
+        "not_found_status": [404],
+        "not_found": ["<title>Sayfa Bulunamadı - KizlarSoruyor</title>"]
+      },
+      "fields": {
+        "name": "<div class=\"profile-username[^\"]*\"><h1[^>]*>([^<]+)</h1>",
+        "ranks": "<span class=\"indicator-btn\">([^<]+)</span>",
+        "stats": {
+          "Xper Seviyesi": "<span class=\"label\">Xper Seviyesi</span><span class=\"data\">([^<]+)</span>",
+          "Takipçi": "<span class=\"label\">Takipçi</span><span class=\"data\">([^<]+)</span>",
+          "Takipte": "<span class=\"label\">Takipte</span><span class=\"data\">([^<]+)</span>"
+        },
+        "links": "<div class=\"social-icons\">(.*?)</div>"
+      },
+      "known_account": "kizlarsoruyor",
+      "confidence": "medium",
+      "evidence": "GirlsAskGuys platform; /uye/kizlarsoruyor redirects to /fenomen/kizlarsoruyor (Wayback 20221015003814), profile at Wayback 20250613194914; 'Sayfa Bulunamadı' HTTP 404 template at Wayback 20251011110447; Cloudflare managed challenge 2026-11-29.",
+      "notes": "Age, gender and the about section are never read. The 404 for a missing name was captured on a sub-route; confirm with the live test."
+    },
+    {
+      "key": "teknoseyir",
+      "name": "TeknoSeyir",
+      "url": "https://teknoseyir.com",
+      "domains": ["teknoseyir.com"],
+      "category": "turkish",
+      "tags": ["turkish"],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/u/{name}"},
+      "name_transform": ["lower"],
+      "name_pattern": "^[A-Za-z0-9_.-]{2,50}$",
+      "login_cookies": ["wordpress_logged_in_*"],
+      "markers": {
+        "found": ["<body class=\"[^\"]*\\barchive author author-(?P<name>[^\\s\"]+)"],
+        "not_found_status": [404],
+        "not_found": ["<body class=\"error404"]
+      },
+      "fields": {
+        "name": "<h1 class=\"user-name\">\\s*([^<]+)",
+        "ranks": "<span class=\"user_badge[^\"]*\" title=\"([^\"]+)\"",
+        "joined": "<div class=\"kayit-tarihi\">Kayıt tarihi: ([^<]+)</div>",
+        "stats": {
+          "Durum": "</i>Durum \\(([\\d.]+)\\)</a>",
+          "Yorum": "</i>Yorum \\(([\\d.]+)\\)</a>",
+          "Takipçi": "</i>Takipçi \\(([\\d.]+)\\)</a>",
+          "Takip edilen": "</i>Takip edilen \\(([\\d.]+)\\)</a>"
+        },
+        "links": "<div class=\"user-description\">(.*?)</div>"
+      },
+      "known_account": "mesutcevik",
+      "confidence": "high",
+      "evidence": "WordPress author archive /u/<nicename>; founder mesutcevik at Wayback 20250620045216; HTTP 404 body.error404 at Wayback 20240122013936; Cloudflare managed challenge 2026-11-29.",
+      "notes": "Profiles are public: only the challenge clearance cookies are needed."
+    },
+    {
+      "key": "hesap",
+      "name": "Hesap.com.tr",
+      "url": "https://hesap.com.tr",
+      "domains": ["hesap.com.tr"],
+      "category": "account-trading",
+      "tags": ["turkish"],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/u/{name}"},
+      "name_pattern": "^[A-Za-z0-9_.-]{2,40}$",
+      "login_cookies": ["remember_web_*"],
+      "markers": {
+        "found": ["<title>[^<]+? - Üyenin Profili ve İlanları - Hesap\\.com\\.tr</title>"],
+        "found_url": ["^https://hesap\\.com\\.tr/u/(?P<name>[^/?#]+)$"],
+        "not_found_status": [404]
+      },
+      "fields": {
+        "name": "<h1 class=\"name[^\"]*\">([^<]+)</h1>",
+        "ranks": "<span class=\"d-flex\" data-tippy-content=\"([^\"]+)\">",
+        "joined": "Kayıt\\s*:\\s*([\\d.]+)"
+      },
+      "known_account": "hesap",
+      "confidence": "medium",
+      "evidence": "Laravel/Livewire marketplace; the official 'hesap' profile at Wayback 20261011215121; Cloudflare WAF block for datacenter egress 2026-11-29.",
+      "notes": "The not-found answer was not captured (an HTTP 404 is assumed); confirm with the live test. Phone and balance widgets are never read."
+    },
+    {
+      "key": "itemsatis",
+      "name": "İtemSatış",
+      "url": "https://www.itemsatis.com",
+      "domains": ["itemsatis.com"],
+      "category": "account-trading",
+      "tags": ["turkish"],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/profil/{name}.html"},
+      "name_pattern": "^[A-Za-z0-9_.-]{2,40}$",
+      "login_cookies": [],
+      "markers": {
+        "found": ["<title>(?P<name>[^<]+?) - Üyenin Profili ve İlanları \\| İtemsatış</title>.*<section class=\"profileMainCard\">"],
+        "not_found_status": [404]
+      },
+      "fields": {
+        "name": "<div class=\"userTitle\">\\s*<h1>([^<]+)</h1>",
+        "ranks": "<div class=\"Badge-30\"[^>]*\\btitle=\"([^\"&]+)",
+        "joined": "Üyelik Tarihi : ([^<]+)</div>",
+        "last_active": "data-login-data=\"([^\"]+)\"",
+        "stats": {
+          "Başarılı İşlem": "<div class=\"userPointPositive\">([\\d.]+) Başarılı İşlem</div>"
+        }
+      },
+      "known_account": null,
+      "confidence": "low",
+      "evidence": "Profile markup from member pages at Wayback 20260215084758 and 20260210133218 (/profil/<name>.html redirects to /p/<vanity>); geo-blocked outside Turkey ('Not available in this country') 2026-11-29.",
+      "notes": "Needs a Turkish egress (SpiderFoot's SOCKS proxy setting) and cookies exported from a browser on that egress. The not-found answer was not captured. No official account is confirmed: give one in SF_FORUM_KNOWN_ITEMSATIS."
+    },
+    {
+      "key": "dolap",
+      "name": "Dolap",
+      "url": "https://dolap.com",
+      "domains": ["dolap.com"],
+      "category": "marketplace",
+      "tags": ["turkish"],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/profil/{name}"},
+      "name_pattern": "^[A-Za-z0-9_.-]{2,40}$",
+      "login_cookies": [],
+      "markers": {
+        "found": ["<div class=\"title-block\">\\s*<h1>@(?P<name>[^<]+)</h1>"],
+        "not_found_status": [404],
+        "not_found": ["<title>Dolap\\.com&#39;da İkinci el"]
+      },
+      "fields": {
+        "name": "<div class=\"title-block\">\\s*<h1>@([^<]+)</h1>",
+        "last_active": "<span class=\"time\"><i class=\"icon-clock\">\\s*([^<]+?)\\s*</i>",
+        "stats": {
+          "Oylama": "<span class=\"likes-info\">([\\d.]+) Oylama</span>",
+          "Takipçi": "<strong>([\\d.]+)</strong> <span>Takipçi</span>",
+          "Takip Ettiği": "<strong>([\\d.]+)</strong> <span>Takip Ettiği</span>"
+        }
+      },
+      "known_account": null,
+      "confidence": "medium",
+      "evidence": "Seller profile markup at Wayback 20250126082135; HTTP 404 for a missing name at Wayback 20240309154940; Cloudflare managed challenge 2026-11-29.",
+      "notes": "No official account is confirmed: give one in SF_FORUM_KNOWN_DOLAP."
+    },
+    {
+      "key": "n11",
+      "name": "n11",
+      "url": "https://www.n11.com",
+      "domains": ["n11.com"],
+      "category": "marketplace",
+      "tags": ["turkish"],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/magaza/{name}"},
+      "name_transform": ["lower"],
+      "name_pattern": "^[A-Za-z0-9_-]{2,60}$",
+      "login_cookies": [],
+      "markers": {
+        "found": ["<h1 class=\"sellerName\">"],
+        "found_url": ["^https://www\\.n11\\.com/magaza/(?P<name>[^/?#]+)$"],
+        "not_found_status": [404],
+        "not_found": ["<title>n11\\.com</title>", "Aradığınız sayfa bulunmamaktadır"]
+      },
+      "fields": {
+        "name": "<h1 class=\"sellerName\">([^<]+)</h1>"
+      },
+      "known_account": "n11",
+      "confidence": "medium",
+      "evidence": "Store page /magaza/01akalite at Wayback 20250810044436; HTTP 404 'n11.com' page at Wayback 20250908222501; Cloudflare WAF block for datacenter egress 2026-11-29.",
+      "notes": "Seller legal disclosures (company name, tax number, address, KEP e-mail) are never read."
+    },
+    {
+      "key": "hepsiburada",
+      "name": "Hepsiburada",
+      "url": "https://www.hepsiburada.com",
+      "domains": ["hepsiburada.com"],
+      "category": "marketplace",
+      "tags": ["turkish"],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/magaza/{name}"},
+      "name_pattern": "^[A-Za-z0-9_-]{2,60}$",
+      "login_cookies": [],
+      "markers": {
+        "found": ["\"merchantUrl\":\"/magaza/(?P<name>[^\"]+)\",\"merchantName\":\""],
+        "not_found_status": [404]
+      },
+      "fields": {
+        "name": "\"merchantUrl\":\"/magaza/[^\"]+\",\"merchantName\":\"([^\"]+)\""
+      },
+      "known_account": "hepsiburada",
+      "confidence": "low",
+      "evidence": "Store state JSON in /magaza/minikoli at Wayback 20231202075950; Akamai bot wall ('Hepsiburada | Güvenlik', HTTP 403) 2026-11-29.",
+      "notes": "Akamai's clearance is short-lived and tied to the browser; expect frequent re-exports. The not-found answer was not captured."
+    },
+    {
+      "key": "shopier",
+      "name": "Shopier",
+      "url": "https://www.shopier.com",
+      "domains": ["shopier.com"],
+      "category": "marketplace",
+      "tags": ["turkish"],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/{name}"},
+      "name_pattern": "^[A-Za-z0-9_.-]{3,40}$",
+      "login_cookies": [],
+      "markers": {
+        "found": ["<span id=\"products-count\">"],
+        "found_url": ["^https://www\\.shopier\\.com/(?P<name>[^/?#]+)$"],
+        "not_found_status": [404]
+      },
+      "fields": {
+        "name": "<meta property=\"og:title\" content=\"([^\"]+?) \\| Shopier\"",
+        "stats": {
+          "Products": "<span id=\"products-count\">(\\d+)</span>"
+        }
+      },
+      "known_account": "ArtNewspaperTurkiye",
+      "confidence": "low",
+      "evidence": "Store page of The Art Newspaper Türkiye at Wayback 20250519145213; Cloudflare managed challenge 2026-11-29.",
+      "notes": "The not-found answer was not captured."
+    },
+    {
+      "key": "kadinlarkulubu",
+      "name": "Kadınlar Kulübü",
+      "url": "https://www.kadinlarkulubu.com",
+      "domains": ["kadinlarkulubu.com"],
+      "category": "turkish",
+      "tags": ["turkish"],
+      "engine": "xenforo2",
+      "login": "required",
+      "lookup": {"profile": "/uyeler/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "known_account": "Curly",
+      "confidence": "medium",
+      "evidence": "XenForo 2.3, members route uyeler; profiles are the login template for guests (Wayback 20251123023525); admin Curly (user 1) on /uyeler/ at Wayback 20261114140133; Cloudflare managed challenge 2026-11-29.",
+      "notes": "Log in with 'Stay logged in' ticked."
+    },
+    {
+      "key": "donanimarsivi",
+      "name": "Donanım Arşivi Forum",
+      "url": "https://forum.donanimarsivi.com",
+      "domains": ["donanimarsivi.com"],
+      "category": "turkish",
+      "tags": ["turkish"],
+      "engine": "xenforo2",
+      "login": "optional",
+      "lookup": {"profile": "/uyeler/?username={name}"},
+      "login_cookies": ["xf_user"],
+      "markers": {
+        "challenge": ["güvenlik duvarı tarafından engellendi"]
+      },
+      "known_account": "Abdullah Hacıgül",
+      "confidence": "high",
+      "evidence": "XenForo 2.3, members route uyeler; member_view at Wayback 20251123081120; admin Abdullah Hacıgül (user 1) on /uyeler/ at Wayback 20260916122124; custom Cloudflare WAF page for datacenter egress 2026-11-29.",
+      "notes": ""
+    },
+    {
+      "key": "nefisyemek",
+      "name": "Nefis Yemek Tarifleri",
+      "url": "https://www.nefisyemektarifleri.com",
+      "domains": ["nefisyemektarifleri.com"],
+      "category": "turkish",
+      "tags": ["turkish"],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/u/{name}/"},
+      "name_transform": ["lower"],
+      "name_pattern": "^[A-Za-z0-9_.-]{2,50}$",
+      "login_cookies": ["wordpress_logged_in_*"],
+      "markers": {
+        "found": ["<fieldset class=\"user-name\">"],
+        "found_url": ["^https://www\\.nefisyemektarifleri\\.com/u/(?P<name>[^/?#]+)/$"],
+        "not_found_status": [404]
+      },
+      "fields": {
+        "name": "<fieldset class=\"user-name\">\\s*<a[^>]*>([^<]+)</a>",
+        "stats": {
+          "Tarif": "<span class=\"count\">([\\d.]+)</span>\\s*Tarif</a>",
+          "Takipçi": "<span class=\"count followers\">([\\d.]+)</span>",
+          "Takip": "<span class=\"count following\">([\\d.]+)</span>"
+        }
+      },
+      "known_account": null,
+      "confidence": "medium",
+      "evidence": "BuddyPress member page /u/<name>/ at Wayback 20250616074157; Cloudflare managed challenge 2026-11-29.",
+      "notes": "Never request the admin-ajax.php modal links in the page (they carry a nonce). The not-found answer was not captured. No official account is confirmed: give one in SF_FORUM_KNOWN_NEFISYEMEK."
+    },
+    {
+      "key": "nsosyal",
+      "name": "NSosyal",
+      "url": "https://nsosyal.com",
+      "domains": ["nsosyal.com"],
+      "category": "turkish",
+      "tags": ["turkish"],
+      "engine": "custom",
+      "login": "optional",
+      "lookup": {"profile": "/{name}"},
+      "name_pattern": "^[A-Za-z0-9_]{2,30}$",
+      "login_cookies": [],
+      "markers": {
+        "found": ["<title>[^<]+? \\(@(?P<name>[A-Za-z0-9_]+)\\)</title>"],
+        "not_found_status": [404]
+      },
+      "fields": {
+        "name": "<title>([^<]+?) \\(@[A-Za-z0-9_]+\\)</title>",
+        "joined": "\\\\\"created_at\\\\\":\\\\\"(\\d{4}-\\d{2}-\\d{2})"
+      },
+      "known_account": "nsosyal",
+      "confidence": "medium",
+      "evidence": "Next.js profile of the official account at Wayback 20251226102912; Cloudflare managed challenge 2026-11-29.",
+      "notes": "The not-found answer was not captured."
+    }
+  ],
+  "excluded": [
+    {"name": "Platinmods, GameGuardian, SWAPD, ScriptBlox", "reason": "Public without a challenge on 2026-11-29, so they belong in sfp_accounts, not behind an operator session. Platinmods, SWAPD and ScriptBlox (its public JSON API) are there; GameGuardian profiles are numeric ids and its search is disallowed in robots.txt, so it cannot be looked up by name."},
+    {"name": "Sahibinden stores", "reason": "No store page could be captured, so there are no found or not-found markers; add it once a logged-in capture exists."},
+    {"name": "WeAreDevs", "reason": "Profiles are numeric ids only and /profile?username= shows the viewer's own profile, so a logged-in lookup would always 'find' the operator."},
+    {"name": "aimware", "reason": "Numeric profiles only; a name lookup would need a binary search over 33,000 member list pages."},
+    {"name": "PlayerAuctions, Oyuneks, Kopazar, Letgo, Sanalika", "reason": "No per-user profile page reachable by username."},
+    {"name": "ShiftDelete.Net forum", "reason": "Replaced in October 2026 by a platform with numeric member URLs and no member search."},
+    {"name": "Bynogame", "reason": "The profile route could not be verified (no archive, challenge only)."},
+    {"name": "Nulled, Sinister.ly, DreamBot, OSBot, v3rmillion.net, cracked.sh/.io/.to, ogu.gg/.io, Sonoyuncu/CraftRise/Hardware Plus forums", "reason": "Dead, seized, unreachable or superseded domains on 2026-11-29."}
+  ]
+}

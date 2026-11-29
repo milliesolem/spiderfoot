@@ -26,14 +26,14 @@ class sfp_uceprotect(SpiderFootPlugin):
         'useCases': ["Investigate", "Passive"],
         'categories': ["Reputation Systems"],
         'dataSource': {
-            'website': "http://www.uceprotect.net/",
+            'website': "https://www.uceprotect.net/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "http://www.uceprotect.net/en/index.php?m=3&s=3",
-                "http://www.uceprotect.net/en/index.php?m=6&s=0",
-                "http://www.uceprotect.net/en/index.php?m=6&s=11",
-                "http://www.uceprotect.net/en/index.php?m=13&s=0",
-                "http://www.uceprotect.net/en/rblcheck.php"
+                "https://www.uceprotect.net/en/index.php?m=3&s=3",
+                "https://www.uceprotect.net/en/index.php?m=6&s=0",
+                "https://www.uceprotect.net/en/index.php?m=6&s=11",
+                "https://www.uceprotect.net/en/index.php?m=13&s=0",
+                "https://www.uceprotect.net/en/rblcheck.php"
             ],
             'favIcon': "https://www.uceprotect.net/favicon.ico",
             'logo': "https://www.uceprotect.net/en/logo.gif",
@@ -87,6 +87,21 @@ class sfp_uceprotect(SpiderFootPlugin):
     # Swap 1.2.3.4 to 4.3.2.1
     def reverseAddr(self, ipaddr):
         return '.'.join(reversed(ipaddr.split('.')))
+
+    def isListed(self, res):
+        """Check DNS answers for a UCEPROTECT listing.
+
+        Listed addresses resolve to 127.0.0.2. The resolver output also holds
+        the queried name, and resolvers that rewrite NXDOMAIN answer with
+        other addresses, neither of which is a listing.
+
+        Args:
+            res (list): DNS answers
+
+        Returns:
+            bool: listed
+        """
+        return '127.0.0.2' in [str(r) for r in res or []]
 
     def queryDnsblLevel1(self, qaddr):
         """Query UCEPROTECT DNS Level 1 for an IPv4 address.
@@ -186,8 +201,8 @@ class sfp_uceprotect(SpiderFootPlugin):
             if self.checkForStop():
                 return
 
-            level1 = self.queryDnsblLevel1(addr)
-            level2 = self.queryDnsblLevel2(addr)
+            level1 = self.isListed(self.queryDnsblLevel1(addr))
+            level2 = self.isListed(self.queryDnsblLevel2(addr))
 
             self.results[addr] = True
 
@@ -206,13 +221,12 @@ class sfp_uceprotect(SpiderFootPlugin):
                 evt = SpiderFootEvent(malicious_type, description, self.__name__, event)
                 self.notifyListeners(evt)
 
+            # Level 2 lists whole allocations around Level 1 entries, so the
+            # address itself may well be innocent: blacklisted, not malicious.
             if level2:
                 description = f"UCEPROTECT - Level 2 (some false positives) [{addr}]\n<SFURL>{url}</SFURL>"
 
                 evt = SpiderFootEvent(blacklist_type, description, self.__name__, event)
-                self.notifyListeners(evt)
-
-                evt = SpiderFootEvent(malicious_type, description, self.__name__, event)
                 self.notifyListeners(evt)
 
 # End of sfp_uceprotect class

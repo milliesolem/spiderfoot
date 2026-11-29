@@ -11,10 +11,9 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-import sys
 import json
 import os.path
-from subprocess import PIPE, Popen, TimeoutExpired
+from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired
 
 from spiderfoot import SpiderFootPlugin, SpiderFootEvent, SpiderFootHelpers
 
@@ -33,8 +32,8 @@ class sfp_tool_snallygaster(SpiderFootPlugin):
                            "web servers that shouldn't be public and can pose a security "
                            "risk. Typical examples include publicly accessible git "
                            "repositories, backup files potentially containing passwords "
-                           " or database dumps. In addition, it contains a few checks "
-                           " for other security vulnerabilities.",
+                           "or database dumps. In addition, it contains a few checks "
+                           "for other security vulnerabilities.",
             "website": "https://github.com/hannob/snallygaster",
             "repository": "https://github.com/hannob/snallygaster"
         }
@@ -45,7 +44,7 @@ class sfp_tool_snallygaster(SpiderFootPlugin):
     }
 
     optdescs = {
-        "snallygaster_path": "Path to your snallygaster binary. Must be set."
+        "snallygaster_path": "Path to your snallygaster executable (installed with 'pip install snallygaster'). Must be set."
     }
 
     results = None
@@ -64,13 +63,7 @@ class sfp_tool_snallygaster(SpiderFootPlugin):
         return ['INTERNET_NAME']
 
     def producedEvents(self):
-        return [
-            'VULNERABILITY_GENERAL',
-            'VULNERABILITY_CVE_CRITICAL',
-            'VULNERABILITY_CVE_HIGH',
-            'VULNERABILITY_CVE_MEDIUM',
-            'VULNERABILITY_CVE_LOW'
-        ]
+        return ['VULNERABILITY_GENERAL']
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -106,6 +99,9 @@ class sfp_tool_snallygaster(SpiderFootPlugin):
             self.error("Invalid input, refusing to run.")
             return
 
+        # snallygaster prints a single JSON list of {cause, url, misc}
+        # objects once every test has run (-j). --nowww stops it from also
+        # scanning www.<host>, which SpiderFoot reports as a host of its own.
         args = [
             exe,
             '--nowww',
@@ -113,42 +109,55 @@ class sfp_tool_snallygaster(SpiderFootPlugin):
             eventData
         ]
         try:
-            p = Popen(args, stdout=PIPE, stderr=PIPE)
-            out, stderr = p.communicate(input=None, timeout=600)
-            stdout = out.decode(sys.stdin.encoding)
+            p = Popen(args, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)
+        except OSError as e:
+            self.error(f"Unable to run snallygaster: {e}")
+            self.errorState = True
+            return
+
+        try:
+            out, err = p.communicate(input=None, timeout=600)
         except TimeoutExpired:
             p.kill()
-            stdout, stderr = p.communicate()
+            p.communicate()
             self.debug(f"Timed out waiting for snallygaster to finish on {eventData}")
             return
-        except Exception as e:
-            self.error(f"Unable to run snallygaster: {e}")
-            return
+
+        stdout = out.decode('utf-8', errors='replace')
+        stderr = err.decode('utf-8', errors='replace')
 
         if p.returncode != 0:
-            self.error(f"Unable to read onesixtyone output\nstderr: {stderr}\nstdout: {stdout}")
+            self.error(f"Unable to read snallygaster output\nstderr: {stderr}\nstdout: {stdout}")
             return
 
-        if not stdout:
+        if not stdout.strip():
             self.debug(f"snallygaster returned no output for {eventData}")
             return
 
         try:
             result_json = json.loads(stdout)
-        except Exception as e:
+        except ValueError as e:
             self.error(f"Could not parse snallygaster output as JSON: {e}\nstderr: {stderr}\nstdout: {stdout}")
             return
 
+        if not isinstance(result_json, list):
+            self.error(f"Unexpected snallygaster output for {eventData}: {stdout}")
+            return
+
         if not result_json:
-            self.debug(f"snallygaster returned no output for {eventData}")
+            self.debug(f"snallygaster found nothing on {eventData}")
             return
 
         for res in result_json:
-            if "cause" not in res:
+            if not isinstance(res, dict):
                 continue
 
-            text = f"Cause: {res['cause']}\nURL: {res['url']}"
-            if res["misc"]:
+            cause = res.get('cause')
+            if not cause:
+                continue
+
+            text = f"Cause: {cause}\nURL: {res.get('url')}"
+            if res.get('misc'):
                 text += f"\nAdditional Info: {res['misc']}"
             evt = SpiderFootEvent(
                 "VULNERABILITY_GENERAL",

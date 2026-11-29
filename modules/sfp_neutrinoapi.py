@@ -12,6 +12,7 @@
 # -------------------------------------------------------------------------------
 
 import json
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -29,16 +30,17 @@ class sfp_neutrinoapi(SpiderFootPlugin):
             'model': "FREE_AUTH_LIMITED",
             'references': [
                 "https://www.neutrinoapi.com/api/api-basics/",
+                "https://www.neutrinoapi.com/api/api-errors/",
                 "https://www.neutrinoapi.com/api/phone-validate/",
                 "https://www.neutrinoapi.com/api/ip-info/",
                 "https://www.neutrinoapi.com/api/ip-blocklist/",
                 "https://www.neutrinoapi.com/api/host-reputation/",
             ],
             'apiKeyInstructions': [
-                "Visit https://www.neutrinoapi.com/",
+                "Visit https://www.neutrinoapi.com/signup/",
                 "Sign up for a free account",
                 "Click on 'My Account'",
-                "The API key is listed under 'Master Key'"
+                "Your user ID and API keys are listed on the account page"
             ],
             'favIcon': "https://www.neutrinoapi.com/favicon.png",
             'logo': "https://www.neutrinoapi.com/favicon.png",
@@ -62,6 +64,7 @@ class sfp_neutrinoapi(SpiderFootPlugin):
 
     results = None
     errorState = False
+    disabledEndpoints = None
 
     # Initialize module and module options
     def setup(self, sfc, userOpts=dict()):
@@ -69,6 +72,7 @@ class sfp_neutrinoapi(SpiderFootPlugin):
         self.__dataSource__ = "NeutrinoAPI"
         self.results = self.tempStorage()
         self.errorState = False
+        self.disabledEndpoints = set()
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -89,61 +93,68 @@ class sfp_neutrinoapi(SpiderFootPlugin):
             'GEOINFO',
         ]
 
-    # Query the phone-validate REST API
-    # https://www.neutrinoapi.com/api/phone-validate/
-    def queryPhoneValidate(self, qry):
+    # Requests are sent to the current API host with the credentials in
+    # headers: https://www.neutrinoapi.com/api/api-basics/
+    BASE_URL = "https://neutrinoapi.net"
+
+    ENDPOINTS = ["phone-validate", "ip-info", "ip-blocklist", "host-reputation"]
+
+    # api-error codes after which further requests are pointless
+    # https://www.neutrinoapi.com/api/api-errors/
+    # 2/31 daily limit, 4 banned, 7 not verified, 16 free plan limit,
+    # 19 credit limit, 43 bad credentials, 52 maintenance
+    FATAL_API_ERRORS = [2, 4, 7, 16, 19, 31, 43, 52]
+
+    # api-error codes that only concern the endpoint that returned them:
+    # 10 no access to this API on the account, 18 this API is deprecated
+    ENDPOINT_API_ERRORS = [10, 18]
+
+    def query(self, endpoint: str, params: dict):
+        if endpoint in self.disabledEndpoints:
+            return None
+
         res = self.sf.fetchUrl(
-            'https://neutrinoapi.com/phone-validate',
-            postData={"output-format": "json", "number": qry, "user-id": self.opts['user_id'], "api-key": self.opts['api_key']},
+            f"{self.BASE_URL}/{endpoint}",
+            postData=urllib.parse.urlencode({"output-format": "JSON", **params}),
+            headers={
+                "User-ID": self.opts['user_id'],
+                "API-Key": self.opts['api_key'],
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
             timeout=self.opts['timeout'],
             useragent=self.opts['_useragent']
         )
 
-        return self.parseApiResponse(res)
+        return self.parseApiResponse(res, endpoint)
+
+    # Query the phone-validate REST API
+    # https://www.neutrinoapi.com/api/phone-validate/
+    def queryPhoneValidate(self, qry):
+        return self.query("phone-validate", {"number": qry})
 
     # Query the ip-info REST API
     # https://www.neutrinoapi.com/api/ip-info/
     def queryIpInfo(self, qry):
-        res = self.sf.fetchUrl(
-            "https://neutrinoapi.com/ip-info",
-            postData={"output-format": "json", "ip": qry, "user-id": self.opts['user_id'], "api-key": self.opts['api_key']},
-            timeout=self.opts['timeout'],
-            useragent=self.opts['_useragent']
-        )
-
-        return self.parseApiResponse(res)
+        return self.query("ip-info", {"ip": qry})
 
     # Query the ip-blocklist REST API
     # https://www.neutrinoapi.com/api/ip-blocklist/
     def queryIpBlocklist(self, qry):
-        res = self.sf.fetchUrl(
-            "https://neutrinoapi.com/ip-blocklist",
-            postData={"output-format": "json", "ip": qry, "vpn-lookup": True, "user-id": self.opts['user_id'], "api-key": self.opts['api_key']},
-            timeout=self.opts['timeout'],
-            useragent=self.opts['_useragent']
-        )
-
-        return self.parseApiResponse(res)
+        return self.query("ip-blocklist", {"ip": qry, "vpn-lookup": "true"})
 
     # Query the host-reputation REST API
     # https://www.neutrinoapi.com/api/host-reputation/
     def queryHostReputation(self, qry):
-        res = self.sf.fetchUrl(
-            "https://neutrinoapi.com/host-reputation",
-            postData={"output-format": "json", "host": qry, "user-id": self.opts['user_id'], "api-key": self.opts['api_key']},
-            timeout=self.opts['timeout'],
-            useragent=self.opts['_useragent']
-        )
-
-        return self.parseApiResponse(res)
+        return self.query("host-reputation", {"host": qry})
 
     # Parse API response
-    def parseApiResponse(self, res: dict):
+    def parseApiResponse(self, res: dict, endpoint: str = None):
         if not res:
             self.error("No response from NeutrinoAPI.")
             return None
 
-        if res['code'] == "403":
+        # 403 {"api-error": 43, "api-error-msg": "ACCESS DENIED. USER ID OR API KEY INVALID"}
+        if res['code'] in ["401", "403"]:
             self.error("Authentication failed")
             self.errorState = True
             return None
@@ -157,14 +168,24 @@ class sfp_neutrinoapi(SpiderFootPlugin):
             self.debug(f"Error processing JSON response: {e}")
             return None
 
-        if res['code'] == "400":
-            if data.get('api-error-msg'):
-                self.error("Error: " + data.get('api-error-msg'))
-                if "EXCEED" in data.get('api-error-msg'):
+        if not isinstance(data, dict):
+            self.error("Unexpected response from NeutrinoAPI.")
+            return None
+
+        if data.get('api-error'):
+            code = data.get('api-error')
+            msg = data.get('api-error-msg') or f"HTTP {res['code']}"
+            self.error(f"Error: {msg}")
+            if endpoint and code in self.ENDPOINT_API_ERRORS:
+                self.disabledEndpoints.add(endpoint)
+                if set(self.ENDPOINTS) <= self.disabledEndpoints:
                     self.errorState = True
-                    return None
-            else:
-                self.error("Error: HTTP 400")
+            elif code in self.FATAL_API_ERRORS or code in self.ENDPOINT_API_ERRORS or "EXCEED" in str(msg):
+                self.errorState = True
+            return None
+
+        if res['code'] != "200":
+            self.error(f"Error: HTTP {res['code']}")
             return None
 
         return data
@@ -196,67 +217,99 @@ class sfp_neutrinoapi(SpiderFootPlugin):
         if eventName == 'PHONE_NUMBER':
             data = self.queryPhoneValidate(eventData)
 
-            if data is None:
+            if not data or not data.get('valid'):
                 self.debug("No phone info results found for " + eventData)
-            else:
-                if data.get('location') is not None and data.get('country') is not None:
-                    if data.get('location') == data.get('country'):
-                        location = data.get('location')
-                    else:
-                        location = data.get('location') + ', ' + data.get('country')
+                return
 
-                    evt = SpiderFootEvent("GEOINFO", location, self.__name__, event)
-                    self.notifyListeners(evt)
-                    evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)
-                    self.notifyListeners(evt)
+            location = data.get('location')
+            country = data.get('country')
+            parts = [location] if location else []
+            if country and country != location:
+                parts.append(country)
 
-        if eventName in ['IP_ADDRESS', 'IPV6_ADDRESS']:
-            data = self.queryIpInfo(eventData)
+            if parts:
+                evt = SpiderFootEvent("GEOINFO", ', '.join(parts), self.__name__, event)
+                self.notifyListeners(evt)
+                evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)
+                self.notifyListeners(evt)
 
-            if data is None:
-                self.debug("No IP info results found for " + eventData)
-            else:
-                if data.get('city') is not None and data.get('region') is not None and data.get('country-code') is not None:
-                    location = data.get('city') + ', ' + data.get('region') + ', ' + data.get('country-code')
-                    evt = SpiderFootEvent("GEOINFO", location, self.__name__, event)
-                    self.notifyListeners(evt)
+            return
 
-            data = self.queryIpBlocklist(eventData)
+        if eventName not in ['IP_ADDRESS', 'IPV6_ADDRESS']:
+            return
 
-            if data is None:
-                self.debug("No IP blocklist results found for " + eventData)
-            else:
-                if data.get('is-listed'):
-                    evt = SpiderFootEvent("MALICIOUS_IPADDR", f"NeutrinoAPI - IP Blocklist [{eventData}]", self.__name__, event)
-                    self.notifyListeners(evt)
-                    evt = SpiderFootEvent("BLACKLISTED_IPADDR", f"NeutrinoAPI - IP Blocklist [{eventData}]", self.__name__, event)
-                    self.notifyListeners(evt)
-                    evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)
-                    self.notifyListeners(evt)
+        data = self.queryIpInfo(eventData)
 
-                    if data.get('is-proxy'):
-                        evt = SpiderFootEvent("PROXY_HOST", eventData, self.__name__, event)
-                        self.notifyListeners(evt)
+        if not data:
+            self.debug("No IP info results found for " + eventData)
+        elif data.get('valid') is False or data.get('is-bogon'):
+            self.debug(f"NeutrinoAPI reports {eventData} as invalid or bogon")
+        else:
+            location = ', '.join(filter(None, [data.get('city'), data.get('region'), data.get('country-code')]))
+            if location:
+                evt = SpiderFootEvent("GEOINFO", location, self.__name__, event)
+                self.notifyListeners(evt)
 
-                    if data.get('is-vpn'):
-                        evt = SpiderFootEvent("VPN_HOST", eventData, self.__name__, event)
-                        self.notifyListeners(evt)
+        if self.errorState:
+            return
 
-                    if data.get('is-tor'):
-                        evt = SpiderFootEvent("TOR_EXIT_NODE", eventData, self.__name__, event)
-                        self.notifyListeners(evt)
+        data = self.queryIpBlocklist(eventData)
 
-            data = self.queryHostReputation(eventData)
+        if not data:
+            self.debug("No IP blocklist results found for " + eventData)
+        else:
+            reported = False
 
-            if data is None:
-                self.debug("No host reputation results found for " + eventData)
-            else:
-                if data.get('is-listed'):
-                    evt = SpiderFootEvent("MALICIOUS_IPADDR", f"NeutrinoAPI - Host Reputation [{eventData}]", self.__name__, event)
-                    self.notifyListeners(evt)
-                    evt = SpiderFootEvent("BLACKLISTED_IPADDR", f"NeutrinoAPI - Host Reputation [{eventData}]", self.__name__, event)
-                    self.notifyListeners(evt)
-                    evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)
-                    self.notifyListeners(evt)
+            # With vpn-lookup enabled a plain public VPN address is "listed"
+            # too; only report it as malicious when another list holds it.
+            blocklists = [b for b in (data.get('blocklists') or []) if b != 'vpn']
+            if data.get('is-listed') and (blocklists or 'blocklists' not in data):
+                desc = f"NeutrinoAPI - IP Blocklist [{eventData}]"
+                if blocklists:
+                    desc += f"\nBlocklists: {', '.join(blocklists)}"
+                evt = SpiderFootEvent("MALICIOUS_IPADDR", desc, self.__name__, event)
+                self.notifyListeners(evt)
+                evt = SpiderFootEvent("BLACKLISTED_IPADDR", desc, self.__name__, event)
+                self.notifyListeners(evt)
+                reported = True
+
+            if data.get('is-proxy'):
+                evt = SpiderFootEvent("PROXY_HOST", eventData, self.__name__, event)
+                self.notifyListeners(evt)
+                reported = True
+
+            if data.get('is-vpn'):
+                evt = SpiderFootEvent("VPN_HOST", eventData, self.__name__, event)
+                self.notifyListeners(evt)
+                reported = True
+
+            if data.get('is-tor'):
+                evt = SpiderFootEvent("TOR_EXIT_NODE", eventData, self.__name__, event)
+                self.notifyListeners(evt)
+                reported = True
+
+            if reported:
+                evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)
+                self.notifyListeners(evt)
+
+        if self.errorState:
+            return
+
+        data = self.queryHostReputation(eventData)
+
+        if not data:
+            self.debug("No host reputation results found for " + eventData)
+        elif data.get('is-listed'):
+            lists = [rec.get('list-name') for rec in (data.get('lists') or [])
+                     if isinstance(rec, dict) and rec.get('is-listed') and rec.get('list-name')]
+            desc = f"NeutrinoAPI - Host Reputation [{eventData}]"
+            if lists:
+                desc += f"\nDNSBLs: {', '.join(lists)}"
+            evt = SpiderFootEvent("MALICIOUS_IPADDR", desc, self.__name__, event)
+            self.notifyListeners(evt)
+            evt = SpiderFootEvent("BLACKLISTED_IPADDR", desc, self.__name__, event)
+            self.notifyListeners(evt)
+            evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)
+            self.notifyListeners(evt)
 
 # End of sfp_neutrinoapi class

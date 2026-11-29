@@ -25,16 +25,16 @@ class sfp_yandexdns(SpiderFootPlugin):
         'useCases': ["Investigate", "Passive"],
         'categories': ["Reputation Systems"],
         'dataSource': {
-            'website': "https://yandex.com/",
+            'website': "https://dns.yandex.com/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://tech.yandex.com/",
-                "https://dns.yandex.com/advanced/",
+                "https://dns.yandex.com/",
+                "https://yandex.com/support/dns/en/",
             ],
             'favIcon': "https://yastatic.net/iconostasis/_/tToKamh-mh5XlViKpgiJRQgjz1Q.png",
             'logo': "https://yastatic.net/iconostasis/_/tToKamh-mh5XlViKpgiJRQgjz1Q.png",
             'description': "Yandex.DNS is a free, recursive DNS service. "
-            "Yandex.DNS' servers are located in Russia, CIS countries, and Western Europe."
+            "Yandex.DNS' servers are located in Russia, CIS countries, and Western Europe. "
             'In "Basic" mode, there is no traffic filtering. '
             'In "Safe" mode, protection from infected and fraudulent sites is provided. '
             '"Family" mode enables protection from dangerous sites and blocks sites with adult content.'
@@ -49,10 +49,17 @@ class sfp_yandexdns(SpiderFootPlugin):
 
     results = None
 
+    # Yandex DNS answers blocked hosts with a CNAME to its block pages,
+    # safe1.yandex.ru (infected and fraudulent sites) and safe2.yandex.ru
+    # (adult content).
     checks = {
         "213.180.193.250": "Yandex - Infected",
         "93.158.134.250": "Yandex - Adult",
     }
+
+    maliciousChecks = [
+        "213.180.193.250",
+    ]
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -83,13 +90,13 @@ class sfp_yandexdns(SpiderFootPlugin):
         if not qaddr:
             return None
 
-        res = dns.resolver.Resolver()
+        res = dns.resolver.Resolver(configure=False)
         res.nameservers = ["77.88.8.7", "77.88.8.3"]
 
         try:
             return res.resolve(qaddr)
-        except Exception:
-            self.debug(f"Unable to resolve {qaddr}")
+        except Exception as e:
+            self.debug(f"Unable to resolve {qaddr} using Yandex DNS: {e}")
 
         return None
 
@@ -117,22 +124,18 @@ class sfp_yandexdns(SpiderFootPlugin):
             self.debug(f"Unexpected event type {eventName}, skipping")
             return
 
-        res = self.queryAddr(eventData)
+        addrs = self.sf.normalizeDNS(self.queryAddr(eventData))
 
-        if not res:
-            return
-
-        self.debug(f"{eventData} found in Yandex Blocklist: {res}")
-
-        for result in res:
-            k = str(result)
+        for k in sorted(set(addrs)):
             if k not in self.checks:
                 continue
+
+            self.debug(f"{eventData} found in Yandex Blocklist: {k}")
 
             evt = SpiderFootEvent(blacklist_type, f"{self.checks[k]} [{eventData}]", self.__name__, event)
             self.notifyListeners(evt)
 
-            if k == '213.180.193.250':
+            if k in self.maliciousChecks:
                 evt = SpiderFootEvent(malicious_type, f"{self.checks[k]} [{eventData}]", self.__name__, event)
                 self.notifyListeners(evt)
 

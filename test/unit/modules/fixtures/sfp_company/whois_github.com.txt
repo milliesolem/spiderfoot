@@ -1,0 +1,42 @@
+Domain Name: github.com
+Registry Domain ID: 1264983250_DOMAIN_COM-VRSN
+Registrar WHOIS Server: whois.markmonitor.com
+Registrar Registration Expiration Date: 2028-10-09T18:20:50.000+00:00
+Registry Expiry Date: 2028-10-09T00:00:00.000+00:00
+Creation Date: 2007-10-09T18:20:50.000+00:00
+Updated Date: 2026-09-07T09:22:52.000+00:00
+Registrant Contact URL: https://domains.markmonitor.com/whois/contact/github.com
+Registrant Name: 
+Registrant Street: 
+Registrant City: 
+Registrant State/Province: CA
+Registrant Postal Code: 
+Registrant Country: US
+Tech Contact URL: https://domains.markmonitor.com/whois/contact/github.com
+Tech Name: 
+Registrar Organization: Markmonitor Inc.
+Registrar Street: 3540 E Longwing Ln
+Registrar City: Meridian
+Registrar State/Province: ID
+Registrar Postal Code: 83646
+Registrar Country: US
+Registrar Contact URL: https://www.markmonitor.com/contact-us/
+Registrar: Markmonitor Inc.
+Registrar IANA ID: 292
+Registrar Abuse Contact: https://corp.markmonitor.com/domain/ui/abuse-report
+Registrar Abuse Contact Phone: +1.2086851750
+Registrar Abuse Contact Name: Markmonitor Inc.
+Domain Status: clientUpdateProhibited
+Domain Status: clientTransferProhibited
+Domain Status: clientDeleteProhibited
+Name Server: dns1.p08.nsone.net
+Name Server: dns2.p08.nsone.net
+Name Server: dns3.p08.nsone.net
+Name Server: dns4.p08.nsone.net
+Name Server: ns-1283.awsdns-32.org
+Name Server: ns-1707.awsdns-21.co.uk
+Name Server: ns-421.awsdns-52.com
+Name Server: ns-520.awsdns-01.net
+Name Server Status: active
+Name Server Last Changed: 2020-07-20T22:28:23.000+00:00 (most recent)
+DNSSEC: unsigned

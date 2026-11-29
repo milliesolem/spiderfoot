@@ -1,0 +1,14 @@
+id 31316
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+_imaps._tcp.gmail.com. IN SRV
+;ANSWER
+_imaps._tcp.gmail.com. 58597 IN SRV 5 0 993 imap.gmail.com.
+;AUTHORITY
+;ADDITIONAL
+imap.gmail.com. 300 IN A 64.233.163.108
+imap.gmail.com. 300 IN A 64.233.163.109
+imap.gmail.com. 300 IN AAAA 2a00:1450:4010:c01::6c
+imap.gmail.com. 300 IN AAAA 2a00:1450:4010:c01::6d

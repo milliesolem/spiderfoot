@@ -1,0 +1,15 @@
+{
+ "A": [],
+ "AAAA": [],
+ "TXT": [],
+ "MX": [],
+ "Passive": {
+  "query": "0x00000000000000000000ffff01020304",
+  "records": [
+   {"value": "www.gamato.it", "type": "url", "recordType": "A", "last": "2017-07-13T21:23:00Z", "first": "2015-08-12T10:46:00Z"},
+   {"value": "horlickscreams.com", "type": "url", "recordType": "A", "last": "2017-07-13T16:01:00Z", "first": "2015-09-24T02:28:00Z"},
+   {"value": "statestcorp.com", "type": "url", "recordType": "A", "last": "2017-07-13T15:51:00Z", "first": "2015-08-20T03:56:00Z"}
+  ]
+ },
+ "RDNS": []
+}

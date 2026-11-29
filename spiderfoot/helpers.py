@@ -1,4 +1,5 @@
 #  -*- coding: utf-8 -*-
+import functools
 import html
 import json
 import os
@@ -7,6 +8,7 @@ import random
 import re
 import ssl
 import sys
+import types
 import typing
 import urllib.parse
 import uuid
@@ -63,6 +65,13 @@ else:
 
 
 EmptyTree = typing.Dict[None, object]
+
+# CSV exports (the web UI's and sf.py -o csv): a cell starting with one of these
+# is read as a formula by Excel, LibreOffice and Google Sheets (=HYPERLINK(...),
+# +cmd|..., @SUM(...)).
+CSV_FORMULA_START = ('=', '+', '-', '@', '\t', '\r')
+# ASCII digits only: "-١" (an Arabic-Indic one) is no number to a spreadsheet
+_CSV_PLAIN_NUMBER = re.compile(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?', re.ASCII)
 
 
 class SpiderFootHelpers():
@@ -283,8 +292,25 @@ class SpiderFootHelpers():
         return '/'.join(finalBits)
 
     @staticmethod
+    def _urlWithoutQuery(url: str) -> str:
+        """Remove the query string and fragment from a URL.
+
+        A '/' inside them ('index.php?id=1/2', 'post.html#x/y') is not
+        part of the path.
+
+        Args:
+            url (str): URL
+
+        Returns:
+            str: URL up to the first '?' or '#'
+        """
+        return re.split(r'[?#]', url, maxsplit=1)[0]
+
+    @staticmethod
     def urlBaseDir(url: str) -> typing.Optional[str]:
         """Extract the top level directory from a URL
+
+        The query string and fragment are ignored.
 
         Args:
             url (str): URL
@@ -297,6 +323,8 @@ class SpiderFootHelpers():
 
         if not isinstance(url, str):
             return None
+
+        url = SpiderFootHelpers._urlWithoutQuery(url)
 
         bits = url.split('/')
 
@@ -317,6 +345,7 @@ class SpiderFootHelpers():
         """Extract the scheme and domain from a URL.
 
         Note: Does not return the trailing slash! So you can do .endswith() checks.
+        The query string and fragment are ignored.
 
         Args:
             url (str): URL
@@ -330,6 +359,8 @@ class SpiderFootHelpers():
         if not isinstance(url, str):
             return None
 
+        url = SpiderFootHelpers._urlWithoutQuery(url)
+
         if '://' in url:
             bits = re.match(r'(\w+://.[^/:\?]*)[:/\?].*', url)
         else:
@@ -341,11 +372,98 @@ class SpiderFootHelpers():
         return bits.group(1).lower()
 
     @staticmethod
+    def turkishLower(text: str) -> str:
+        """Lowercase text with Turkish case rules.
+
+        str.lower() turns "I" into "i" (Turkish: "ı") and "İ" into "i"
+        plus a combining dot above (Turkish: "i").
+
+        Args:
+            text (str): text
+
+        Returns:
+            str: lowercase text
+        """
+        if not isinstance(text, str):
+            return text
+
+        return text.replace('İ', 'i').replace('I', 'ı').lower()
+
+    @staticmethod
+    def _turkishLookupForms(entry: str) -> typing.Set[str]:
+        """Return the forms under which a Turkish word list entry is stored.
+
+        The entry is folded with Turkish rules. Callers that lowercase with
+        str.lower() instead, or that first fold "İ" to "I" (as sfp_names
+        does), get other strings for words with I/İ ("Işık" becomes "işık").
+        Those forms are stored as well, for the entry as written and for its
+        capitalised spelling, as text shows it at the start of a sentence or
+        in a name.
+
+        Args:
+            entry (str): word list entry
+
+        Returns:
+            set[str]: lookup forms
+        """
+        folded = SpiderFootHelpers.turkishLower(entry)
+        if not folded:
+            return set()
+
+        first = {'i': 'İ', 'ı': 'I'}.get(folded[0], folded[0].upper())
+        forms = {folded}
+        for spelling in (entry, first + folded[1:]):
+            forms.add(spelling.lower())
+            forms.add(spelling.replace('İ', 'I').lower())
+
+        return forms
+
+    # Word lists outside spiderfoot/dicts/ispell: name -> (package, file name).
+    # These are Turkish and are case-folded with Turkish rules.
+    _TURKISH_WORDLISTS = {
+        "turkish": ("spiderfoot.dicts.tr", "turkish.dict"),
+        "turkish-names": ("spiderfoot.dicts.tr", "turkish-names.dict"),
+    }
+
+    @staticmethod
+    def _wordsFromDictFiles(wordlists: typing.List[str]) -> typing.Set[str]:
+        """Read words from dictionary files, lowercased and without ispell affix flags.
+
+        Args:
+            wordlists (list[str]): word list names: files in spiderfoot/dicts/ispell
+                (excluding the .dict extension), or "turkish" / "turkish-names".
+
+        Returns:
+            set[str]: words
+
+        Raises:
+            IOError: Error reading wordlist file
+        """
+        words: typing.Set[str] = set()
+
+        for d in wordlists:
+            package, filename = SpiderFootHelpers._TURKISH_WORDLISTS.get(d, ('spiderfoot.dicts.ispell', f"{d}.dict"))
+            turkish = d in SpiderFootHelpers._TURKISH_WORDLISTS
+            try:
+                with resources.files(package).joinpath(filename).open('r', encoding='utf-8', errors='ignore') as dict_file:
+                    for w in dict_file:
+                        w = w.strip().split('/')[0]
+                        if turkish:
+                            words.update(SpiderFootHelpers._turkishLookupForms(w))
+                        else:
+                            words.add(w.lower())
+            except BaseException as e:
+                raise IOError(f"Could not read wordlist file '{filename}'") from e
+
+        return words
+
+    @staticmethod
     def dictionaryWordsFromWordlists(wordlists: typing.Optional[typing.List[str]] = None) -> typing.Set[str]:
         """Return dictionary words from several language dictionaries.
 
         Args:
             wordlists (list[str]): list of wordlist file names to read (excluding file extension).
+                The default is English, German, French, Spanish and Turkish.
 
         Returns:
             set[str]: words from dictionaries
@@ -353,20 +471,10 @@ class SpiderFootHelpers():
         Raises:
             IOError: Error reading wordlist file
         """
-        words: typing.Set[str] = set()
-
         if wordlists is None:
-            wordlists = ["english", "german", "french", "spanish"]
+            wordlists = ["english", "german", "french", "spanish", "turkish"]
 
-        for d in wordlists:
-            try:
-                with resources.open_text('spiderfoot.dicts.ispell', f"{d}.dict", errors='ignore') as dict_file:
-                    for w in dict_file.readlines():
-                        words.add(w.strip().lower().split('/')[0])
-            except BaseException as e:
-                raise IOError(f"Could not read wordlist file '{d}.dict'") from e
-
-        return words
+        return SpiderFootHelpers._wordsFromDictFiles(wordlists)
 
     @staticmethod
     def humanNamesFromWordlists(wordlists: typing.Optional[typing.List[str]] = None) -> typing.Set[str]:
@@ -374,6 +482,7 @@ class SpiderFootHelpers():
 
         Args:
             wordlists (list[str]): list of wordlist file names to read (excluding file extension).
+                The default is the ispell first-name list ("names") and the Turkish one.
 
         Returns:
             set[str]: human names from wordlists
@@ -381,20 +490,10 @@ class SpiderFootHelpers():
         Raises:
             IOError: Error reading wordlist file
         """
-        words: typing.Set[str] = set()
-
         if wordlists is None:
-            wordlists = ["names"]
+            wordlists = ["names", "turkish-names"]
 
-        for d in wordlists:
-            try:
-                with resources.open_text('spiderfoot.dicts.ispell', f"{d}.dict", errors='ignore') as dict_file:
-                    for w in dict_file.readlines():
-                        words.add(w.strip().lower().split('/')[0])
-            except BaseException as e:
-                raise IOError(f"Could not read wordlist file '{d}.dict'") from e
-
-        return words
+        return SpiderFootHelpers._wordsFromDictFiles(wordlists)
 
     @staticmethod
     def usernamesFromWordlists(wordlists: typing.Optional[typing.List[str]] = None) -> typing.Set[str]:
@@ -905,11 +1004,15 @@ class SpiderFootHelpers():
         if not isinstance(data, str):
             return ret
 
+        # A hex string of the right length, not part of a longer one and not
+        # written as a 0x... number: 40 hex digits after 0x are an
+        # Ethereum/EVM address, 64 an EVM transaction hash or storage word,
+        # neither of them SHA1 or SHA256.
         hashes = {
-            "MD5": re.compile(r"(?:[^a-fA-F\d]|\b)([a-fA-F\d]{32})(?:[^a-fA-F\d]|\b)"),
-            "SHA1": re.compile(r"(?:[^a-fA-F\d]|\b)([a-fA-F\d]{40})(?:[^a-fA-F\d]|\b)"),
-            "SHA256": re.compile(r"(?:[^a-fA-F\d]|\b)([a-fA-F\d]{64})(?:[^a-fA-F\d]|\b)"),
-            "SHA512": re.compile(r"(?:[^a-fA-F\d]|\b)([a-fA-F\d]{128})(?:[^a-fA-F\d]|\b)")
+            "MD5": re.compile(r"(?<![a-fA-F\d])(?<!0[xX])([a-fA-F\d]{32})(?![a-fA-F\d])"),
+            "SHA1": re.compile(r"(?<![a-fA-F\d])(?<!0[xX])([a-fA-F\d]{40})(?![a-fA-F\d])"),
+            "SHA256": re.compile(r"(?<![a-fA-F\d])(?<!0[xX])([a-fA-F\d]{64})(?![a-fA-F\d])"),
+            "SHA512": re.compile(r"(?<![a-fA-F\d])(?<!0[xX])([a-fA-F\d]{128})(?![a-fA-F\d])")
         }
 
         for h in hashes:
@@ -920,32 +1023,78 @@ class SpiderFootHelpers():
         return ret
 
     @staticmethod
-    def extractUrlsFromRobotsTxt(robotsTxtData: str) -> typing.List[str]:
+    def extractUrlsFromRobotsTxt(robotsTxtData: str, userAgent: typing.Optional[str] = None) -> typing.List[str]:
         """Parse the contents of robots.txt.
+
+        Only the rules meant for SpiderFoot are returned (RFC 9309 groups):
+        those of the groups whose User-agent is "SpiderFoot" or the product
+        token of userAgent (the text before its first "/"), and otherwise
+        those of the "User-agent: *" groups. Disallow lines before any
+        User-agent line are treated as part of a "*" group.
 
         Args:
             robotsTxtData (str): robots.txt file contents
+            userAgent (str): User-Agent header SpiderFoot sends, if not only "SpiderFoot"
 
         Returns:
             list[str]: list of patterns which should not be followed
-
-        Todo:
-            Check and parse User-Agent.
-
-            Fix whitespace parsing; ie, " " is not a valid disallowed path
         """
         returnArr: typing.List[str] = list()
 
         if not isinstance(robotsTxtData, str):
             return returnArr
 
-        for line in robotsTxtData.splitlines():
-            if line.lower().startswith('disallow:'):
-                m = re.match(r'disallow:\s*(.[^ #]*)', line, re.IGNORECASE)
-                if m:
-                    returnArr.append(m.group(1))
+        ourAgents = {'spiderfoot'}
+        if isinstance(userAgent, str) and userAgent.strip():
+            ourAgents.add(re.split(r'[/\s]', userAgent.strip(), maxsplit=1)[0].lower())
 
-        return returnArr
+        # Each group: (set of user agents, list of disallowed paths)
+        ungrouped: typing.List[str] = list()
+        groups: typing.List[typing.Tuple[typing.Set[str], typing.List[str]]] = list()
+        readingAgents = False
+
+        for line in robotsTxtData.lstrip('\ufeff').splitlines():
+            line = line.split('#', 1)[0].strip()
+            if ':' not in line:
+                continue
+
+            field, value = line.split(':', 1)
+            field = field.strip().lower()
+            value = value.strip()
+
+            if field in ('user-agent', 'useragent'):
+                # Consecutive User-agent lines share the rules that follow them
+                if not readingAgents:
+                    groups.append((set(), list()))
+                    readingAgents = True
+                agent = value.split('/')[0].strip().lower()
+                if agent:
+                    groups[-1][0].add(agent)
+                continue
+
+            # Sitemap lines stand outside groups
+            if field == 'sitemap':
+                continue
+
+            readingAgents = False
+
+            if field != 'disallow' or not value:
+                continue
+
+            path = value.split()[0]
+            if groups:
+                groups[-1][1].append(path)
+            else:
+                ungrouped.append(path)
+
+        ours = [paths for agents, paths in groups if agents & ourAgents]
+        if not ours:
+            ours = [ungrouped] + [paths for agents, paths in groups if '*' in agents]
+
+        for paths in ours:
+            returnArr.extend(paths)
+
+        return list(dict.fromkeys(returnArr))
 
     @staticmethod
     def extractPgpKeysFromText(data: str) -> typing.List[str]:
@@ -982,34 +1131,40 @@ class SpiderFootHelpers():
         if not isinstance(data, str):
             return list()
 
-        emails: typing.Set[str] = set()
+        emails: typing.Dict[str, None] = dict()
         matches = re.findall(r'([\%a-zA-Z\.0-9_\-\+]+@[a-zA-Z\.0-9\-]+\.[a-zA-Z\.0-9\-]+)', data)
 
         for match in matches:
+            # A full stop ending the sentence is not part of the address
+            # ("write to admin@example.com."). An ellipsis may mean the
+            # address was truncated, which validEmail() rejects.
+            if not match.endswith('...'):
+                match = match.rstrip('.')
+
             if SpiderFootHelpers.validEmail(match):
-                emails.add(match)
+                emails[match] = None
 
         return list(emails)
 
     @staticmethod
-    def extractIbansFromText(data: str) -> typing.List[str]:
-        """Find all International Bank Account Numbers (IBANs) within the supplied content.
+    def validIban(iban: str) -> bool:
+        """Check if the provided string is a valid International Bank Account Number (IBAN).
 
-        Extracts possible IBANs using a generic regex.
-
-        Checks whether possible IBANs are valid or not
-        using country-wise length check and Mod 97 algorithm.
+        Checks the length for the country and the mod 97 check digits.
 
         Args:
-            data (str): text to search for IBANs
+            iban (str): IBAN without spaces
 
         Returns:
-            list[str]: list of IBAN
+            bool: string is a valid IBAN
         """
-        if not isinstance(data, str):
-            return list()
+        if not isinstance(iban, str):
+            return False
 
-        ibans: typing.Set[str] = set()
+        iban = iban.upper()
+
+        if not re.match(r'^[A-Z]{2}[0-9]{2}[A-Z0-9]+$', iban):
+            return False
 
         # Dictionary of country codes and their respective IBAN lengths
         ibanCountryLengths = {
@@ -1039,89 +1194,205 @@ class SpiderFootHelpers():
             "AE": 23, "GB": 22, "SE": 24
         }
 
-        # Normalize input data to remove whitespace
-        data = data.replace(" ", "")
+        if ibanCountryLengths.get(iban[0:2]) != len(iban):
+            return False
 
-        # Extract alphanumeric characters of lengths ranging from 15 to 32
-        # and starting with two characters
-        matches = re.findall("[A-Za-z]{2}[A-Za-z0-9]{13,30}", data)
+        # Move the first 4 characters to the end of the string, then convert
+        # every character to a number, where 0-9 = 0-9, A = 10, ..., Z = 35;
+        # the remainder mod 97 must be 1.
+        rearranged = iban[4:] + iban[0:4]
+        return int(''.join(str(int(c, 36)) for c in rearranged)) % 97 == 1
 
-        for match in matches:
-            iban = match.upper()
+    @staticmethod
+    def _ibanGroupedCandidates(data: str, start: int) -> typing.List[str]:
+        """Return the possible IBANs starting at an offset of printed text.
 
-            countryCode = iban[0:2]
+        IBANs are printed compact or in groups separated by spaces, and
+        are often followed by more words on the same line ("IBAN DE89
+        3704 0044 0532 0130 00 BIC COBADEFFXXX"). Every prefix that ends at a
+        group boundary is a candidate, so the following words are never
+        joined onto the IBAN.
 
-            if countryCode not in ibanCountryLengths.keys():
-                continue
+        Args:
+            data (str): text, with non-breaking spaces replaced by spaces
+            start (int): offset of the country code
 
-            if len(iban) != ibanCountryLengths[countryCode]:
-                continue
+        Returns:
+            list[str]: candidates without spaces, uppercase, shortest first
+        """
+        compact = ""
+        boundaries: typing.List[int] = list()
+        i = start
+        while i < len(data):
+            c = data[i]
+            if c.isascii() and c.isalnum():
+                compact += c.upper()
+                if len(compact) > 34:
+                    break
+            elif c == " ":
+                # A group ends at one or more spaces
+                boundaries.append(len(compact))
+                while i < len(data) and data[i] == " ":
+                    i += 1
+                if i < len(data) and data[i].isascii() and data[i].isalnum():
+                    continue
+                break
+            else:
+                boundaries.append(len(compact))
+                break
+            i += 1
+        else:
+            boundaries.append(len(compact))
 
-            # Convert IBAN to integer format.
-            # Move the first 4 characters to the end of the string,
-            # then convert all characters to integers; where A = 10, B = 11, ...., Z = 35
-            iban_int = iban[4:] + iban[0:4]
-            for character in iban_int:
-                if character.isalpha():
-                    iban_int = iban_int.replace(character, str((ord(character) - 65) + 10))
+        return [compact[:b] for b in boundaries if 15 <= b <= 34]
 
-            # Check IBAN integer mod 97 for remainder
-            if int(iban_int) % 97 != 1:
-                continue
+    @staticmethod
+    def extractIbansFromText(data: str) -> typing.List[str]:
+        """Find all International Bank Account Numbers (IBANs) within the supplied content.
 
-            ibans.add(iban)
+        Finds IBANs written compact or in groups separated by spaces
+        (including non-breaking spaces and &nbsp;), in either case, without
+        joining the words around them onto the IBAN, and checks each
+        candidate with validIban().
+
+        Args:
+            data (str): text to search for IBANs
+
+        Returns:
+            list[str]: IBANs without spaces, uppercase, in order of appearance
+        """
+        if not isinstance(data, str):
+            return list()
+
+        ibans: typing.Dict[str, None] = dict()
+
+        # Web pages often group IBANs with non-breaking spaces
+        data = re.sub(r"&nbsp;|&#160;|&#xa0;|[\u00a0\u2007\u202f]", " ", data, flags=re.IGNORECASE)
+
+        # A country code and check digits, not inside a longer word
+        for m in re.finditer(r"(?<![A-Za-z0-9])[A-Za-z]{2}[0-9]{2}", data):
+            for candidate in SpiderFootHelpers._ibanGroupedCandidates(data, m.start()):
+                if SpiderFootHelpers.validIban(candidate):
+                    ibans[candidate] = None
+                    break
 
         return list(ibans)
+
+    @staticmethod
+    def creditCardIssuerMatches(number: str) -> bool:
+        """Check a number against the issuer prefixes (IIN) and lengths of card networks in use.
+
+        Luhn alone accepts one in ten random numbers, such as millisecond
+        timestamps and order numbers; real card numbers also start with
+        a prefix assigned to a card network.
+
+        Args:
+            number (str): card number, digits only
+
+        Returns:
+            bool: number is plausible for a card network
+        """
+        if not isinstance(number, str) or not (number.isascii() and number.isdigit()):
+            return False
+
+        n = len(number)
+        if n < 12 or n > 19:
+            return False
+
+        d2 = int(number[:2])
+        d3 = int(number[:3])
+        d4 = int(number[:4])
+
+        if number[0] == '4':                                    # Visa
+            return n in (13, 16, 19)
+        if 51 <= d2 <= 55 or 2221 <= d4 <= 2720:                # Mastercard
+            return n == 16
+        if d2 in (34, 37):                                      # American Express
+            return n == 15
+        if 2200 <= d4 <= 2204:                                  # Mir
+            return n >= 16
+        if 300 <= d3 <= 305 or d2 in (36, 38, 39):              # Diners Club
+            return n >= 14
+        if 3528 <= d4 <= 3589:                                  # JCB
+            return n >= 16
+        if d2 in (62, 81):                                      # UnionPay
+            return n >= 16
+        if d4 == 9792:                                          # Troy (Türkiye)
+            return n == 16
+        if d2 == 82 or d3 == 508:                               # RuPay
+            return n == 16
+        if number[0] == '6' or d2 in (50, 56, 57, 58):          # Discover, Maestro, RuPay, Troy (65)
+            return n >= 12
+
+        return False
+
+    @staticmethod
+    def validCreditCard(number: str) -> bool:
+        """Check if the provided string is a plausible payment card number.
+
+        The number must have 13 to 19 digits, pass the Luhn check and start
+        with the issuer prefix of a card network (creditCardIssuerMatches()).
+
+        Args:
+            number (str): card number, digits only
+
+        Returns:
+            bool: string is a valid card number
+        """
+        if not isinstance(number, str) or not (number.isascii() and number.isdigit()):
+            return False
+
+        if not 13 <= len(number) <= 19 or int(number) == 0:
+            return False
+
+        total = 0
+        for i, digit in enumerate(reversed(number)):
+            d = int(digit)
+            if i % 2:
+                d *= 2
+                if d > 9:
+                    d -= 9
+            total += d
+
+        if total % 10 != 0:
+            return False
+
+        return SpiderFootHelpers.creditCardIssuerMatches(number)
 
     @staticmethod
     def extractCreditCardsFromText(data: str) -> typing.List[str]:
         """Find all credit card numbers with the supplied content.
 
-        Extracts numbers with lengths ranging from 13 - 19 digits
-
-        Checks the numbers using Luhn's algorithm to verify
-        if the number is a valid credit card number or not
+        Finds numbers of 13 to 19 digits written compact, or in the groups
+        cards are printed in, separated by single spaces or dashes:
+        4-4-4-4 (most networks), 4-4-4-4-3 (19 digit cards), 4-6-5 (Amex)
+        and 4-6-4 (Diners). Neighbouring numbers are never joined together.
+        Each candidate is checked with validCreditCard().
 
         Args:
             data (str): text to search for credit card numbers
 
         Returns:
-            list[str]: list of credit card numbers
+            list[str]: credit card numbers, digits only, in order of appearance
         """
         if not isinstance(data, str):
             return list()
 
-        creditCards: typing.Set[str] = set()
+        patterns = [
+            re.compile(r"(?<![0-9])([0-9]{13,19})(?![0-9])"),
+            re.compile(r"(?<![0-9])([0-9]{4}([ -])[0-9]{4}\2[0-9]{4}\2[0-9]{4})(?![0-9])"),
+            re.compile(r"(?<![0-9])([0-9]{4}([ -])[0-9]{4}\2[0-9]{4}\2[0-9]{4}\2[0-9]{3})(?![0-9])"),
+            re.compile(r"(?<![0-9])([0-9]{4}([ -])[0-9]{6}\2[0-9]{4,5})(?![0-9])"),
+        ]
 
-        # Remove whitespace from data.
-        # Credit cards might contain spaces between them
-        # which will cause regex mismatch
-        data = data.replace(" ", "")
+        found: typing.List[typing.Tuple[int, str]] = list()
+        for pattern in patterns:
+            for match in pattern.finditer(data):
+                number = re.sub(r"[ -]", "", match.group(1))
+                if SpiderFootHelpers.validCreditCard(number):
+                    found.append((match.start(), number))
 
-        # Extract all numbers with lengths ranging from 13 - 19 digits
-        matches = re.findall(r"[0-9]{13,19}", data)
-
-        # Verify each extracted number using Luhn's algorithm
-        for match in matches:
-            if int(match) == 0:
-                continue
-
-            ccNumber = match
-
-            ccNumberTotal = 0
-            isSecondDigit = False
-
-            for digit in ccNumber[::-1]:
-                d = int(digit)
-                if isSecondDigit:
-                    d *= 2
-                ccNumberTotal += int(d / 10)
-                ccNumberTotal += d % 10
-
-                isSecondDigit = not isSecondDigit
-            if ccNumberTotal % 10 == 0:
-                creditCards.add(match)
-        return list(creditCards)
+        return list(dict.fromkeys(number for _, number in sorted(found)))
 
     @staticmethod
     def extractUrlsFromText(content: str) -> typing.List[str]:
@@ -1136,8 +1407,40 @@ class SpiderFootHelpers():
         if not isinstance(content, str):
             return []
 
+        urls: typing.List[str] = list()
+
         # https://tools.ietf.org/html/rfc3986#section-3.3
-        return re.findall(r"(https?://[a-zA-Z0-9-\.:]+/[\-\._~!\$&'\(\)\*\+\,\;=:@/a-zA-Z0-9]*)", html.unescape(content))
+        for url in re.findall(r"(https?://[a-zA-Z0-9-\.:]+/[\-\._~!\$&'\(\)\*\+\,\;=:@/a-zA-Z0-9]*)", html.unescape(content)):
+            urls.append(SpiderFootHelpers._trimUrlPunctuation(url))
+
+        return urls
+
+    @staticmethod
+    def _trimUrlPunctuation(url: str) -> str:
+        """Remove punctuation that ends the text around a URL rather than the URL.
+
+        RFC 3986 allows ' ( ) , ; . : ! in a path, so a URL in prose,
+        Markdown or a string literal picks up the closing quote, bracket or
+        full stop: 'https://example.com/a', or (https://example.com/a).
+        A trailing ')' is kept when it closes a '(' in the URL, as in
+        https://en.wikipedia.org/wiki/Example_(disambiguation).
+
+        Args:
+            url (str): URL
+
+        Returns:
+            str: URL without trailing punctuation
+        """
+        while url:
+            last = url[-1]
+            if last in ".,;:!'":
+                url = url[:-1]
+            elif last == ')' and url.count(')') > url.count('('):
+                url = url[:-1]
+            else:
+                break
+
+        return url
 
     @staticmethod
     def sslDerToPem(der_cert: bytes) -> str:
@@ -1475,6 +1778,254 @@ class SpiderFootHelpers():
         }
 
     @staticmethod
+    def countryNameAliases() -> typing.Dict[str, str]:
+        """Dictionary of other names for countries, mapped to the name countryCodes() uses.
+
+        countryCodes() keeps the names SpiderFoot has always reported in
+        COUNTRY_NAME events ("Turkey", "Czech Republic", "Ivory Coast"), so
+        existing data, correlation rules and callers comparing names keep
+        working. Registries, WHOIS servers and geolocation APIs today use the
+        current official names ("Türkiye", "Czechia", "Côte d'Ivoire") or ISO
+        3166 long forms ("Korea, Republic of"); this maps them to those
+        names. Use countryNameFromName() to look a name up.
+
+        Returns:
+            dict[str, str]: other country name -> name used by countryCodes()
+        """
+        return {
+            # Current official short names
+            "Türkiye": "Turkey",
+            "Turkiye": "Turkey",
+            "Republic of Türkiye": "Turkey",
+            "Republic of Turkey": "Turkey",
+            "Czechia": "Czech Republic",
+            "North Macedonia": "Macedonia",
+            "Republic of North Macedonia": "Macedonia",
+            "Eswatini": "Swaziland",
+            "Kingdom of Eswatini": "Swaziland",
+            "Côte d'Ivoire": "Ivory Coast",
+            "Côte d’Ivoire": "Ivory Coast",
+            "Cote d'Ivoire": "Ivory Coast",
+            "Cote d’Ivoire": "Ivory Coast",
+            "Cabo Verde": "Cape Verde",
+            "Timor-Leste": "East Timor",
+            "Burma": "Myanmar",
+            "Holy See": "Vatican",
+            "Vatican City": "Vatican",
+            "Vatican City State": "Vatican",
+            "State of Palestine": "Palestinian Territory",
+            "Palestine": "Palestinian Territory",
+            "Palestinian Territories": "Palestinian Territory",
+            # ISO 3166 / UN long and inverted forms
+            "United States of America": "United States",
+            "United Kingdom of Great Britain and Northern Ireland": "United Kingdom",
+            "Great Britain": "United Kingdom",
+            "Russian Federation": "Russia",
+            "Republic of Korea": "South Korea",
+            "Korea, Republic of": "South Korea",
+            "Democratic People's Republic of Korea": "North Korea",
+            "Korea, Democratic People's Republic of": "North Korea",
+            "Viet Nam": "Vietnam",
+            "Lao People's Democratic Republic": "Laos",
+            "Iran, Islamic Republic of": "Iran",
+            "Islamic Republic of Iran": "Iran",
+            "Syrian Arab Republic": "Syria",
+            "Republic of Moldova": "Moldova",
+            "Moldova, Republic of": "Moldova",
+            "United Republic of Tanzania": "Tanzania",
+            "Tanzania, United Republic of": "Tanzania",
+            "Plurinational State of Bolivia": "Bolivia",
+            "Bolivia, Plurinational State of": "Bolivia",
+            "Bolivarian Republic of Venezuela": "Venezuela",
+            "Venezuela, Bolivarian Republic of": "Venezuela",
+            "Brunei Darussalam": "Brunei",
+            "Federated States of Micronesia": "Micronesia",
+            "Micronesia, Federated States of": "Micronesia",
+            "Taiwan, Province of China": "Taiwan",
+            "Palestine, State of": "Palestinian Territory",
+            "Congo, The Democratic Republic of the": "Democratic Republic of the Congo",
+            "Democratic Republic of Congo": "Democratic Republic of the Congo",
+            "DR Congo": "Democratic Republic of the Congo",
+            "Republic of Congo": "Republic of the Congo",
+            "Congo Republic": "Republic of the Congo",
+            "Kyrgyz Republic": "Kyrgyzstan",
+            "Slovak Republic": "Slovakia",
+            "Republic of Ireland": "Ireland",
+            "Falkland Islands (Malvinas)": "Falkland Islands",
+            "Cocos (Keeling) Islands": "Cocos Islands",
+            "Pitcairn Islands": "Pitcairn",
+            "Virgin Islands, British": "British Virgin Islands",
+            "Virgin Islands, U.S.": "U.S. Virgin Islands",
+            "United States Virgin Islands": "U.S. Virgin Islands",
+            "Saint Martin (French part)": "Saint Martin",
+            "Sint Maarten (Dutch part)": "Sint Maarten",
+            "Bonaire, Sint Eustatius and Saba": "Bonaire, Saint Eustatius and Saba",
+            "Saint Helena, Ascension and Tristan da Cunha": "Saint Helena",
+            "The Bahamas": "Bahamas",
+            "The Gambia": "Gambia",
+            # Names geolocation databases (MaxMind GeoIP2/GeoLite2 and the
+            # APIs built on them) report
+            "The Netherlands": "Netherlands",
+            "Kingdom of the Netherlands": "Netherlands",
+            "Republic of Lithuania": "Lithuania",
+            "Hashemite Kingdom of Jordan": "Jordan",
+            "Bonaire, Sint Eustatius, and Saba": "Bonaire, Saint Eustatius and Saba",
+            # Spellings with diacritics
+            "Åland Islands": "Aland Islands",
+            "Curaçao": "Curacao",
+            "Réunion": "Reunion",
+            "Saint Barthélemy": "Saint Barthelemy",
+            "São Tomé and Príncipe": "Sao Tome and Principe",
+            "Macau": "Macao",
+        }
+
+    @staticmethod
+    def countryNameFromName(name: str) -> typing.Optional[str]:
+        """Return the name countryCodes() uses for a country name or one of its other names.
+
+        Case, surrounding whitespace and the apostrophe style are ignored,
+        with Turkish capitals handled ("TÜRKİYE" is "Türkiye").
+
+        Args:
+            name (str): country name, such as "Türkiye", "Czechia" or "Korea, Republic of"
+
+        Returns:
+            str: country name, or None if the name is not a known country
+        """
+        if not isinstance(name, str):
+            return None
+
+        def fold(s: str) -> str:
+            return " ".join(s.replace('İ', 'I').replace('’', "'").casefold().split())
+
+        names = {fold(n): n for n in SpiderFootHelpers.countryCodes().values()}
+        for alias, canonical in SpiderFootHelpers.countryNameAliases().items():
+            names.setdefault(fold(alias), canonical)
+
+        return names.get(fold(name))
+
+    @staticmethod
+    @functools.lru_cache(maxsize=1)
+    def multiTenantHosts() -> typing.FrozenSet[str]:
+        """Host names shared by many tenants, read from spiderfoot/dicts/multitenant-hosts.txt.
+
+        On these hosts anyone can publish pages, files, forms or short links
+        under the platform's own host name (docs.google.com, github.com,
+        bit.ly, t.co, www.dropbox.com). A URL on one of them in a phishing or
+        malware feed says something about that URL, not about the host, so
+        URL-feed modules should not report the host itself as malicious.
+
+        Returns:
+            frozenset[str]: lowercase host names, without "www."
+
+        Raises:
+            IOError: Error reading the host list
+        """
+        try:
+            with resources.files('spiderfoot.dicts').joinpath('multitenant-hosts.txt').open('r', encoding='utf-8') as f:
+                hosts = (line.split('#', 1)[0].strip().lower() for line in f)
+                return frozenset(h for h in hosts if h)
+        except BaseException as e:
+            raise IOError("Could not read multi-tenant host list 'multitenant-hosts.txt'") from e
+
+    @staticmethod
+    def isMultiTenantHost(host: str) -> bool:
+        """Check whether a host name (or the host of a URL) is a multi-tenant platform host.
+
+        See multiTenantHosts(). Matching is exact, ignoring case, a trailing
+        dot and a leading "www.": "www.dropbox.com" matches, but a tenant's
+        own subdomain such as "someone.github.io" does not.
+
+        Args:
+            host (str): host name or URL
+
+        Returns:
+            bool: host is shared by many tenants
+        """
+        if not isinstance(host, str) or not host.strip():
+            return False
+
+        host = host.strip()
+        if '://' in host or host.startswith('//'):
+            # Feed URLs are untrusted; a malformed one ("http://[abc") is no host
+            try:
+                host = urllib.parse.urlsplit(host if '://' in host else f"http:{host}").hostname or ''
+            except ValueError:
+                return False
+
+        host = host.lower().rstrip('.')
+        if host.startswith('www.'):
+            host = host[4:]
+
+        return host in SpiderFootHelpers.multiTenantHosts()
+
+    @staticmethod
+    @functools.lru_cache(maxsize=1)
+    def accountSites() -> typing.Mapping[str, typing.Tuple[str, str, typing.Optional[str]]]:
+        """Sites that more than one module reports accounts on, read from spiderfoot/dicts/account-sites.json.
+
+        sfp_accounts, sfp_tool_userscanner, sfp_gamingprofiles, sfp_youtube,
+        sfp_telegram and sfp_discord can find the same account; they build its
+        ACCOUNT_EXTERNAL_OWNED data with accountEventData() so that it merges.
+        The convention is documented at the top of modules/sfp_accounts.py.
+
+        Returns:
+            Mapping[str, tuple]: read-only; site key -> (label, category,
+            profile URL template with one "{account}", or None for a site
+            with no public profile page)
+
+        Raises:
+            IOError: Error reading the site list
+        """
+        try:
+            text = resources.files('spiderfoot.dicts').joinpath('account-sites.json').read_text(encoding='utf-8')
+            sites = {
+                str(key): (str(site['label']), str(site['category']), site.get('url'))
+                for key, site in json.loads(text)['sites'].items()
+            }
+        except Exception as e:
+            raise IOError("Could not read account site list 'account-sites.json'") from e
+
+        return types.MappingProxyType(sites)
+
+    @staticmethod
+    def accountEventData(siteKey: str, name: str) -> str:
+        """ACCOUNT_EXTERNAL_OWNED data for an account on one of the accountSites().
+
+        Every module that reports an account on a shared site uses this, so
+        the same account is reported with byte-identical data:
+        "{label} (Category: {category})\\n<SFURL>{url}</SFURL>", where the
+        URL is the site's profile page for the name exactly as it was looked
+        up (the USERNAME, not the platform's spelling of it or a numeric id),
+        percent-encoded. For a site with no public profile page (Discord) it
+        is "{label} (Category: {category})\\nUsername {name} is registered
+        ({label} has no public profile URL)", with the name lower-cased.
+
+        Args:
+            siteKey (str): accountSites() key, such as "steam" or "telegram"
+            name (str): the name as looked up
+
+        Returns:
+            str: event data
+
+        Raises:
+            KeyError: siteKey is not one of the accountSites()
+            ValueError: name is empty or not a string
+        """
+        sites = SpiderFootHelpers.accountSites()
+        if siteKey not in sites:
+            raise KeyError(f"Not a shared account site: {siteKey}")
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"No account name given for {siteKey}")
+
+        label, category, template = sites[siteKey]
+        if template is None:
+            return f"{label} (Category: {category})\nUsername {name.lower()} is registered ({label} has no public profile URL)"
+
+        url = template.replace('{account}', urllib.parse.quote(name, safe=''))
+        return f"{label} (Category: {category})\n<SFURL>{url}</SFURL>"
+
+    @staticmethod
     def sanitiseInput(cmd: str, extra: typing.Optional[typing.List[str]] = None) -> bool:
         """Verify input command is safe to execute
 
@@ -1509,3 +2060,18 @@ class SpiderFootHelpers():
             return False
 
         return True
+
+    @staticmethod
+    def csvCell(value: typing.Any) -> typing.Any:
+        """A value for a CSV export, neutralised so a spreadsheet never runs it as a formula.
+
+        Args:
+            value: cell value; only text is changed
+
+        Returns:
+            the value, with a leading single quote when it is text starting with
+            =, +, -, @, a tab or a carriage return, unless it is a plain number ("-5", "+1.5e3")
+        """
+        if isinstance(value, str) and value.startswith(CSV_FORMULA_START) and not _CSV_PLAIN_NUMBER.fullmatch(value):
+            return "'" + value
+        return value

@@ -1,0 +1,12 @@
+; Spamhaus DROP List 2026/11/28 - (c) 2026 The Spamhaus Project SLU
+; https://www.spamhaus.org/drop/drop.txt
+; Last-Modified: Sat, 28 Nov 2026 12:09:09 GMT
+; Expires: Sat, 28 Nov 2026 13:26:44 GMT
+1.10.16.0/20 ; SBL256894
+1.19.0.0/16 ; SBL434604
+1.32.128.0/18 ; SBL286275
+2.26.75.0/24 ; SBL698389
+2.27.5.0/24 ; SBL698390
+2.27.62.0/24 ; SBL699649
+2.56.192.0/22 ; SBL459831
+2.57.122.0/24 ; SBL636050

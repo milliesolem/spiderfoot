@@ -1,295 +1,255 @@
-globalTypes = null;
-globalFilter = null;
-lastChecked = null;
+// Scan list: filter, status toggles, multi-select actions, per-row actions.
+(function () {
+  "use strict";
 
-function switchSelectAll() {
-    if (!$("#checkall")[0].checked) {
-        $("input[id*=cb_]").prop('checked', false);
-    } else {
-        $("input[id*=cb_]").prop('checked', true);
-    }
-}
+  const content = document.getElementById("scancontent");
+  if (!content) return;
+  const { h, $, $$ } = sf;
+  const filterInput = $("#scanfilter");
+  const toggles = $$("#statusfilter button");
+  const selection = $("#selection");
+  const bar = content.closest("main").querySelector(".bar");
+  const buttons = { rerun: $("#btn-rerun"), stop: $("#btn-stop"), del: $("#btn-delete"), exp: $("#btn-export") };
+  let rows = [];
+  let status = "all";
+  let poll = null;
 
-function filter(type) {
-    if (type == "all") {
-        showlist();
-        return;
-    }
-    if (type == "running") {
-        showlist(["RUNNING", "STARTING", "STARTED", "INITIALIZING"], "Running");
-        return;
-    }
-    if (type == "finished") {
-        showlist(["FINISHED"], "Finished");
-        return;
-    }
-    if (type == "failed") {
-        showlist(["ABORTED", "FAILED"], "Failed/Aborted");
-        return;
-    }
-}
+  // [id, name, target, created, started, finished, status, elements, risks, liveness]
+  // liveness: for a scan that has not ended, "alive", "dead" or "unknown"
+  const GROUPS = {
+    all: () => true,
+    running: (s) => sf.isRunning(s),
+    finished: (s) => s === "FINISHED",
+    failed: (s) => s === "ABORTED" || String(s).includes("FAILED"),
+  };
+  const nameOf = (row) => sf.unescape(row[1]);
+  const targetOf = (row) => sf.unescape(row[2]);
+  // Started, or created while a scan has not started yet.
+  const startedOf = (row) => (row[4] && row[4] !== "Not yet" ? row[4] : row[3]);
+  const livenessOf = (row) => (row && row[9]) || "";
+  const deletable = (row) => sf.canDelete(row[6], livenessOf(row));
+  const forceOnly = (row) => sf.canForceDelete(row[6], livenessOf(row));
 
-function getSelected() {
-    ids = [];
-    $("input[id*=cb_]").each(function(i, obj) {
-        if (obj.checked) {
-            ids[ids.length] = obj.id.replace("cb_", "");
-        }
+  // Three fixed slots, so each action keeps its column from row to row: stop
+  // or rerun, clone, delete. A slot an action does not apply to stays blank.
+  function rowActions(row) {
+    const id = row[0];
+    const state = row[6];
+    const label = nameOf(row) || id;
+    const blank = () => h("span", { class: "icon-btn blank", "aria-hidden": "true" });
+    let first = blank();
+    if (sf.canStop(state)) first = h("button", { type: "button", class: "icon-btn", title: "Stop scan", "aria-label": `Stop ${label}`, onclick: () => stop([id]) }, sf.icon("stop"));
+    else if (!sf.isRunning(state)) first = h("a", { class: "icon-btn", href: sf.url("/rerunscan", { id }), title: "Rerun scan", "aria-label": `Rerun ${label}` }, sf.icon("repeat"));
+    return h(
+      "span",
+      { class: "row-actions" },
+      first,
+      h("a", { class: "icon-btn", href: sf.url("/clonescan", { id }), title: "Clone into a new scan", "aria-label": `Clone ${label}` }, sf.icon("copy")),
+      deletable(row)
+        ? h("button", { type: "button", class: "icon-btn", title: "Delete scan", "aria-label": `Delete ${label}`, onclick: () => remove([id]) }, sf.icon("trash"))
+        : forceOnly(row)
+          ? h("button", { type: "button", class: "icon-btn", title: "Delete scan (SpiderFoot cannot tell whether it is still running)", "aria-label": `Delete ${label}`, onclick: () => remove([id]) }, sf.icon("trash"))
+          : blank(),
+    );
+  }
+
+  const table = sf.table({
+    id: "scanlist",
+    cls: "scan-table",
+    sort: { key: "created", dir: "desc" },
+    pageSize: 50,
+    check: { id: (row) => row[0], label: (row) => `Select ${nameOf(row) || row[0]}`, onChange: selectionChanged },
+    checkAllId: "checkall",
+    columns: [
+      {
+        key: "name",
+        label: "Name",
+        sort: nameOf,
+        tdClass: "primary name-cell",
+        render: (row) => h("a", { class: "row-link", href: sf.url("/scaninfo", { id: row[0] }), text: nameOf(row) || row[0] }),
+      },
+      { key: "target", label: "Target", sort: targetOf, tdClass: "target wide", render: (row) => h("span", { class: "mono break", text: targetOf(row) }) },
+      { key: "created", label: "Started", sort: startedOf, tdClass: "when", render: startedOf },
+      { key: "finished", label: "Finished", sort: (row) => row[5], tdClass: "when hide-sm", render: (row) => row[5] },
+      { key: "status", label: "Status", sort: (row) => sf.statusInfo(row[6])[0], render: (row) => sf.status(row[6]) },
+      { key: "elements", label: "Elements", num: true, sort: (row) => Number(row[7]) || 0, stackLabel: "Elements", render: (row) => sf.num(row[7]) },
+      {
+        key: "risk",
+        label: "Correlations",
+        sort: (row) => (row[8] ? row[8].HIGH * 1e6 + row[8].MEDIUM * 1e4 + row[8].LOW * 100 + row[8].INFO : 0),
+        num: false,
+        render: (row) => sf.risks(row[8]),
+      },
+      { key: "actions", label: "", noSort: true, tdClass: "actions", render: rowActions },
+    ],
+    empty: () =>
+      rows.length
+        ? h("div", { class: "state" }, h("strong", { text: "No scans match" }), h("p", { text: "Clear the filter or pick another status." }))
+        : h(
+            "div",
+            { class: "state" },
+            h("strong", { text: "No scans yet" }),
+            h("p", { text: "Scans you run appear here, with their status and what they found." }),
+            h("a", { class: "btn primary", href: sf.url("/newscan"), text: "New scan" }),
+          ),
+  });
+  sf.fill(content, table.el);
+
+  function visibleRows() {
+    const query = filterInput.value.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (!GROUPS[status](row[6])) return false;
+      if (!query) return true;
+      return `${nameOf(row)} ${targetOf(row)} ${row[0]}`.toLowerCase().includes(query);
     });
+  }
 
-    if (ids.length == 0)
-        return false;
-
-    return ids;
-}
-
-function stopScan(id) {
-    alertify.confirm("Are you sure you wish to stop this scan?",
-    function(){
-        sf.stopScan(id, reload);
-    }).set({title:"Stop scan?"});
-}
-
-function stopSelected() {
-    ids = getSelected();
-    if (!ids) {
-        alertify.message("Could not stop scans. No scans selected.");
-        return;
+  function render() {
+    for (const [key, test] of Object.entries(GROUPS)) {
+      const n = rows.filter((row) => test(row[6])).length;
+      const node = $(`[data-count="${key}"]`);
+      if (node) node.textContent = sf.num(n);
     }
+    // with no scans at all, the filter, toggles and selection actions have nothing to act on
+    bar.classList.toggle("is-empty", !rows.length);
+    table.update(visibleRows());
+  }
 
-    alertify.confirm("Are you sure you wish to stop these " + ids.length + " scans?<br/><br/>" + ids.join("<br/>"),
-    function(){
-        sf.stopScan(ids.join(','), reload);
-    }).set({title:"Stop scans?"});
-}
+  function selectionChanged(ids) {
+    const chosen = rows.filter((row) => ids.includes(row[0]));
+    selection.textContent = ids.length ? `${sf.num(ids.length)} selected` : "";
+    bar.classList.toggle("has-selection", ids.length > 0);
+    buttons.rerun.disabled = !ids.length;
+    buttons.exp.disabled = !ids.length;
+    buttons.stop.disabled = !chosen.some((row) => sf.canStop(row[6]));
+    const blocked = chosen.some((row) => !deletable(row) && !forceOnly(row));
+    buttons.del.disabled = !chosen.length || blocked;
+    buttons.del.title = blocked ? "Scans that are running or stopping cannot be deleted. Stop them first." : "Delete the selected scans";
+  }
 
-function deleteScan(id) {
-    alertify.confirm("Are you sure you wish to delete this scan?",
-    function(){
-        sf.deleteScan(id, reload);
-    }).set({title:"Delete scan?"});
-}
-
-function deleteSelected() {
-    ids = getSelected();
-    if (!ids) {
-        alertify.message("Could not delete scans. No scans selected.");
-        return;
+  // Poll while a scan runs. A long scan can go minutes without a visible
+  // change, so after two minutes without any the list checks once a minute
+  // instead of every 8 seconds. (A scan whose scanner died is ended by the
+  // server at start-up, when it is stopped, and while this list is read.)
+  let lastSnapshot = "";
+  let unchanged = 0;
+  async function load() {
+    try {
+      rows = await sf.get("/scanlist");
+      render();
+    } catch (error) {
+      sf.fill(content, h("div", { class: "state" }, h("strong", { text: "The scan list could not load" }), h("p", { text: error.message })));
+      return;
     }
+    clearTimeout(poll);
+    const snapshot = JSON.stringify(rows.map((row) => [row[0], row[6], row[7]]));
+    unchanged = snapshot === lastSnapshot ? unchanged + 1 : 0;
+    lastSnapshot = snapshot;
+    if (rows.some((row) => sf.isRunning(row[6]))) poll = setTimeout(load, unchanged >= 15 ? 60000 : 8000);
+  }
 
-    alertify.confirm("Are you sure you wish to delete these " + ids.length + " scans?<br/><br/>" + ids.join("<br/>"),
-    function(){
-        sf.deleteScan(ids.join(','), reload);
-    }).set({title:"Delete scans?"});
-}
+  const describe = (ids) => ids.map((id) => {
+    const row = rows.find((r) => r[0] === id);
+    return row ? `${nameOf(row) || id} (${targetOf(row)})` : id;
+  });
 
-function rerunSelected() {
-    ids = getSelected();
-    if (!ids) {
-        alertify.message("Could not re-run scan. No scans selected.");
-        return;
-    }
-
-    sf.log("Re-running scans: " + ids.join(','));
-    window.location.href = docroot + '/rerunscanmulti?ids=' + ids.join(',');
-}
-
-function exportSelected(type) {
-    ids = getSelected();
-
-    if (!ids) {
-        sf.log("Error: no scan(s) selected");
-        return;
-    }
-
-    $("#loader").show();
-    var efr = document.getElementById('exportframe');
-    switch(type) {
-        case "gexf":
-            sf.log("Exporting scans as " + type + ": " + ids.join(','));
-            efr.src = docroot + '/scanvizmulti?ids=' + ids.join(',');
-            break;
-        case "csv":
-            sf.log("Exporting scans as " + type + ": " + ids.join(','));
-            efr.src = docroot + '/scaneventresultexportmulti?ids=' + ids.join(',');
-            break;
-        case "excel":
-            sf.log("Exporting scans as " + type + ": " + ids.join(','));
-            efr.src = docroot + '/scaneventresultexportmulti?filetype=excel&ids=' + ids.join(',');
-            break;
-        case "json":
-            sf.log("Exporting scans as " + type + ": " + ids.join(','));
-            efr.src = docroot + '/scanexportjsonmulti?ids=' + ids.join(',');
-            break;
-        default:
-            sf.log("Error: Invalid export type: " + type);
-    }
-    $("#loader").fadeOut(500);
-}
-
-function reload() {
-    $("#loader").show();
-    showlist(globalTypes, globalFilter);
-    return;
-}
-
-function showlist(types, filter) {
-    globalTypes = types;
-    globalFilter = filter;
-    sf.fetchData(docroot + '/scanlist', null, function(data) {
-        if (data.length == 0) {
-            $("#loader").fadeOut(500);
-            welcome = "<div class='alert alert-info'>";
-            welcome += "<h4>No scan history</h4><br>";
-            welcome += "There is currently no history of previously run scans. Please click 'New Scan' to initiate a new scan."
-            welcome += "</div>";
-            $("#scancontent").append(welcome);
-            return;
-        }
-
-        showlisttable(types, filter, data)
+  async function stop(ids) {
+    const many = ids.length > 1;
+    const ok = await sf.confirm({
+      title: many ? `Stop ${ids.length} scans?` : "Stop this scan?",
+      body: "Modules finish what they are doing first, which can take a minute or two.",
+      items: describe(ids),
+      confirm: many ? "Stop scans" : "Stop scan",
     });
-}
-
-function showlisttable(types, filter, data) {
-    if (filter == null) {
-        filter = "None";
+    if (!ok) return;
+    try {
+      await sf.stopScan(ids);
+      sf.toast(many ? `Stopping ${ids.length} scans.` : "Stopping the scan.");
+    } catch (error) {
+      sf.toast(error.message, { kind: "error", title: "Not stopped" });
     }
-    var buttons = "<div class='btn-toolbar'>";
-    buttons += "<div class='btn-group'>";
-    buttons += "<button id='btn-filter' class='btn btn-default'><i class='glyphicon glyphicon-filter'></i>&nbsp;Filter: " + filter + "</button>";
-    buttons += "<button class='btn dropdown-toggle btn-default' data-toggle='dropdown'><span class='caret'></span></button>";
-    buttons += "<ul class='dropdown-menu'>";
-    buttons += "<li><a href='javascript:filter(\"all\")'>None</a></li>";
-    buttons += "<li><a href='javascript:filter(\"running\")'>Running</a></li>";
-    buttons += "<li><a href='javascript:filter(\"finished\")'>Finished</a></li>";
-    buttons += "<li><a href='javascript:filter(\"failed\")'>Failed/Aborted</a></li></ul>";
-    buttons += "</div>";
+    load();
+  }
 
-    buttons += "<div class='btn-group pull-right'>";
-    buttons += "<button rel='tooltip' data-title='Delete Selected' id='btn-delete' class='btn btn-default btn-danger'><i class='glyphicon glyphicon-trash glyphicon-white'></i></button>";
-    buttons += "</div>";
+  // What the operator reads before scans whose scanner SpiderFoot cannot see
+  // (an older version, or another machine, started them) are deleted with force.
+  function unsureText(ids, unsure) {
+    const one = unsure.length === 1;
+    const which = ids.length === 1 ? "this scan is" : one ? "one of these scans is" : `${sf.num(unsure.length)} of these scans are`;
+    return (
+      `SpiderFoot cannot tell whether ${which} still running. An older version of SpiderFoot, or another machine, ` +
+      `started ${one ? "it" : "them"} and left no sign of ${one ? "its scanner" : "their scanners"}. ` +
+      `Delete only if you are sure ${one ? "it has" : "they have"} stopped. Results, logs and correlations are deleted too. This cannot be undone.`
+    );
+  }
 
-    buttons += "<div class='btn-group pull-right'>";
-    buttons += "<button rel='tooltip' data-title='Refresh' id='btn-refresh' class='btn btn-default btn-success'><i class='glyphicon glyphicon-refresh glyphicon-white'></i></a>";
-    buttons += "<button rel='tooltip' data-toggle='dropdown' data-title='Export Selected' id='btn-export' class='btn btn-default btn-success dropdown-toggle download-button'><i class='glyphicon glyphicon-download-alt glyphicon-white'></i></button>";
-    buttons += "<ul class='dropdown-menu'>";
-    buttons += "<li><a href='javascript:exportSelected(\"csv\")'>CSV</a></li>";
-    buttons += "<li><a href='javascript:exportSelected(\"excel\")'>Excel</a></li>";
-    buttons += "<li><a href='javascript:exportSelected(\"gexf\")'>GEXF</a></li>";
-    buttons += "<li><a href='javascript:exportSelected(\"json\")'>JSON</a></li>";
-    buttons += "</ul>";
-    buttons += "</div>";
-
-    buttons += "<div class='btn-group pull-right'>";
-    buttons += "<button rel='tooltip' data-title='Re-run Selected' id='btn-rerun' class='btn btn-default'><i class='glyphicon glyphicon-repeat glyphicon-white'></i></button>";
-    buttons += "<button rel='tooltip' data-title='Stop Selected' id='btn-stop' class='btn btn-default'>";
-    buttons += "<i class='glyphicon glyphicon-stop glyphicon-white'></i></button>";
-    buttons += "</div>";
-
-    buttons += "</div>";
-    var table = "<table id='scanlist' class='table table-bordered table-striped'>";
-    table += "<thead><tr><th class='sorter-false text-center'><input id='checkall' type='checkbox'></th> <th>Name</th> <th>Target</th> <th>Started</th> <th >Finished</th> <th class='text-center'>Status</th> <th class='text-center'>Elements</th><th class='text-center'>Correlations</th><th class='sorter-false text-center'>Action</th> </tr></thead><tbody>";
-    filtered = 0;
-    for (var i = 0; i < data.length; i++) {
-        if (types != null && $.inArray(data[i][6], types)) {
-            filtered++;
-            continue;
-        }
-        table += "<tr><td class='text-center'><input type='checkbox' id='cb_" + data[i][0] + "'></td>"
-        table += "<td><a href=" + docroot + "/scaninfo?id=" + data[i][0] + ">" + data[i][1] + "</a></td>";
-        table += "<td>" + data[i][2] + "</td>";
-        table += "<td>" + data[i][3] + "</td>";
-        table += "<td>" + data[i][5] + "</td>";
-
-        var statusy = "";
-
-        if (data[i][6] == "FINISHED") {
-            statusy = "alert-success";
-        } else if (data[i][6].indexOf("ABORT") >= 0) {
-            statusy = "alert-warning";
-        } else if (data[i][6] == "CREATED" || data[i][6] == "RUNNING" || data[i][6] == "STARTED" || data[i][6] == "STARTING" || data[i][6] == "INITIALIZING") {
-            statusy = "alert-info";
-        } else if (data[i][6].indexOf("FAILED") >= 0) {
-            statusy = "alert-danger";
-        } else {
-            statusy = "alert-info";
-        }
-        table += "<td class='text-center'><span class='badge " + statusy + "'>" + data[i][6] + "</span></td>";
-        table += "<td class='text-center'>" + data[i][7] + "</td>";
-        table += "<td class='text-center'>";
-        table += "<span class='badge alert-danger'>" + data[i][8]['HIGH'] + "</span>";
-        table += "<span class='badge alert-warning'>" + data[i][8]['MEDIUM'] + "</span>";
-        table += "<span class='badge alert-info'>" + data[i][8]['LOW'] + "</span>";
-        table += "<span class='badge alert-success'>" + data[i][8]['INFO'] + "</span>";
-        table += "</td>";
-        table += "<td class='text-center'>";
-        if (data[i][6] == "RUNNING" || data[i][6] == "STARTING" || data[i][6] == "STARTED" || data[i][6] == "INITIALIZING") {
-            table += "<a rel='tooltip' title='Stop Scan' href='javascript:stopScan(\"" + data[i][0] + "\");'><i class='glyphicon glyphicon-stop text-muted'></i></a>";
-        } else {
-            table += "<a rel='tooltip' title='Delete Scan' href='javascript:deleteScan(\"" + data[i][0] + "\");'><i class='glyphicon glyphicon-trash text-muted'></i></a>";
-            table += "&nbsp;&nbsp;<a rel='tooltip' title='Re-run Scan' href=" + docroot + "/rerunscan?id=" + data[i][0] + "><i class='glyphicon glyphicon-repeat text-muted'></i></a>";
-        }
-        table += "&nbsp;&nbsp;<a rel='tooltip' title='Clone Scan' href=" + docroot + "/clonescan?id=" + data[i][0] + "><i class='glyphicon glyphicon-plus-sign text-muted'></i></a>";
-        table += "</td></tr>";
+  async function remove(ids) {
+    const many = ids.length > 1;
+    const unsure = ids.filter((id) => forceOnly(rows.find((row) => row[0] === id)));
+    const ok = await sf.confirm(
+      unsure.length
+        ? {
+            title: unsure.length > 1 ? `Delete ${sf.num(unsure.length)} scans that may still be running?` : "Delete a scan that may still be running?",
+            body: unsureText(ids, unsure),
+            items: describe(ids),
+            confirm: "Delete anyway",
+          }
+        : {
+            title: many ? `Delete ${ids.length} scans?` : "Delete this scan?",
+            body: "Their results, logs and correlations are deleted too. This cannot be undone.",
+            items: describe(ids),
+            confirm: many ? "Delete scans" : "Delete scan",
+          },
+    );
+    if (!ok) return;
+    try {
+      await sf.deleteScan(ids, { force: unsure.length > 0 });
+      sf.toast(many ? `Deleted ${ids.length} scans.` : "Deleted the scan.");
+    } catch (error) {
+      sf.toast(error.message, { kind: "error", title: "Not deleted" });
     }
+    load();
+  }
 
-    table += '</tbody><tfoot><tr><th colspan="8" class="ts-pager form-inline">';
-    table += '<div class="btn-group btn-group-sm" role="group">';
-    table += '<button type="button" class="btn btn-default first"><span class="glyphicon glyphicon-step-backward"></span></button>';
-    table += '<button type="button" class="btn btn-default prev"><span class="glyphicon glyphicon-backward"></span></button>';
-    table += '</div>';
-    table += '<div class="btn-group btn-group-sm" role="group">';
-    table += '<button type="button" class="btn btn-default next"><span class="glyphicon glyphicon-forward"></span></button>';
-    table += '<button type="button" class="btn btn-default last"><span class="glyphicon glyphicon-step-forward"></span></button>';
-    table += '</div>';
-    table += '<select class="form-control input-sm pagesize" title="Select page size">';
-    table += '<option selected="selected" value="10">10</option>';
-    table += '<option value="20">20</option>';
-    table += '<option value="30">30</option>';
-    table += '<option value="all">All Rows</option>';
-    table += '</select>';
-    table += '<select class="form-control input-sm pagenum" title="Select page number"></select>';
-    table += '<span class="pagedisplay pull-right"></span>';
-    table += '</th></tr></tfoot>';
-    table += "</table>";
+  const EXPORTS = {
+    csv: ["/scaneventresultexportmulti", {}],
+    excel: ["/scaneventresultexportmulti", { filetype: "excel" }],
+    json: ["/scanexportjsonmulti", {}],
+    gexf: ["/scanvizmulti", {}],
+  };
 
-    $("#loader").fadeOut(500);
-    $("#scancontent-wrapper").remove();
-    $("#scancontent").append("<div id='scancontent-wrapper'> " + buttons + table + "</div>");
-    sf.updateTooltips();
-    $("#scanlist").tablesorter().tablesorterPager({
-      container: $(".ts-pager"),
-      cssGoto: ".pagenum",
-      output: 'Scans {startRow} - {endRow} / {filteredRows} ({totalRows})'
+  for (const button of toggles) {
+    button.addEventListener("click", () => {
+      status = button.dataset.status;
+      for (const other of toggles) other.setAttribute("aria-pressed", String(other === button));
+      render();
     });
-    $("[class^=tooltip]").remove();
-
-    $(document).ready(function() {
-        var chkboxes = $('input[id*=cb_]');
-        chkboxes.click(function(e) {
-            if(!lastChecked) {
-                lastChecked = this;
-                return;
-            }
-
-            if(e.shiftKey) {
-                var start = chkboxes.index(this);
-                var end = chkboxes.index(lastChecked);
-
-                chkboxes.slice(Math.min(start,end), Math.max(start,end)+ 1).prop('checked', lastChecked.checked);
-            }
-
-            lastChecked = this;
-        });
-
-        $("#btn-delete").click(function() { deleteSelected(); });
-        $("#btn-refresh").click(function() { reload(); });
-        $("#btn-rerun").click(function() { rerunSelected(); });
-        $("#btn-stop").click(function() { stopSelected(); });
-        $("#checkall").click(function() { switchSelectAll(); });
+  }
+  filterInput.addEventListener("input", sf.debounce(render, 120));
+  $("#btn-refresh").addEventListener("click", load);
+  buttons.rerun.addEventListener("click", () => {
+    const ids = table.selected();
+    if (ids.length) location.assign(sf.url("/rerunscanmulti", { ids: ids.join(",") }));
+  });
+  buttons.stop.addEventListener("click", () => {
+    const ids = table.selected().filter((id) => sf.canStop((rows.find((row) => row[0] === id) || [])[6]));
+    if (ids.length) stop(ids);
+  });
+  buttons.del.addEventListener("click", () => {
+    const ids = table.selected();
+    if (ids.length) remove(ids);
+  });
+  for (const item of $$("[data-export]")) {
+    item.addEventListener("click", () => {
+      const ids = table.selected();
+      if (!ids.length) return;
+      const [path, params] = EXPORTS[item.dataset.export];
+      sf.download(path, { ...params, ids: ids.join(",") });
     });
-}
+  }
 
-showlist();
+  // the notice of a multi-select rerun is said once; a reload must not repeat it
+  if (new URLSearchParams(location.search).has("rerunscans")) history.replaceState(null, "", sf.url("/"));
 
+  load();
+})();

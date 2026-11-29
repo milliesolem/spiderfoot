@@ -2,7 +2,7 @@
 # -------------------------------------------------------------------------------
 # Name:         sfp_quad9
 # Purpose:      SpiderFoot plug-in for looking up whether hosts are blocked by
-#               Quad 9 (9.9.9.9)
+#               Quad9 (9.9.9.9, 149.112.112.112)
 #
 # Author:      Steve Micallef <steve@binarypool.com>
 #
@@ -11,6 +11,7 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
+import dns.rdatatype
 import dns.resolver
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
@@ -28,11 +29,11 @@ class sfp_quad9(SpiderFootPlugin):
             'website': "https://quad9.net/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://www.quad9.net/faq/",
-                "https://support.quad9.net/hc/en-us/categories/360002571772-Configuration",
+                "https://quad9.net/support/faq/",
+                "https://docs.quad9.net/",
             ],
-            'favIcon': "https://quad9.net/wp-content/uploads/2018/01/favicon-32.png",
-            'logo': "https://quad9.net/wp-content/uploads/2017/11/quad9-logo-white@2x.png",
+            'favIcon': "https://quad9.net/favicon.svg",
+            'logo': "https://quad9.net/images/logo.svg",
             'description': "Quad9 brings together cyber threat intelligence about malicious domains "
             "from a variety of public and private sources and blocks access "
             "to those malicious domains when your system attempts to contact them.\n"
@@ -74,20 +75,60 @@ class sfp_quad9(SpiderFootPlugin):
             "MALICIOUS_COHOST",
         ]
 
-    def query(self, qry):
-        res = dns.resolver.Resolver()
-        res.nameservers = ["9.9.9.9"]
+    @staticmethod
+    def isFilterResponse(nxdomain):
+        """Tell a Quad9 block apart from a host that does not exist publicly.
+
+        A real NXDOMAIN carries the SOA record of the enclosing zone that
+        does exist (spiderfoot.net. for intranet.spiderfoot.net). Quad9 makes
+        up its block answers: they carry no SOA record at all.
+
+        Args:
+            nxdomain (dns.resolver.NXDOMAIN): the exception resolve() raised
+
+        Returns:
+            bool: True unless a response proves the name really does not exist
+        """
+        responses = getattr(nxdomain, 'kwargs', {}).get('responses') or {}
+
+        for qname, msg in responses.items():
+            for rrset in msg.authority:
+                if rrset.rdtype == dns.rdatatype.SOA and rrset.name != qname:
+                    return False
+
+        return True
+
+    def query(self, qry, rdtype='A'):
+        """Look up a host on Quad9.
+
+        Args:
+            qry (str): host name
+            rdtype (str): record type to ask for
+
+        Returns:
+            bool: True if the host resolved, False if Quad9 blocked it
+            (a made-up NXDOMAIN answer), None if Quad9 could not be asked or
+            does not know the host (a real NXDOMAIN, e.g. for an internal name).
+        """
+        res = dns.resolver.Resolver(configure=False)
+        res.nameservers = ["9.9.9.9", "149.112.112.112"]
 
         try:
-            addrs = res.resolve(qry)
+            addrs = res.resolve(qry, rdtype)
             self.debug(f"Addresses returned: {addrs}")
-        except Exception:
-            self.debug(f"Unable to resolve {qry}")
+        except dns.resolver.NXDOMAIN as e:
+            if not self.isFilterResponse(e):
+                self.debug(f"{qry} does not exist in public DNS according to Quad9")
+                return None
+            self.debug(f"{qry} was blocked by Quad9")
             return False
+        except Exception as e:
+            self.debug(f"Unable to resolve {qry} using Quad9: {e}")
+            return None
 
         if addrs:
             return True
-        return False
+        return None
 
     def handleEvent(self, event):
         eventName = event.eventType
@@ -116,13 +157,16 @@ class sfp_quad9(SpiderFootPlugin):
 
         # Check that it resolves first, as it becomes a valid
         # malicious host only if NOT resolved by Quad9.
-        if not self.sf.resolveHost(eventData) and not self.sf.resolveHost6(eventData):
+        if self.sf.resolveHost(eventData):
+            rdtype = 'A'
+        elif self.sf.resolveHost6(eventData):
+            rdtype = 'AAAA'
+        else:
             return
 
-        found = self.query(eventData)
-
-        # Host was found, not blocked
-        if found:
+        # Only Quad9's made-up NXDOMAIN answer is a block; a timeout, or a
+        # host that resolves locally but not in public DNS, tells us nothing.
+        if self.query(eventData, rdtype) is not False:
             return
 
         evt = SpiderFootEvent(

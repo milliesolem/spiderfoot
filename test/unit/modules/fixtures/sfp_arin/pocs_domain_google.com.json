@@ -1,0 +1,39 @@
+{
+ "pocs": {
+  "@xmlns": {
+   "$": "http://www.arin.net/whoisrws/core/v1",
+   "ns2": "http://www.arin.net/whoisrws/rdns/v1",
+   "ns3": "http://www.arin.net/whoisrws/netref/v2",
+   "ns4": "http://www.arin.net/whoisrws/pft/v1"
+  },
+  "@copyrightNotice": "Copyright 1997-2026, American Registry for Internet Numbers, Ltd.",
+  "@inaccuracyReportUrl": "https://www.arin.net/resources/registry/whois/inaccuracy_reporting/",
+  "@termsOfUse": "https://www.arin.net/resources/registry/whois/tou/",
+  "limitExceeded": {
+   "@limit": "256",
+   "$": "false"
+  },
+  "pocRef": [
+   {
+    "@handle": "DOEJA-ARIN",
+    "@name": "Doe, Jane",
+    "$": "https://whois.arin.net/rest/poc/DOEJA-ARIN"
+   },
+   {
+    "@handle": "ZG39-ARIN",
+    "@name": "Google LLC",
+    "$": "https://whois.arin.net/rest/poc/ZG39-ARIN"
+   },
+   {
+    "@handle": "GCABU-ARIN",
+    "@name": "GC Abuse",
+    "$": "https://whois.arin.net/rest/poc/GCABU-ARIN"
+   },
+   {
+    "@handle": "EXAMP1-ARIN",
+    "@name": "Example, Inc.",
+    "$": "https://whois.arin.net/rest/poc/EXAMP1-ARIN"
+   }
+  ]
+ }
+}

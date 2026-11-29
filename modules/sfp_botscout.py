@@ -11,9 +11,8 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-import urllib.error
+import html
 import urllib.parse
-import urllib.request
 
 from spiderfoot import SpiderFootEvent, SpiderFootHelpers, SpiderFootPlugin
 
@@ -23,25 +22,25 @@ class sfp_botscout(SpiderFootPlugin):
     meta = {
         'name': "BotScout",
         'summary': "Searches BotScout.com's database of spam-bot IP addresses and e-mail addresses.",
-        'flags': ["apikey"],
+        'flags': ["apikey-optional"],
         'useCases': ["Passive", "Investigate"],
         'categories': ["Reputation Systems"],
         'dataSource': {
             'website': "https://botscout.com/",
             'model': "FREE_NOAUTH_LIMITED",
             'references': [
-                "http://botscout.com/api.htm",
-                "http://botscout.com/api_queries.htm",
-                "http://botscout.com/getkey.htm",
-                "http://botscout.com/corp_users.htm"
+                "https://botscout.com/api.htm",
+                "https://botscout.com/api_queries.htm",
+                "https://botscout.com/getkey.htm",
+                "https://botscout.com/corp_users.htm"
             ],
             'apiKeyInstructions': [
-                "Visit http://botscout.com/getkey.htm",
+                "Visit https://botscout.com/getkey.htm",
                 "Register a free account",
                 "The API key will be emailed to your account"
             ],
             'favIcon': "https://botscout.com/favicon.ico",
-            'logo': "http://botscout.com/image/bslogo.gif",
+            'logo': "https://botscout.com/image/bslogo.gif",
             'description': "BotScout helps prevent automated web scripts, known as \"bots\", "
             "from registering on forums, polluting databases, spreading spam, "
             "and abusing forms on web sites. We do this by tracking the names, IPs, "
@@ -63,6 +62,7 @@ class sfp_botscout(SpiderFootPlugin):
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
+        self.errorState = False
         self.results = self.tempStorage()
 
         for opt in list(userOpts.keys()):
@@ -123,7 +123,7 @@ class sfp_botscout(SpiderFootPlugin):
             return None
 
         if res['content'].startswith("! "):
-            self.error(f"Received error from BotScout: {res['content']}")
+            self.error(f"Received error from BotScout: {html.unescape(res['content'])}")
             self.errorState = True
             return None
 

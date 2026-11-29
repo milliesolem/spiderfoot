@@ -1,0 +1,120 @@
+{
+ "carrier": {
+  "name": null,
+  "mcc": null,
+  "mnc": null
+ },
+ "company": {
+  "domain": "google.com",
+  "name": "Google LLC",
+  "type": "isp"
+ },
+ "connection": {
+  "asn": 15169,
+  "domain": "google.com",
+  "is_anycast": true,
+  "organization": "Google LLC",
+  "route": "8.8.8.0/24",
+  "type": "hosting"
+ },
+ "currency": {
+  "code": "USD",
+  "name": "US Dollar",
+  "name_native": "US Dollar",
+  "plural": "US dollars",
+  "plural_native": "US dollars",
+  "symbol": "$",
+  "symbol_native": "$",
+  "format": {
+   "decimal_separator": ".",
+   "group_separator": ",",
+   "negative": {
+    "prefix": "-$",
+    "suffix": ""
+   },
+   "positive": {
+    "prefix": "$",
+    "suffix": ""
+   }
+  }
+ },
+ "hostname": null,
+ "ip": "8.8.8.8",
+ "location": {
+  "continent": {
+   "code": "NA",
+   "name": "North America"
+  },
+  "country": {
+   "area": 9629091,
+   "borders": [
+    "CA",
+    "MX"
+   ],
+   "calling_code": "1",
+   "capital": "Washington D.C.",
+   "code": "US",
+   "name": "United States",
+   "population": 341784857,
+   "population_density": 35.5,
+   "flag": {
+    "emoji": "🇺🇸"
+   },
+   "languages": [
+    {
+     "code": "en",
+     "name": "English",
+     "native": "English"
+    },
+    {
+     "code": "es",
+     "name": "Spanish",
+     "native": "español"
+    },
+    {
+     "code": "fr",
+     "name": "French",
+     "native": "français"
+    }
+   ],
+   "tld": ".us"
+  },
+  "region": {
+   "code": "US-CA",
+   "name": "California"
+  },
+  "city": "Mountain View",
+  "postal": "94043",
+  "latitude": 37.40552,
+  "longitude": -122.07746,
+  "language": {
+   "code": "en",
+   "name": "English",
+   "native": "English"
+  },
+  "in_eu": false
+ },
+ "security": {
+  "is_abuser": true,
+  "is_attacker": false,
+  "is_bogon": false,
+  "is_cloud_provider": true,
+  "is_proxy": false,
+  "is_relay": false,
+  "is_residential_proxy": false,
+  "is_tor": false,
+  "is_tor_exit": false,
+  "is_vpn": false,
+  "is_anonymous": false,
+  "is_threat": true
+ },
+ "time_zone": {
+  "id": "America/Los_Angeles",
+  "abbreviation": "PST",
+  "current_time": "2026-11-28T22:24:39-08:00",
+  "name": "Pacific Standard Time",
+  "offset": -28800,
+  "in_daylight_saving": false
+ },
+ "type": "IPv4"
+}

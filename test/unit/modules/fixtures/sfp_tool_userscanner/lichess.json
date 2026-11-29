@@ -1,0 +1,17 @@
+[
+  {
+    "status": "Found",
+    "reason": "",
+    "username": "lichess",
+    "site_name": "Lichess",
+    "category": "Gaming",
+    "url": "https://lichess.org/@/lichess",
+    "extra": {
+      "bio": "https://i.imgur.com/2HhZd2d.jpg",
+      "links": "www.youtube.com/channel/UCr6RfQga70yMM9-nuzAYTsA\r\ntwitch.tv/lichessdotorg\r\ndiscord.gg/lichess\r\nhttps://www.instagram.com/lichessdotorg/\r\nhttps://t.me/lichessdotorg",
+      "patron": "Yes",
+      "verified": "Yes"
+    },
+    "media": {}
+  }
+]

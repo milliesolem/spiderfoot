@@ -1,4 +1,3 @@
-import pytest
 import unittest
 
 from modules.sfp_c99 import sfp_c99
@@ -6,7 +5,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationC99(unittest.TestCase):
 
     @unittest.skip("todo")

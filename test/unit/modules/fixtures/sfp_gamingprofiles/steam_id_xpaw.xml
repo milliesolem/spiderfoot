@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?><profile>
+	<steamID64>76561197972494985</steamID64>
+	<steamID><![CDATA[xPaw]]></steamID>
+	<onlineState>offline</onlineState>
+	<stateMessage><![CDATA[Offline]]></stateMessage>
+	<privacyState>public</privacyState>
+	<visibilityState>3</visibilityState>
+	<avatarIcon><![CDATA[https://avatars.akamai.steamstatic.com/d1fa48a34fbc17b250850ef253f7eba1ce61e68d.jpg]]></avatarIcon>
+	<avatarMedium><![CDATA[https://avatars.akamai.steamstatic.com/d1fa48a34fbc17b250850ef253f7eba1ce61e68d_medium.jpg]]></avatarMedium>
+	<avatarFull><![CDATA[https://avatars.akamai.steamstatic.com/d1fa48a34fbc17b250850ef253f7eba1ce61e68d_full.jpg]]></avatarFull>
+	<vacBanned>0</vacBanned>
+	<tradeBanState>None</tradeBanState>
+	<isLimitedAccount>0</isLimitedAccount>
+	<customURL><![CDATA[xPaw]]></customURL>
+	<memberSince>December 27, 2004</memberSince>
+	<steamRating></steamRating>
+	<hoursPlayed2Wk>0.0</hoursPlayed2Wk>
+	<headline><![CDATA[]]></headline>
+	<location><![CDATA[]]></location>
+	<realname><![CDATA[]]></realname>
+	<summary><![CDATA[<img src="https://community.akamai.steamstatic.com/economy/emoticon/winter2019sadyul" alt=":winter2019sadyul:" class="emoticon">  <a class="bb_link" href="https://steamcommunity.com/linkfilter/?u=https%3A%2F%2Fxpaw.me" target="_blank" rel=" noopener" >https://xpaw.me</a> ]]></summary>
+
+
+	<groups>
+		<group isPrimary="1">
+			<groupID64>103582791434298690</groupID64>
+			<groupName><![CDATA[SteamDB]]></groupName>
+			<groupURL><![CDATA[SteamDB]]></groupURL>
+			<headline><![CDATA[SteamDB — a database of everything on Steam]]></headline>
+			<summary><![CDATA[This third-party website gives you better insight into the Steam platform and everything in its database.<br><br>Check out <a class="bb_link" href="https://steamcommunity.com/linkfilter/?u=https%3A%2F%2Fsteamdb.info%2Ffaq%2F" target="_blank" rel=" noopener" >our FAQ</a><span class="bb_link_host">[steamdb.info]</span> if you have any questions about SteamDB.<br><br><a class="bb_link" href="https://steamcommunity.com/linkfilter/?u=https%3A%2F%2Fsteamdb.info" target="_blank" rel=" noopener" >https://steamdb.info</a>]]></summary>
+			<avatarIcon><![CDATA[https://avatars.akamai.steamstatic.com/17f0a168bf8ad6acc98f69dcd0a1c28aea95b726.jpg]]></avatarIcon>
+			<avatarMedium><![CDATA[https://avatars.akamai.steamstatic.com/17f0a168bf8ad6acc98f69dcd0a1c28aea95b726_medium.jpg]]></avatarMedium>
+			<avatarFull><![CDATA[https://avatars.akamai.steamstatic.com/17f0a168bf8ad6acc98f69dcd0a1c28aea95b726_full.jpg]]></avatarFull>
+			<memberCount>253990</memberCount>
+			<membersInChat>11992</membersInChat>
+			<membersInGame>6956</membersInGame>
+			<membersOnline>37948</membersOnline>
+		</group>
+		<group isPrimary="0">
+			<groupID64>103582791430626789</groupID64>
+			<groupName><![CDATA[mY.RuN ~ Community ~ Public]]></groupName>
+			<groupURL><![CDATA[my-run]]></groupURL>
+			<headline><![CDATA[]]></headline>
+			<summary><![CDATA[No information given.]]></summary>
+			<avatarIcon><![CDATA[https://avatars.akamai.steamstatic.com/e646f81d4a8908d9d49ca2c1d1858cc8128730a9.jpg]]></avatarIcon>
+			<avatarMedium><![CDATA[https://avatars.akamai.steamstatic.com/e646f81d4a8908d9d49ca2c1d1858cc8128730a9_medium.jpg]]></avatarMedium>
+			<avatarFull><![CDATA[https://avatars.akamai.steamstatic.com/e646f81d4a8908d9d49ca2c1d1858cc8128730a9_full.jpg]]></avatarFull>
+			<memberCount>105664</memberCount>
+			<membersInChat>491</membersInChat>
+			<membersInGame>472</membersInGame>
+			<membersOnline>5841</membersOnline>
+		</group>
+		<group isPrimary="0">
+			<groupID64>103582791430910657</groupID64>
+			<groupName><![CDATA[maGicalwinhacks]]></groupName>
+			<groupURL><![CDATA[maGicalwinhacks]]></groupURL>
+			<headline><![CDATA[]]></headline>
+			<summary><![CDATA[No information given.]]></summary>
+			<avatarIcon><![CDATA[https://avatars.akamai.steamstatic.com/8a85cbbe3ab083bd405aea392476a5c3618968db.jpg]]></avatarIcon>
+			<avatarMedium><![CDATA[https://avatars.akamai.steamstatic.com/8a85cbbe3ab083bd405aea392476a5c3618968db_medium.jpg]]></avatarMedium>
+			<avatarFull><![CDATA[https://avatars.akamai.steamstatic.com/8a85cbbe3ab083bd405aea392476a5c3618968db_full.jpg]]></avatarFull>
+			<memberCount>55</memberCount>
+			<membersInChat>7</membersInChat>
+			<membersInGame>0</membersInGame>
+			<membersOnline>9</membersOnline>
+		</group>
+			<group isPrimary="0">
+				<groupID64>103582791433666425</groupID64>
+			</group>
+					<group isPrimary="0">
+				<groupID64>103582791433918461</groupID64>
+			</group>
+					<group isPrimary="0">
+				<groupID64>103582791464665339</groupID64>
+			</group>
+			</groups>
+</profile>

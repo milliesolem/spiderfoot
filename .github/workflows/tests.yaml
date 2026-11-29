@@ -2,38 +2,180 @@ name: Tests
 
 on:
   push:
-    branches: master
+    branches: [master]
   pull_request:
-    branches: master
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.10"
+  PYTHON_VERSION: "3.12"
 
 jobs:
-  build:
-
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        python-version: ["3.7", "3.8", "3.9", "3.10"]
-        os: [ubuntu-latest, macos-latest]
-
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v2
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v2
+      - uses: actions/checkout@v7
         with:
-          python-version: ${{ matrix.python-version }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+
       - name: Install dependencies
+        run: uv sync --locked
+
+      # Blocking: syntax errors and everything pyflakes reports (undefined
+      # names, unused imports and variables, redefinitions).
+      - name: flake8 errors (blocking)
+        run: uv run flake8 . --select=E9,F --count --show-source --statistics
+
+      # Advisory until the backlog in test/README.md is cleared: the full
+      # setup.cfg rule set (pycodestyle, bugbear, darglint, bandit, ...).
+      - name: flake8 full rule set (advisory)
+        continue-on-error: true
         run: |
-          python -m pip install --upgrade pip
-          pip install flake8 pytest
-          pip install -r test/requirements.txt
-      - name: Lint with flake8
+          status=0
+          uv run flake8 . --count --statistics --tee --output-file=flake8.txt || status=$?
+          {
+            echo "## flake8 (full rule set, advisory)"
+            echo
+            echo "| Violations | File |"
+            echo "|---:|---|"
+            grep -E '^\./' flake8.txt | cut -d: -f1 | sort | uniq -c | sort -rn | head -n 50 |
+              awk '{printf "| %s | `%s` |\n", $1, $2}'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      # Every key a live test reads must be mapped in live-sources.yaml,
+      # or that check silently skips in the scheduled run. Every other SF_*
+      # setting a live test reads must be mapped too, or be one of the
+      # settings deliberately left to their defaults in CI (UNMAPPED).
+      - name: Live-source secrets and settings are mapped
         run: |
-          # stop the build if there are Python Flake8 violations
-          flake8 . --count --show-source --statistics
-      - name: Test with pytest
-        run: |
-          python -m pytest -n auto --dist loadfile --ignore=test/integration/modules/ --durations=5 --cov-report term --cov=. .
-      - uses: codecov/codecov-action@v1
+          uv run python - <<'PY'
+          import fnmatch
+          import pathlib
+          import re
+          import sys
+
+          import yaml
+
+          # SF_* settings a live test may read without live-sources.yaml
+          # providing them (test/README.md, "In CI"):
+          UNMAPPED = {
+              'SF_LIVE': 'set by the workflow step itself',
+              'SF_TOOL_*': 'paths of external tools, not installed in CI',
+              'SF_GHUNT_*': "GHunt's profile directory and test address, for the GHunt check that skips in CI",
+              'SF_FORUM_*': ('forum sessions: SF_FORUM_COOKIES is written by the step from FORUM_COOKIES_TXT; '
+                             'SF_FORUM_DELAY and SF_FORUM_KNOWN_<KEY> keep their defaults'),
+          }
+
+          # os.environ.get('SF_X'), os.environ['SF_X'], .pop/.setdefault, os.getenv('SF_X'),
+          # 'SF_X' in os.environ; an f-string or a concatenation reads every name with that prefix.
+          READ = re.compile(r"(?:environ(?:\.get\(|\[|\.pop\(|\.setdefault\()|getenv\()\s*[rRbBuUfF]{0,2}['\"]"
+                            r"(SF_[A-Za-z0-9_]*)(\{|['\"]\s*\+|['\"])")
+          MEMBER = re.compile(r"['\"](SF_[A-Za-z0-9_]+)['\"]\s+(?:not\s+)?in\s+os\.environ")
+          LIVE_KEY = re.compile(r"live_key\(\s*['\"]([A-Za-z0-9_]+)['\"]")
+
+          keys, settings = {}, {}
+          for path in sorted(pathlib.Path('test/live').glob('*.py')):
+              src = path.read_text(encoding='utf-8')
+              for n in LIVE_KEY.findall(src):
+                  keys.setdefault('SF_KEY_' + n.upper(), path.name)
+              reads = [(name, end != "'" and end != '"') for name, end in READ.findall(src)]
+              reads += [(name, False) for name in MEMBER.findall(src)]
+              for name, prefix in reads:
+                  if name == 'SF_KEY_' and prefix and path.name == 'conftest.py':
+                      continue  # live_key() itself (f'SF_KEY_{name}'): its names are collected above
+                  if name.startswith('SF_KEY_') and not prefix:
+                      keys.setdefault(name, path.name)
+                  else:
+                      settings.setdefault(name + ('*' if prefix else ''), path.name)
+
+          workflow = yaml.safe_load(pathlib.Path('.github/workflows/live-sources.yaml').read_text(encoding='utf-8'))
+          mapped = set()
+          for step in workflow['jobs']['live']['steps']:
+              mapped |= set((step.get('env') or {}).keys())
+
+          def allowed(read):
+              # A prefix read ('SF_FORUM_KNOWN_*') is allowed when an UNMAPPED pattern covers the prefix.
+              return any(fnmatch.fnmatchcase(read.rstrip('*'), p) for p in UNMAPPED)
+
+          dollar = '$'  # a literal dollar-brace pair here would be read as an Actions expression
+          missing_keys = sorted(set(keys) - mapped)
+          for name in missing_keys:
+              print(f"::error file=.github/workflows/live-sources.yaml::{name} (read by test/live/{keys[name]}) "
+                    f"is not mapped; add '{name}: {dollar}{{{{ secrets.{name} }}}}' and list it in test/README.md")
+          unknown = sorted(r for r in settings if r not in mapped and not allowed(r))
+          for read in unknown:
+              if read.endswith('*'):
+                  how = ("read names by their full spelling (live_key() for an SF_KEY_ name) so that each can be "
+                         "mapped, or add the prefix to UNMAPPED if CI should use the defaults")
+              else:
+                  how = (f"map it ('{read}: {dollar}{{{{ vars.{read} }}}}' for a setting that is not secret, "
+                         f"secrets.{read} otherwise) and list it in test/README.md, or add it to UNMAPPED if CI "
+                         f"should use its default")
+              print(f"::error file=test/live/{settings[read]}::{read} is read by test/live/{settings[read]} but is "
+                    f"neither mapped in live-sources.yaml nor in UNMAPPED in tests.yaml; {how}")
+          print(f'{len(keys)} live-test keys, {len(missing_keys)} unmapped; '
+                f'{len(settings)} other SF_* settings ({", ".join(sorted(settings))}), {len(unknown)} unknown')
+          sys.exit(1 if missing_keys or unknown else 0)
+          PY
+
+  tests:
+    name: Unit and integration tests (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
         with:
-          fail_ci_if_error: false
-          verbose: true
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      # Offline layers only: module integration tests and live checks talk
+      # to third-party services (see live-sources.yaml). SF_OFFLINE=1 makes
+      # test/conftest.py fail any test that connects to, or looks up, a
+      # host beyond loopback, so these layers cannot quietly start needing
+      # the internet (test/README.md, "Offline guard"). GitHub's runners do
+      # not allow network namespaces, so this is enforced in-process.
+      - name: pytest
+        env:
+          SF_OFFLINE: "1"
+        run: >-
+          uv run pytest -n auto --dist loadfile
+          test/unit test/integration
+          --ignore=test/integration/modules --ignore=test/live
+          --durations=10 --junitxml=test-results.xml
+          --cov --cov-report=term --cov-report=xml
+
+      - name: Upload test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: |
+            test-results.xml
+            coverage.xml
+          if-no-files-found: warn
+          retention-days: 14

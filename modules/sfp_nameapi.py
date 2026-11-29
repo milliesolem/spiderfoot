@@ -12,6 +12,7 @@
 # -------------------------------------------------------------------------------
 
 import json
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -28,7 +29,8 @@ class sfp_nameapi(SpiderFootPlugin):
             'website': "https://www.nameapi.org/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://www.nameapi.org/en/developer/manuals/rest-web-services/53/web-services/disposable-email-address-detector/"
+                "https://www.nameapi.org/en/developer/manuals/rest-web-services/53/web-services/disposable-email-address-detector/",
+                "https://api.nameapi.org/rest/swagger-ui/"
             ],
             'apiKeyInstructions': [
                 "Visit https://nameapi.org",
@@ -59,6 +61,7 @@ class sfp_nameapi(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -74,23 +77,44 @@ class sfp_nameapi(SpiderFootPlugin):
             "RAW_RIR_DATA"
         ]
 
+    # https://www.nameapi.org/en/developer/manuals/rest-web-services/53/web-services/disposable-email-address-detector/
     def queryEmailAddr(self, qry):
+        params = urllib.parse.urlencode({
+            'apiKey': self.opts['api_key'],
+            'emailAddress': qry
+        })
+
         res = self.sf.fetchUrl(
-            f"http://api.nameapi.org/rest/v5.3/email/disposableemailaddressdetector?apiKey={self.opts['api_key']}&emailAddress={qry}",
+            f"https://api.nameapi.org/rest/v5.3/email/disposableemailaddressdetector?{params}",
             timeout=self.opts['_fetchtimeout'],
             useragent="SpiderFoot"
         )
 
-        if res['content'] is None:
+        if not res or res['content'] is None:
             self.info(f"No NameAPI info found for {qry}")
             return None
 
         try:
-            return json.loads(res['content'])
+            data = json.loads(res['content'])
         except Exception as e:
             self.error(f"Error processing JSON response from NameAPI: {e}")
+            return None
 
-        return None
+        if not isinstance(data, dict):
+            return None
+
+        if res['code'] != '200':
+            # Faults look like {"faultCause":"AccessDenied","message":"No such account: ...",
+            # "applicationErrorCode":"1201","httpStatusCode":401,...}
+            message = data.get('message', '')
+            if res['code'] in ['401', '403', '429'] or 'api-key' in message.lower():
+                self.error(f"NameAPI rejected the API key or quota: {message}")
+                self.errorState = True
+            else:
+                self.debug(f"NameAPI could not check {qry}: {message}")
+            return None
+
+        return data
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -108,6 +132,10 @@ class sfp_nameapi(SpiderFootPlugin):
                 f"You enabled {self.__class__.__name__} but did not set an API key!"
             )
             self.errorState = True
+            return
+
+        if eventData in self.results:
+            self.debug(f"Skipping {eventData}, already checked.")
             return
 
         self.results[eventData] = True

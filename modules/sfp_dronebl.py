@@ -30,6 +30,7 @@ class sfp_dronebl(SpiderFootPlugin):
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
                 "https://dronebl.org/docs/howtouse",
+                "https://dronebl.org/classes",
                 "https://dronebl.org/rpckey_signup",
                 "https://dronebl.org/docs/rpc2"
             ],
@@ -59,7 +60,11 @@ class sfp_dronebl(SpiderFootPlugin):
 
     results = None
 
+    # Return codes are the DroneBL threat classes, https://dronebl.org/classes
+    # 127.0.0.1 is the "Testing class" returned for the 127.0.0.2 test point.
     checks = {
+        "127.0.0.1": "dronebl.org - Testing class",
+        "127.0.0.2": "dronebl.org - Sample data used for heuristical analysis",
         "127.0.0.3": "dronebl.org - IRC Drone",
         "127.0.0.5": "dronebl.org - Bottler",
         "127.0.0.6": "dronebl.org - Unknown spambot or drone",
@@ -209,6 +214,10 @@ class sfp_dronebl(SpiderFootPlugin):
                     if not result.endswith('.dnsbl.dronebl.org'):
                         # This is an error. The "checks" dict may need to be updated.
                         self.error(f"DroneBL resolved address {addr} to unknown IP address {result} not found in DroneBL list.")
+                    continue
+
+                if k == "127.0.0.1":
+                    self.debug(f"DroneBL returned the testing class for {addr}, ignoring")
                     continue
 
                 evt = SpiderFootEvent(blacklist_type, f"{self.checks[k]} [{addr}]", self.__name__, event)

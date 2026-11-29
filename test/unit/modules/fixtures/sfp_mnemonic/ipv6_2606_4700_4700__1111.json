@@ -1,0 +1,43 @@
+{
+ "responseCode": 200,
+ "limit": 2,
+ "offset": 0,
+ "count": 397,
+ "metaData": {},
+ "messages": [],
+ "data": [
+  {
+   "createdTimestamp": 1534809865217,
+   "lastUpdatedTimestamp": 1795899618983,
+   "times": 44818,
+   "tlp": "white",
+   "query": "one.one.one.one",
+   "answer": "2606:4700:4700::1111",
+   "minTtl": 4,
+   "maxTtl": 86400,
+   "customer": null,
+   "flags": [],
+   "lastSeenTimestamp": 1795899520786,
+   "firstSeenTimestamp": 1534809758479,
+   "rrclass": "in",
+   "rrtype": "aaaa"
+  },
+  {
+   "createdTimestamp": 1523217369258,
+   "lastUpdatedTimestamp": 1795886172682,
+   "times": 20837,
+   "tlp": "white",
+   "query": "1dot1dot1dot1.cloudflare-dns.com",
+   "answer": "2606:4700:4700::1111",
+   "minTtl": 30,
+   "maxTtl": 300,
+   "customer": null,
+   "flags": [],
+   "lastSeenTimestamp": 1795886128180,
+   "firstSeenTimestamp": 1523217285710,
+   "rrclass": "in",
+   "rrtype": "aaaa"
+  }
+ ],
+ "size": 2
+}

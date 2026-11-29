@@ -1,0 +1,8 @@
+[
+         {
+              "id"           : "scanProblem",
+              "ip"           : "www.example.com/93.184.215.14",
+              "port"         : "443",
+              "severity"     : "FATAL",
+              "finding"      : "Can't connect to '93.184.215.14:443' Make sure a firewall is not between you and your scanning target!"
+          }

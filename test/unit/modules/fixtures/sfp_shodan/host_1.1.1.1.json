@@ -1,0 +1,102 @@
+{
+ "city": "Brisbane",
+ "region_code": "QLD",
+ "os": null,
+ "tags": [
+  "pqc"
+ ],
+ "ip": 16843009,
+ "isp": "Cloudflare, Inc.",
+ "area_code": null,
+ "longitude": 153.0175,
+ "last_update": "2026-11-29T04:19:00.781381",
+ "ports": [
+  53,
+  161,
+  443
+ ],
+ "latitude": -27.48159,
+ "country_code": "AU",
+ "country_name": "Australia",
+ "org": "APNIC Research and Development",
+ "asn": "AS13335",
+ "ip_str": "1.1.1.1",
+ "hostnames": [
+  "one.one.one.one"
+ ],
+ "domains": [
+  "one.one"
+ ],
+ "data": [
+  {
+   "port": 53,
+   "transport": "tcp",
+   "asn": "AS13335",
+   "ip_str": "1.1.1.1",
+   "org": "APNIC Research and Development",
+   "isp": "Cloudflare, Inc.",
+   "timestamp": "2026-11-29T02:29:10.739616",
+   "hostnames": [
+    "one.one.one.one"
+   ],
+   "domains": [
+    "one.one"
+   ],
+   "os": null,
+   "data": "\nRecursion: enabled\nResolver ID: sjc05"
+  },
+  {
+   "port": 53,
+   "transport": "udp",
+   "asn": "AS13335",
+   "ip_str": "1.1.1.1",
+   "org": "APNIC Research and Development",
+   "isp": "Cloudflare, Inc.",
+   "timestamp": "2026-11-29T04:18:42.830385",
+   "hostnames": [
+    "one.one.one.one"
+   ],
+   "domains": [
+    "one.one"
+   ],
+   "os": null,
+   "data": "\nRecursion: enabled\nResolver ID: cgk02"
+  },
+  {
+   "port": 161,
+   "transport": "udp",
+   "product": "ciscoSystems",
+   "asn": "AS13335",
+   "ip_str": "1.1.1.1",
+   "org": "APNIC Research and Development",
+   "isp": "Cloudflare, Inc.",
+   "timestamp": "2026-11-18T03:48:44.452526",
+   "hostnames": [
+    "one.one.one.one"
+   ],
+   "domains": [
+    "one.one"
+   ],
+   "os": null,
+   "data": "SNMP:\n  Versions:\n    3\n  Engineid Format: mac\n  Engine Boots: 16\n  Engineid Data: 00:11:21:ba:87:20\n  Enterprise: 9\n  Engine Time: 3383 days, 6:23:47\n  Enterprise Name: ciscoSystems"
+  },
+  {
+   "port": 443,
+   "transport": "tcp",
+   "product": "CloudFlare",
+   "asn": "AS13335",
+   "ip_str": "1.1.1.1",
+   "org": "APNIC Research and Development",
+   "isp": "Cloudflare, Inc.",
+   "timestamp": "2026-11-29T04:19:00.781381",
+   "hostnames": [
+    "one.one.one.one"
+   ],
+   "domains": [
+    "one.one"
+   ],
+   "os": null,
+   "data": "HTTP/1.1 403 Forbidden\r\nServer: cloudflare\r\nDate: Sun, 29 Nov 2026 04:19:00 GMT\r\nContent-Type: text/html\r\nContent-Length: 553\r\nConnection: keep-alive\r\nCF-RAY: a61ecfc9eb60c8de-SJC"
+  }
+ ]
+}

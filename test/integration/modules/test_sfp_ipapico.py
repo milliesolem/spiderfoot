@@ -1,4 +1,3 @@
-import pytest
 import unittest
 
 from modules.sfp_ipapico import sfp_ipapico
@@ -6,7 +5,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationIpapico(unittest.TestCase):
 
     @unittest.skip("todo")

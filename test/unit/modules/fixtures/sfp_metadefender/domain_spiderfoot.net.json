@@ -1,0 +1,12 @@
+{
+  "address": "spiderfoot.net",
+  "lookup_results": {
+    "start_time": "2026-11-29T10:00:00.000Z",
+    "detected_by": 1,
+    "sources": [
+      {"provider": "webroot.com", "assessment": "trustworthy", "category": "Computer and Internet Security", "detect_time": "", "update_time": "2026-11-28T16:25:30.772Z", "status": 0},
+      {"provider": "openphish.com", "assessment": "phishing", "detect_time": "2026-11-27T08:00:00.000Z", "update_time": "2026-11-27T08:00:00.000Z", "status": 1},
+      {"provider": "isc.sans.edu", "assessment": "", "detect_time": "", "update_time": "2026-11-29T10:00:00.000Z", "status": 5}
+    ]
+  }
+}

@@ -13,6 +13,7 @@
 
 import datetime
 import json
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -29,8 +30,8 @@ class sfp_archiveorg(SpiderFootPlugin):
             'website': "https://archive.org/",
             'model': "FREE_NOAUTH_UNLIMITED",
             'references': [
-                "https://archive.org/projects/",
-                "https://archive.org/services/docs/api/"
+                "https://archive.org/help/wayback_api.php",
+                "https://archive.org/developers/"
             ],
             'favIcon': "https://archive.org/images/glogo.jpg",
             'logo': "https://archive.org/images/glogo.jpg",
@@ -149,13 +150,26 @@ class sfp_archiveorg(SpiderFootPlugin):
 
             maxDate = newDate.strftime("%Y%m%d")
 
-            url = "https://archive.org/wayback/available?url=" + eventData + \
-                  "&timestamp=" + maxDate
+            # The URL being looked up carries its own query string, so it must be encoded
+            params = urllib.parse.urlencode({
+                'url': eventData,
+                'timestamp': maxDate
+            })
+            url = f"https://archive.org/wayback/available?{params}"
             res = self.sf.fetchUrl(url, timeout=self.opts['_fetchtimeout'],
                                    useragent=self.opts['_useragent'])
 
+            if res['code'] == '429':
+                self.error("You are being rate-limited by Archive.org")
+                self.errorState = True
+                return
+
             if res['content'] is None:
                 self.error(f"Unable to fetch {url}")
+                continue
+
+            if res['code'] != '200':
+                self.error(f"Unexpected HTTP response code {res['code']} from Archive.org")
                 continue
 
             try:
@@ -164,15 +178,21 @@ class sfp_archiveorg(SpiderFootPlugin):
                 self.debug(f"Error processing JSON response from Archive.org: {e}")
                 ret = None
 
-            if not ret:
+            if not ret or not isinstance(ret, dict):
                 self.debug(f"Empty response from archive.org for {eventData}")
                 continue
 
-            if len(ret['archived_snapshots']) < 1:
+            # {"archived_snapshots": {}} when nothing is archived
+            closest = (ret.get('archived_snapshots') or {}).get('closest')
+            if not isinstance(closest, dict) or not closest.get('url'):
                 self.debug("No archived snapshots for " + eventData)
                 continue
 
-            wbmlink = ret['archived_snapshots']['closest']['url']
+            if closest.get('available') is False:
+                self.debug(f"Archived snapshot for {eventData} is not currently accessible")
+                continue
+
+            wbmlink = closest['url']
             if wbmlink in self.foundDates:
                 self.debug("Snapshot already fetched.")
                 continue

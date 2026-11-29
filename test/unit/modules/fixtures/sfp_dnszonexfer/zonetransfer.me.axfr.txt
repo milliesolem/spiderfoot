@@ -1,0 +1,62 @@
+id 14492
+opcode QUERY
+rcode NOERROR
+flags QR AA
+;QUESTION
+@ IN AXFR
+;ANSWER
+@ 7200 IN SOA nsztm1.digi.ninja. robin.digi.ninja. 2019100801 172800 900 1209600 3600
+@ 7200 IN DNSKEY 256 3 7 AwEAAapoL+InQBYx2oi3dI424+dEDFgn VW0cOINfCY3jLrngZxBsEur8ByhMOQsx oIOYu/7b3c8tj2BwlQquqxZe79QHSW78 fK7D+bP/8AosnBG5K5gJXEvphEtJ9x8/ X0Y971XaW9lLmtJ6h4AXsrbgTr2g9KOi PSIbvDPMW8qLMaQkTm89hvPc+NuzrOEO PNhoXs/iPM+SQzrvTBfr6y0w2yPtYYdW I1kN76OQBxh0xjIdlyT0QKiohKq2bybP ROJO7K3NlDc8oaOZoXH5/RfLDQzxzXyY SV8fLwimUeulo7YA11I/AHQ7DsUsFu2S 2vxGCyR8nmx9gYbN4sBvTF2i5eM=
+@ 301 IN TXT "google-site-verification=tyP28J7JAUHA9fw2sHXMgcCC0I6XBmmoVi04VlMewxA"
+@ 7200 IN MX 0 ASPMX.L.GOOGLE.COM.
+@ 7200 IN MX 10 ALT1.ASPMX.L.GOOGLE.COM.
+@ 7200 IN MX 10 ALT2.ASPMX.L.GOOGLE.COM.
+@ 7200 IN MX 20 ASPMX2.GOOGLEMAIL.COM.
+@ 7200 IN MX 20 ASPMX3.GOOGLEMAIL.COM.
+@ 7200 IN MX 20 ASPMX4.GOOGLEMAIL.COM.
+@ 7200 IN MX 20 ASPMX5.GOOGLEMAIL.COM.
+@ 7200 IN A 167.172.5.31
+@ 7200 IN NS nsztm1.digi.ninja.
+@ 7200 IN NS nsztm2.digi.ninja.
+@ 7200 IN CERT PKIX 0 0 MIIDvTCCAqUCFHh5BGzOrlYrXo5h90ip m0aDUEz9MA0GCSqGSIb3DQEBCwUAMIGa MQswCQYDVQQGEwJHQjEYMBYGA1UECAwP U291dGggWW9ya3NoaXJlMRIwEAYDVQQH DAlTaGVmZmllbGQxEjAQBgNVBAoMCURp Z2luaW5qYTEQMA4GA1UECwwHSGFja2lu ZzEYMBYGA1UEAwwPem9uZXRyYW5zZmVy Lm1lMR0wGwYJKoZIhvcNAQkBFg56dG1A ZGlnaS5uaW5qYTAeFw0yNTA3MDIxMzU1 MTNaFw0yNjA3MDIxMzU1MTNaMIGaMQsw CQYDVQQGEwJHQjEYMBYGA1UECAwPU291 dGggWW9ya3NoaXJlMRIwEAYDVQQHDAlT aGVmZmllbGQxEjAQBgNVBAoMCURpZ2lu aW5qYTEQMA4GA1UECwwHSGFja2luZzEY MBYGA1UEAwwPem9uZXRyYW5zZmVyLm1l MR0wGwYJKoZIhvcNAQkBFg56dG1AZGln aS5uaW5qYTCCASIwDQYJKoZIhvcNAQEB BQADggEPADCCAQoCggEBALzYVM9WlBqO KU1lmnKJkKdIEZOhkscHQktEJORXCism SWV3FfbsLw7D3sfCc0h9ecZglsYvFUmE M0I0noYtuHPAlF2+FotVuoFrYuMYrEQo Zs4kuORIEx8pwHMZQUSM6KwVVLIB/FE9 56GfovgxGxWs33QaTKATAVChD9KTLf6w Vh/eC+0GI6mbvGvjqZFmmV/SYmmkdqEB WB7q3+SByfVrUohCA2GO30dwk6vUBtIj +J+i4SzKzLXIvFEfbCirMPQvdflgwPbj wp+cWG7oUBvfQZfZbaTp+9+V8FoBl0f8 fGj/Mae1n0rSV5hnuXot8d3PAoAWQtW3 HJUv1nEboAMCAwEAATANBgkqhkiG9w0B AQsFAAOCAQEAXop6ftpV2/r7tkXqFCsM wub7ZBd12U14nsBon+X7K5Nr6obrVAtn WO+XwD8x2UgvYIQBuRLK9LOX6VYoiWMV rItIN8KRSsin5eJe4tzewsNGrVtkVbbK ULViCeBtDgmImk8rkZeWU1uNOsq0t/wd 3GUZe2CM9DpKVhPFhc9Uq3pYbAsidYlp SApuuj8ka3L+VruzJVwveyKTUkWAsN1i Sv7BGgEF0039WW3IEv1ZP81cAdWFy1fx +tuteM6Iz5xkx1tp0/eLtb39cnKFQnrs 8itDG2j3yBc3CClYmw4NNU2nODN4COt7 uzXBez6iIFSNqQjVyFyomtPn4ae0cYRH Ew==
+@ 300 IN HINFO "Casio fx-700G" "Windows XP"
+_acme-challenge 301 IN TXT "6Oa05hbUJ9xSsvYy7pApQvwCUSSGgxvrbdizjePEsZI"
+_sip._tcp 14000 IN SRV 0 0 5060 www
+31.5.172.167.IN-ADDR.ARPA 7200 IN PTR www
+asfdbauthdns 7900 IN AFSDB 1 asfdbbox
+asfdbbox 7200 IN A 127.0.0.1
+asfdbvolume 7800 IN AFSDB 1 asfdbbox
+canberra-office 7200 IN A 202.14.81.230
+cmdexec 300 IN TXT "; ls"
+contact 2592000 IN TXT "Remember to call or email Pippa on +44 123 4567890 or pippa@zonetransfer.me when making DNS changes"
+dc-office 7200 IN A 143.228.181.132
+deadbeef 7201 IN AAAA dead:beaf::
+dr 300 IN LOC 53 20 56.558 N 1 38 33.526 W 0.00m
+DZC 7200 IN TXT "AbCdEfG"
+email 2222 IN NAPTR 1 1 "P" "E2U+email" "" email.zonetransfer.me
+email 7200 IN A 74.125.206.26
+fwd 200 IN TXT "forward-domain=https://digi.ninja/projects/zonetransferme"
+Hello 7200 IN TXT "Hi to Josh and all his class"
+home 7200 IN A 127.0.0.1
+Info 7200 IN TXT "ZoneTransfer.me service provided by Robin Wood - robin@digi.ninja. See http://digi.ninja/projects/zonetransferme for more information."
+internal 300 IN NS intns1
+internal 300 IN NS intns2
+intns1 300 IN A 81.4.108.41
+intns2 300 IN A 5.196.105.10
+office 7200 IN A 4.23.39.254
+ipv6actnow.org 7200 IN AAAA 2001:67c:2e8:11::c100:1332
+owa 7200 IN A 207.46.197.32
+robinwood 302 IN TXT "Robin Wood"
+rp 321 IN RP robin robinwood
+sip 3333 IN NAPTR 2 3 "P" "E2U+sip" "!^.*$!sip:customer-service@zonetransfer.me!" .
+sqli 300 IN TXT "' or 1=1 --"
+sshock 7200 IN TXT "() { :]}; echo ShellShocked"
+staging 7200 IN CNAME www.sydneyoperahouse.com.
+alltcpportsopen.firewall.test 301 IN A 127.0.0.1
+testing 301 IN CNAME www
+vpn 4000 IN A 174.36.59.154
+www 7200 IN A 167.172.5.31
+xss 300 IN TXT "'><script>alert('Boo')</script>"
+@ 7200 IN SOA nsztm1.digi.ninja. robin.digi.ninja. 2019100801 172800 900 1209600 3600
+;AUTHORITY
+;ADDITIONAL

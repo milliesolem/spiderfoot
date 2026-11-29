@@ -1,0 +1,53 @@
+{
+ "passive_dns": [
+  {
+   "address": "93.184.215.14",
+   "first": "2026-08-22T23:21:30",
+   "last": "2026-08-22T23:21:30",
+   "hostname": "tracko.nl",
+   "record_type": "A",
+   "indicator_link": "/indicator/domain/tracko.nl",
+   "flag_url": "assets/images/flags/us.png",
+   "flag_title": "United States",
+   "asset_type": "domain",
+   "asn": "AS15133 verizon"
+  },
+  {
+   "address": "93.184.215.14",
+   "first": "2025-08-17T21:24:49",
+   "last": "2026-10-11T19:21:50",
+   "hostname": "slim01.jp",
+   "record_type": "A",
+   "indicator_link": "/indicator/domain/slim01.jp",
+   "flag_url": "assets/images/flags/us.png",
+   "flag_title": "United States",
+   "asset_type": "domain",
+   "asn": "AS15133 verizon"
+  },
+  {
+   "address": "93.184.215.14",
+   "first": "2025-08-05T12:36:50",
+   "last": "2026-09-13T08:28:13",
+   "hostname": "dango.ge",
+   "record_type": "A",
+   "indicator_link": "/indicator/domain/dango.ge",
+   "flag_url": "assets/images/flags/us.png",
+   "flag_title": "United States",
+   "asset_type": "domain",
+   "asn": "AS15133 verizon"
+  },
+  {
+   "address": "93.184.215.14",
+   "first": "2025-07-23T03:16:21",
+   "last": "2026-07-02T01:24:06",
+   "hostname": "intraderu.co",
+   "record_type": "A",
+   "indicator_link": "/indicator/domain/intraderu.co",
+   "flag_url": "assets/images/flags/us.png",
+   "flag_title": "United States",
+   "asset_type": "domain",
+   "asn": "AS15133 verizon"
+  }
+ ],
+ "count": 4
+}

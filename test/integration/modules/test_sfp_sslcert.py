@@ -1,4 +1,3 @@
-import pytest
 import unittest
 
 from modules.sfp_sslcert import sfp_sslcert
@@ -6,7 +5,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationSslCert(unittest.TestCase):
 
     @unittest.skip("todo")

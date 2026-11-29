@@ -1,0 +1,56 @@
+{
+  "Relationships": [
+    {
+      "Domain": "example.com",
+      "Identifiers": [
+        {
+          "Value": "GTM-ABC123",
+          "Type": "GTM",
+          "First": 1609459200000,
+          "Last": 1735689600000,
+          "Matches": [
+            {
+              "Domain": "related-example.com",
+              "First": 1640995200000,
+              "Last": 1704067200000,
+              "Overlap": true
+            },
+            {
+              "Domain": "Other-Example.net",
+              "First": 1640995200000,
+              "Last": 1704067200000,
+              "Overlap": false
+            }
+          ]
+        },
+        {
+          "Value": "93.184.215.14",
+          "Type": "ip",
+          "First": 1609459200000,
+          "Last": 1735689600000,
+          "Matches": []
+        },
+        {
+          "Value": "UA-42",
+          "Type": "UA",
+          "First": 1262304000000,
+          "Last": 1325376000000,
+          "Matches": [
+            {
+              "Domain": "stale-example.com",
+              "First": 1262304000000,
+              "Last": 1325376000000,
+              "Overlap": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "more_results": true,
+  "results": 501,
+  "max_per_page": 1000,
+  "page": 1,
+  "next_page": 2,
+  "Errors": []
+}

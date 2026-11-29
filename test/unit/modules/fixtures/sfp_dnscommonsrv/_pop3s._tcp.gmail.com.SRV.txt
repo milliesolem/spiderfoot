@@ -1,0 +1,14 @@
+id 3574
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+_pop3s._tcp.gmail.com. IN SRV
+;ANSWER
+_pop3s._tcp.gmail.com. 86400 IN SRV 20 0 995 pop.gmail.com.
+;AUTHORITY
+;ADDITIONAL
+pop.gmail.com. 300 IN A 64.233.161.109
+pop.gmail.com. 300 IN A 64.233.161.108
+pop.gmail.com. 300 IN AAAA 2a00:1450:4010:c03::6d
+pop.gmail.com. 300 IN AAAA 2a00:1450:4010:c03::6c

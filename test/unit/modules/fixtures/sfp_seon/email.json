@@ -1,0 +1,43 @@
+{
+  "success": true,
+  "error": {},
+  "data": {
+    "id": "67b0f0e5-42df-40d3-b744-5fb510d83cf2",
+    "email": "johndoe@seon.io",
+    "risk_scores": {"global_network_score": 11.26},
+    "email_details": {
+      "deliverable": true,
+      "full_inbox": false,
+      "valid_format": true,
+      "minimum_age_months": 200,
+      "earliest_profile_date": "2008-07-01 00:00:00",
+      "email_randomness_score": 2.48
+    },
+    "email_domain_details": {
+      "accept_all": false,
+      "custom": true,
+      "disposable": false,
+      "domain": "seon.io",
+      "free": false,
+      "registered": true,
+      "tld": "io",
+      "valid_mx": true,
+      "website_exists": true
+    },
+    "account_aggregates": {
+      "total_registration": 39,
+      "business": {"total_registration": 14, "technology": {"registered": 11, "checked": 34}},
+      "personal": {"total_registration": 25, "social_media": {"registered": 8, "checked": 21}}
+    },
+    "breach_details": {
+      "breaches": [
+        {"date": "2018-07-23", "domain": "apollo.io", "name": "Apollo"},
+        {"date": "2019-05-24", "domain": "canva.com", "name": "Canva"}
+      ],
+      "first_breach": "2018-07-23",
+      "last_breach": "2019-05-24",
+      "haveibeenpwned_listed": true,
+      "number_of_breaches": 2
+    }
+  }
+}

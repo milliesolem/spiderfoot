@@ -1,0 +1,51 @@
+{
+  "search_terms": [{"id": "domain", "value": "spiderfoot.net"}],
+  "count": 3,
+  "result": [
+    {
+      "verdict": "malicious",
+      "av_detect": "41",
+      "threat_score": 100,
+      "vx_family": "Trojan.Generic",
+      "job_id": "6a1f0c2e8b3d4a5e6f708192",
+      "sha256": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
+      "environment_id": 160,
+      "analysis_start_time": "2026-11-20T10:14:02+00:00",
+      "submit_name": "invoice.exe",
+      "environment_description": "Windows 10 64 bit",
+      "size": 68,
+      "type": "EICAR virus test files",
+      "type_short": "text"
+    },
+    {
+      "verdict": "malicious",
+      "av_detect": "41",
+      "threat_score": 100,
+      "vx_family": "Trojan.Generic",
+      "job_id": "6a1f0c2e8b3d4a5e6f708193",
+      "sha256": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
+      "environment_id": 140,
+      "analysis_start_time": "2026-11-20T10:16:40+00:00",
+      "submit_name": "invoice.exe",
+      "environment_description": "Windows 11 64 bit",
+      "size": 68,
+      "type": "EICAR virus test files",
+      "type_short": "text"
+    },
+    {
+      "verdict": "no specific threat",
+      "av_detect": "0",
+      "threat_score": null,
+      "vx_family": null,
+      "job_id": null,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "environment_id": 310,
+      "analysis_start_time": "2026-11-21T08:00:00+00:00",
+      "submit_name": "empty.txt",
+      "environment_description": "Linux (Ubuntu 20.04, 64 bit)",
+      "size": 0,
+      "type": "empty",
+      "type_short": "empty"
+    }
+  ]
+}

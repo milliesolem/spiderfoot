@@ -1,0 +1,15 @@
+{
+  "_source": "sf.resolveHost() answers captured 2026-11-29 from the system resolver (127.0.0.2 is the UCEPROTECT test record; TXT: \"Test Record. UCEPROTECT.NET LEVEL 1 List is active.\").",
+  "captured": {
+    "2.0.0.127.dnsbl-1.uceprotect.net": [
+      "2.0.0.127.dnsbl-1.uceprotect.net",
+      "127.0.0.2"
+    ],
+    "2.0.0.127.dnsbl-2.uceprotect.net": [
+      "127.0.0.2",
+      "2.0.0.127.dnsbl-2.uceprotect.net"
+    ],
+    "1.0.0.127.dnsbl-1.uceprotect.net": [],
+    "1.0.0.127.dnsbl-2.uceprotect.net": []
+  }
+}

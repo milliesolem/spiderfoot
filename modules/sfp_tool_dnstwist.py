@@ -12,6 +12,7 @@
 # -------------------------------------------------------------------------------
 
 import json
+import os.path
 from pathlib import Path
 from shutil import which
 from subprocess import PIPE, Popen, TimeoutExpired
@@ -40,24 +41,26 @@ class sfp_tool_dnstwist(SpiderFootPlugin):
 
     # Default options
     opts = {
-        'pythonpath': "python",
+        'pythonpath': "python3",
         'dnstwistpath': "",
         'skipwildcards': True
     }
 
     # Option descriptions
     optdescs = {
-        'pythonpath': "Path to Python interpreter to use for DNSTwist. If just 'python' then it must be in your PATH.",
-        'dnstwistpath': "Path to the where the dnstwist.py file lives. Optional.",
+        'pythonpath': "Path to Python interpreter to use for DNSTwist. If just 'python3' then it must be in your PATH.",
+        'dnstwistpath': "Path to the where the dnstwist.py file (or the installed dnstwist command) lives. Optional if dnstwist is in your PATH.",
         'skipwildcards': "Skip TLDs and sub-TLDs that have wildcard DNS."
     }
 
     results = None
+    similar = None
     errorState = False
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.similar = self.tempStorage()
         self.errorState = False
         self.__dataSource__ = "DNS"
 
@@ -107,66 +110,103 @@ class sfp_tool_dnstwist(SpiderFootPlugin):
             self.debug(f"Wildcard DNS detected on {eventData} TLD: {tld}")
             return
 
-        # TODO: check dnstwistpath option before trying which()
-        dnstwistLocation = which('dnstwist')
-        if dnstwistLocation and Path(dnstwistLocation).is_file():
-            cmd = ['dnstwist']
-        else:
-            if not self.opts['dnstwistpath']:
-                self.error("You enabled sfp_tool_dnstwist but did not set a path to the tool!")
-                self.errorState = True
-                return
-
-            # Normalize path
-            if self.opts['dnstwistpath'].endswith('dnstwist.py'):
-                exe = self.opts['dnstwistpath']
-            elif self.opts['dnstwistpath'].endswith('/'):
-                exe = self.opts['dnstwistpath'] + "dnstwist.py"
-            else:
-                exe = self.opts['dnstwistpath'] + "/dnstwist.py"
-
-            # If tool is not found, abort
-            if not Path(exe).is_file():
-                self.error("File does not exist: " + exe)
-                self.errorState = True
-                return
-
-            cmd = [self.opts['pythonpath'], exe]
+        cmd = self.toolCommand()
+        if not cmd:
+            self.errorState = True
+            return
 
         try:
-            p = Popen(cmd + ["-f", "json", "-r", eventData], stdout=PIPE, stderr=PIPE)
+            p = Popen(cmd + ["--format", "json", "--registered", eventData], stdout=PIPE, stderr=PIPE)
+        except OSError as e:
+            self.error(f"Unable to run DNSTwist: {e}")
+            self.errorState = True
+            return
+
+        try:
             stdout, stderr = p.communicate(input=None, timeout=300)
-            if p.returncode == 0:
-                content = stdout
-            else:
-                self.error("Unable to read DNSTwist content.")
-                self.debug("Error running DNSTwist: " + stderr + ", " + stdout)
-                return
-
-            # For each line in output, generate a SIMILARDOMAIN event
-            try:
-                j = json.loads(content)
-                for r in j:
-                    # Support different formats from DNStwist versions
-                    domain = r.get('domain-name')
-                    if not domain:
-                        domain = r.get('domain')
-                    if self.getTarget().matches(domain, includeParents=True):
-                        continue
-
-                    evt = SpiderFootEvent("SIMILARDOMAIN", domain,
-                                          self.__name__, event)
-                    self.notifyListeners(evt)
-            except Exception as e:
-                self.error("Couldn't parse the JSON output of DNSTwist: " + str(e))
-                return
         except TimeoutExpired:
             p.kill()
-            stdout, stderr = p.communicate()
+            p.communicate()
             self.debug(f"Timed out waiting for DNSTwist to finish on {eventData}")
             return
-        except Exception as e:
-            self.error("Unable to run DNSTwist: " + str(e))
+
+        if p.returncode != 0:
+            self.error("Unable to read DNSTwist content.")
+            self.debug(f"Error running DNSTwist: {stderr.decode('utf-8', errors='replace')}, "
+                       f"{stdout.decode('utf-8', errors='replace')}")
             return
+
+        # dnstwist prints nothing at all when no permutation is registered.
+        if not stdout or not stdout.strip():
+            self.debug(f"DNSTwist found no registered similar domains for {eventData}")
+            return
+
+        try:
+            j = json.loads(stdout)
+        except ValueError as e:
+            self.error(f"Couldn't parse the JSON output of DNSTwist: {e}")
+            return
+
+        if not isinstance(j, list):
+            self.error("Unexpected JSON output from DNSTwist.")
+            return
+
+        for r in j:
+            if not isinstance(r, dict):
+                continue
+
+            # dnstwist releases before 20201022 used 'domain-name'
+            domain = r.get('domain') or r.get('domain-name')
+            if not domain or not isinstance(domain, str):
+                continue
+
+            domain = domain.lower().rstrip('.')
+            if domain in self.similar:
+                continue
+
+            # The scanned domain itself is listed too, as fuzzer "*original"
+            # ("Original*" before 20201022). It is not always the scan target.
+            if r.get('fuzzer') in ['*original', 'Original*'] or domain == eventData.lower().rstrip('.'):
+                continue
+
+            if self.getTarget().matches(domain, includeParents=True):
+                continue
+
+            self.similar[domain] = True
+            evt = SpiderFootEvent("SIMILARDOMAIN", domain, self.__name__, event)
+            self.notifyListeners(evt)
+
+    def toolCommand(self):
+        """Work out how to start dnstwist.
+
+        Returns:
+            list: command prefix, or None if dnstwist could not be found
+        """
+        path = self.opts['dnstwistpath']
+
+        if path:
+            if path.endswith('.py'):
+                exe = path
+            elif os.path.isdir(path):
+                exe = os.path.join(path, "dnstwist.py")
+            else:
+                exe = path
+
+            if not os.path.isfile(exe):
+                self.error(f"File does not exist: {exe}")
+                return None
+
+            # A pip/apt installed 'dnstwist' command runs on its own
+            if not exe.endswith('.py'):
+                return [exe]
+
+            return [self.opts['pythonpath'], exe]
+
+        dnstwistLocation = which('dnstwist')
+        if dnstwistLocation and Path(dnstwistLocation).is_file():
+            return [dnstwistLocation]
+
+        self.error("You enabled sfp_tool_dnstwist but did not set a path to the tool!")
+        return None
 
 # End of sfp_tool_dnstwist class

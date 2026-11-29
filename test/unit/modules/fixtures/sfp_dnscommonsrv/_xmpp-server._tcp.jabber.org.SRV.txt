@@ -1,0 +1,12 @@
+id 29633
+opcode QUERY
+rcode NOERROR
+flags QR RD RA
+;QUESTION
+_xmpp-server._tcp.jabber.org. IN SRV
+;ANSWER
+_xmpp-server._tcp.jabber.org. 60 IN SRV 30 30 5269 scarlet.jabber.org.
+;AUTHORITY
+;ADDITIONAL
+scarlet.jabber.org. 900 IN AAAA 2607:5300:203:755b:5269::5222
+scarlet.jabber.org. 900 IN A 54.39.46.213

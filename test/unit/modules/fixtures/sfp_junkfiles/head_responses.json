@@ -1,0 +1,15 @@
+{
+ "_comment": "HEAD responses captured 2026-11-29 with curl -I. found_200 is https://www.python.org/robots.txt, missing_404 is https://www.example.com/index.php.bak.",
+ "found_200": {
+  "code": 200,
+  "headers": {"content-type": "text/plain", "server": "nginx", "accept-ranges": "bytes", "content-length": "537"}
+ },
+ "missing_404": {
+  "code": 404,
+  "headers": {"content-type": "text/html; charset=utf-8", "server": "cloudflare", "cf-cache-status": "HIT", "alt-svc": "h3=\":443\"; ma=86400"}
+ },
+ "forbidden_403": {
+  "code": 403,
+  "headers": {"content-type": "text/html; charset=utf-8", "server": "nginx"}
+ }
+}

@@ -1,0 +1,14 @@
+Doing NBT name scan for addresses from 192.0.2.10
+
+
+NetBIOS Name Table for Host 192.0.2.10:
+
+Name             Service          Type             
+----------------------------------------
+WS01             <00>             UNIQUE
+WORKGROUP        <00>              GROUP
+WS01             <20>             UNIQUE
+WORKGROUP        <1e>              GROUP
+
+Adapter address: 00:15:5d:01:02:03
+----------------------------------------

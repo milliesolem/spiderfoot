@@ -24,23 +24,24 @@ class sfp_bitcoinwhoswho(SpiderFootPlugin):
         'useCases': ["Passive", "Investigate"],
         'categories': ["Reputation Systems"],
         'dataSource': {
-            'website': "https://bitcoinwhoswho.com/",
+            'website': "https://www.bitcoinwhoswho.com/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://bitcoinwhoswho.com/api"
+                "https://www.bitcoinwhoswho.com/api"
             ],
             'apiKeyInstructions': [
-                "Visit https://bitcoinwhoswho.com/signup",
-                "Register a free account",
+                "Visit https://www.bitcoinwhoswho.com/signup",
+                "Register a free account with a corporate email address (other addresses are refused)",
                 "Verify your email and sign into your account",
-                "Visit https://bitcoinwhoswho.com/api/register and request an API Key",
-                "Wait for a few days, you'll receive it to your email"
+                "Visit https://www.bitcoinwhoswho.com/api/register (or Settings > API Key) and request an API Key",
+                "Wait up to 48 hours, you'll receive it to your email",
+                "Free API keys are limited to 1 call per day; email api@bitcoinwhoswho.com for more"
             ],
-            'favIcon': "https://bitcoinwhoswho.com/public/images/ico/favicon.ico",
-            'logo': "https://bitcoinwhoswho.com/public/images/logo2.png",
+            'favIcon': "https://www.bitcoinwhoswho.com/public/images/ico/favicon.ico",
+            'logo': "https://www.bitcoinwhoswho.com/public/images/logo2.png",
             'description': (
                 "Bitcoin Who's Who is dedicated to profiling the extraordinary members of the bitcoin "
-                "ecosystem.Our goal is to help you verify a bitcoin address owner and avoid a bitcoin "
+                "ecosystem. Our goal is to help you verify a bitcoin address owner and avoid a bitcoin "
                 "scam or fraud."
             ),
         }
@@ -61,6 +62,7 @@ class sfp_bitcoinwhoswho(SpiderFootPlugin):
     def setup(self, sfc, userOpts=None):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         if userOpts:
             self.opts.update(userOpts)
@@ -73,13 +75,30 @@ class sfp_bitcoinwhoswho(SpiderFootPlugin):
 
     def query(self, qry):
         qs = urllib.parse.urlencode({"address": qry})
+        key = urllib.parse.quote(self.opts['api_key'], safe='')
         res = self.sf.fetchUrl(
-            f"https://bitcoinwhoswho.com/api/scam/{self.opts['api_key']}?{qs}",
+            f"https://www.bitcoinwhoswho.com/api/scam/{key}?{qs}",
             timeout=self.opts["_fetchtimeout"],
-            useragent="SpiderFoot",
+            useragent=self.opts['_useragent'],
         )
 
-        if res["content"] is None:
+        if res['code'] in ['401', '403', '429']:
+            self.error(f"{self.meta['name']} refused the request (HTTP {res['code']}), check the API key and its daily quota")
+            self.errorState = True
+            return None
+
+        if res['code'] != '200':
+            self.info(f"No {self.meta['name']} info found for {qry} (HTTP {res['code']})")
+            return None
+
+        # An unknown API key is redirected to the home page rather than refused
+        realurl = res.get('realurl') or ''
+        if '/api/' not in realurl:
+            self.error(f"{self.meta['name']} redirected the API request to {realurl}, the API key is invalid")
+            self.errorState = True
+            return None
+
+        if not res["content"]:
             self.info(f"No {self.meta['name']} info found for {qry}")
             return None
 
@@ -100,12 +119,17 @@ class sfp_bitcoinwhoswho(SpiderFootPlugin):
         if not isinstance(data, dict):
             return False
 
-        scams = data.get("scams", [])
-        if scams:
-            self.emit("MALICIOUS_BITCOIN_ADDRESS", f"Bitcoin Who's Who [{pevent.data}][https://bitcoinwhoswho.com/address/{pevent.data}]", pevent)
-            return True
+        scams = data.get("scams")
+        if not isinstance(scams, list) or not scams:
+            return False
 
-        return False
+        url = f"https://www.bitcoinwhoswho.com/address/{urllib.parse.quote(pevent.data, safe='')}"
+        self.emit(
+            "MALICIOUS_BITCOIN_ADDRESS",
+            f"Bitcoin Who's Who [{pevent.data}] {len(scams)} scam report(s)\n<SFURL>{url}</SFURL>",
+            pevent
+        )
+        return True
 
     def handleEvent(self, event):
         if self.errorState:

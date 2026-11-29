@@ -63,9 +63,17 @@ class sfp_ethereum(SpiderFootPlugin):
 
         self.debug(f"Received event, {eventName}, from {srcModuleName}")
 
-        # thanks to https://stackoverflow.com/questions/21683680/regex-to-match-ethereum-addresses
-        matches = re.findall(r"[\s:=\>](0x[a-fA-F0-9]{40})", eventData)
+        # An address is exactly 40 hex digits after 0x; longer hex strings
+        # such as 32 byte transaction hashes (0x + 64 hex digits) are not.
+        matches = re.findall(r"(?<![A-Za-z0-9])(0x[a-fA-F0-9]{40})(?![A-Za-z0-9])", eventData)
+
+        # Addresses are case insensitive (mixed case is only the EIP-55
+        # checksum), so report each address once, as first written.
+        addrs = dict()
         for m in matches:
+            addrs.setdefault(m.lower(), m)
+
+        for m in addrs.values():
             self.debug("Ethereum address match: " + m)
             evt = SpiderFootEvent("ETHEREUM_ADDRESS", m, self.__name__, event)
             self.notifyListeners(evt)

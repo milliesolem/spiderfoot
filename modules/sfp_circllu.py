@@ -32,14 +32,14 @@ class sfp_circllu(SpiderFootPlugin):
             'references': [
                 "https://www.circl.lu/services/passive-dns/",
                 "https://www.circl.lu/services/passive-ssl/",
-                "https://www.circl.lu/services/",
-                "https://www.circl.lu/pub/",
-                "https://www.circl.lu/projects"
+                "https://datatracker.ietf.org/doc/draft-dulaunoy-dnsop-passive-dns-cof/",
+                "https://www.circl.lu/services/"
             ],
             'apiKeyInstructions': [
                 "Visit https://www.circl.lu/contact/",
-                "Contact with email or phone to request access for Passive DNS and Passive SSL API services",
-                "The API access will be provided once approved"
+                "Request access to the Passive DNS and Passive SSL services by e-mail (info@circl.lu), "
+                "describing your affiliation and intended use",
+                "The login and password will be provided once approved"
             ],
             'favIcon': "https://www.google.com/s2/favicons?domain=https://www.circl.lu/",
             'logo': "https://www.circl.lu/assets/images/circl-logo.png",
@@ -117,16 +117,74 @@ class sfp_circllu(SpiderFootPlugin):
         res = self.sf.fetchUrl(url, timeout=30,
                                useragent="SpiderFoot", headers=headers)
 
-        if res['code'] not in ["200", "201"]:
-            self.error("CIRCL.LU access seems to have been rejected or you have exceeded usage limits.")
+        if res['code'] in ["401", "403", "429"]:
+            self.error(f"CIRCL.LU access seems to have been rejected or you have exceeded usage limits (HTTP {res['code']}).")
             self.errorState = True
             return None
 
-        if res['content'] is None:
+        if res['code'] not in ["200", "201"]:
+            self.info(f"CIRCL.LU returned HTTP {res['code']} for {qry}")
+            return None
+
+        if not res['content']:
             self.info("No CIRCL.LU info found for " + qry)
             return None
 
         return res['content']
+
+    def isHostname(self, name):
+        if not name or self.sf.validIP(name) or self.sf.validIP6(name):
+            return False
+        return re.match(r'^([a-z0-9_\-]+\.)+[a-z0-9\-]+$', name) is not None
+
+    def pdnsRecords(self, content):
+        """Parse a Passive DNS reply (one COF JSON record per line).
+
+        Args:
+            content (str): response body
+
+        Returns:
+            list: records with lower-cased rrname/rdata, upper-cased rrtype and an integer time_last
+        """
+        records = list()
+        for line in content.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except Exception as e:
+                self.debug(f"Invalid record returned from CIRCL.LU: {e}")
+                continue
+            if not isinstance(rec, dict):
+                continue
+            try:
+                # dribble (Passive DNS 2.0) serialises the timestamps as strings
+                time_last = int(rec.get('time_last') or 0)
+            except (TypeError, ValueError):
+                time_last = 0
+            records.append({
+                'rrname': str(rec.get('rrname') or '').strip().rstrip('.').lower(),
+                'rdata': str(rec.get('rdata') or '').strip().rstrip('.').lower(),
+                'rrtype': str(rec.get('rrtype') or '').upper(),
+                'time_last': time_last,
+            })
+
+        # The COF draft puts the owner name in rrname and the value in rdata,
+        # but the examples on https://www.circl.lu/services/passive-dns/ have
+        # them the other way round. An owner name is never an address and
+        # never holds spaces, so an rrname that is an IP or an MX/SOA/TXT
+        # style value tells which layout this reply uses.
+        if any(self.isValueNotOwner(r['rrname']) for r in records):
+            for r in records:
+                r['rrname'], r['rdata'] = r['rdata'], r['rrname']
+
+        return records
+
+    def isValueNotOwner(self, rrname):
+        if not rrname:
+            return False
+        return self.sf.validIP(rrname) or self.sf.validIP6(rrname) or re.search(r'\s', rrname) is not None
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -160,8 +218,8 @@ class sfp_circllu(SpiderFootPlugin):
             # CIRCL.LU limit the maximum subnet size to 23
             # http://circl.lu/services/passive-ssl/
             if "/" in eventData:
-                addr, mask = eventData.split("/")
-                if int(mask) < 23:
+                addr, mask = eventData.split("/", 1)
+                if not mask.isdigit() or int(mask) < 23:
                     self.debug("Network size bigger than permitted by CIRCL.LU.")
                 else:
                     ret = self.query(eventData, "PSSL")
@@ -174,22 +232,42 @@ class sfp_circllu(SpiderFootPlugin):
 
             if ret:
                 try:
-                    # Generate an event for the IP first, and then link the cert
-                    # to that event.
                     j = json.loads(ret)
-                    for ip in j:
-                        ipe = event
-                        if ip != eventData:
-                            ipe = SpiderFootEvent("IP_ADDRESS", ip, self.__name__, event)
-                            self.notifyListeners(ipe)
-                        for crt in j[ip]['subjects']:
-                            r = re.findall(r".*[\"\'](.+CN=([a-zA-Z0-9\-\*\.])+)[\"\'].*",
-                                           str(j[ip]['subjects'][crt]), re.IGNORECASE)
-                            if r:
-                                e = SpiderFootEvent("SSL_CERTIFICATE_ISSUED", r[0][0], self.__name__, ipe)
-                                self.notifyListeners(e)
                 except Exception as e:
                     self.error("Invalid response returned from CIRCL.LU: " + str(e))
+                    j = None
+
+                # {"<ip>": {"certificates": [<sha1>, ..], "subjects": {<sha1>: {"values": [<subject DN>]}}}}
+                for ip, info in (j.items() if isinstance(j, dict) else []):
+                    if not isinstance(info, dict):
+                        continue
+
+                    # Generate an event for the IP first, and then link the
+                    # certs to that event.
+                    ipe = event
+                    if ip != eventData:
+                        if not self.sf.validIP(ip):
+                            continue
+                        ipe = SpiderFootEvent("IP_ADDRESS", ip, self.__name__, event)
+                        self.notifyListeners(ipe)
+
+                    subjects = info.get('subjects')
+                    if not isinstance(subjects, dict):
+                        continue
+
+                    reported = set()
+                    for subject in subjects.values():
+                        values = subject.get('values') if isinstance(subject, dict) else None
+                        for value in values or []:
+                            if not isinstance(value, str) or value in reported:
+                                continue
+                            # Only certificates issued to a host name; CA
+                            # subjects such as "CN=GeoTrust SSL CA" are skipped.
+                            if not re.search(r"CN=[a-zA-Z0-9\-\*\.]+$", value, re.IGNORECASE):
+                                continue
+                            reported.add(value)
+                            e = SpiderFootEvent("SSL_CERTIFICATE_ISSUED", value, self.__name__, ipe)
+                            self.notifyListeners(e)
 
         if eventName in ['IP_ADDRESS', 'INTERNET_NAME', 'DOMAIN_NAME']:
             ret = self.query(eventData, "PDNS")
@@ -197,49 +275,48 @@ class sfp_circllu(SpiderFootPlugin):
                 self.info("No CIRCL.LU passive DNS data found for " + eventData)
                 return
 
-            # CIRCL.LU doesn't return valid JSON - it's one JSON record per line
-            for line in ret.split("\n"):
-                if len(line) < 2:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except Exception as e:
-                    self.error("Invalid response returned from CIRCL.LU: " + str(e))
-                    continue
+            qry = eventData.rstrip('.').lower()
+            age_limit_ts = int(time.time()) - (86400 * self.opts['age_limit_days'])
 
-                age_limit_ts = int(time.time()) - (86400 * self.opts['age_limit_days'])
+            cohosts = list()
+            for rec in self.pdnsRecords(ret):
                 if self.opts['age_limit_days'] > 0 and rec['time_last'] < age_limit_ts:
                     self.debug("Record found but too old, skipping.")
                     continue
 
-                cohosts = list()
-                if eventName == "IP_ADDRESS":
-                    # Record could be pointing to our IP, or from our IP
-                    if rec['rrtype'] == "A" and rec['rdata'] == eventData:
-                        if not self.getTarget().matches(rec['rrname']):
-                            # We found a co-host
-                            cohosts.append(rec['rrname'])
+                # Only records pointing at our IP / name, from another name
+                if rec['rdata'] != qry:
+                    continue
 
-                if eventName in ["INTERNET_NAME", "DOMAIN_NAME"]:
-                    # Record could be an A/CNAME of this entity, or something pointing to it
-                    if rec['rdata'] == eventData:
-                        if not self.getTarget().matches(rec['rrname']):
-                            # We found a co-host
-                            cohosts.append(rec['rrname'])
+                # Hosts whose address record is our IP, or aliases (CNAME)
+                # of our name. NS, MX, SOA and PTR records say nothing about
+                # co-hosting.
+                if eventName == "IP_ADDRESS" and rec['rrtype'] not in ['A', 'AAAA']:
+                    continue
+                if eventName in ["INTERNET_NAME", "DOMAIN_NAME"] and rec['rrtype'] != "CNAME":
+                    continue
 
-                for co in cohosts:
-                    if eventName == "IP_ADDRESS" and (self.opts['verify'] and not self.sf.validateIP(co, eventData)):
-                        self.debug("Host no longer resolves to our IP.")
+                co = rec['rrname']
+                if not self.isHostname(co) or co in cohosts:
+                    continue
+
+                if not self.getTarget().matches(co):
+                    # We found a co-host
+                    cohosts.append(co)
+
+            for co in cohosts:
+                if eventName == "IP_ADDRESS" and (self.opts['verify'] and not self.sf.validateIP(co, eventData)):
+                    self.debug("Host no longer resolves to our IP.")
+                    continue
+
+                if not self.opts['cohostsamedomain']:
+                    if self.getTarget().matches(co, includeParents=True):
+                        self.debug("Skipping " + co + " because it is on the same domain.")
                         continue
 
-                    if not self.opts['cohostsamedomain']:
-                        if self.getTarget().matches(co, includeParents=True):
-                            self.debug("Skipping " + co + " because it is on the same domain.")
-                            continue
-
-                    if self.cohostcount < self.opts['maxcohost']:
-                        e = SpiderFootEvent("CO_HOSTED_SITE", co, self.__name__, event)
-                        self.notifyListeners(e)
-                        self.cohostcount += 1
+                if self.cohostcount < self.opts['maxcohost']:
+                    e = SpiderFootEvent("CO_HOSTED_SITE", co, self.__name__, event)
+                    self.notifyListeners(e)
+                    self.cohostcount += 1
 
 # End of sfp_circllu class

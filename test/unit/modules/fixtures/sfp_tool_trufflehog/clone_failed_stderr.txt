@@ -1,0 +1,5 @@
+🐷🔑🐷  TruffleHog. Unearth your secrets. 🐷🔑🐷
+
+2026-11-29T09:14:03Z	info-0	trufflehog	running source	{"source_manager_worker_id": "x4Kq2", "with_units": true}
+2026-11-29T09:14:04Z	error	trufflehog	error running scan	{"error": "error cloning repo: https://github.com/example/does-not-exist: exit status 128: remote: Repository not found.\nfatal: repository 'https://github.com/example/does-not-exist/' not found\n"}
+2026-11-29T09:14:04Z	info-0	trufflehog	finished scanning	{"chunks": 0, "bytes": 0, "verified_secrets": 0, "unverified_secrets": 0, "scan_duration": "1.02s", "trufflehog_version": "3.100.1"}

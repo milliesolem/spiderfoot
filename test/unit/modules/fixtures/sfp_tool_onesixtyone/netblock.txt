@@ -1,0 +1,7 @@
+Scanning 256 hosts, 49 communities
+192.0.2.1 [public] Cisco IOS Software, C2960 Software (C2960-LANBASEK9-M), Version 15.0(2)SE11, RELEASE SOFTWARE (fc3)  Technical Support: http://www.cisco.com/techsupport  Copyright (c) 1986-2017 by Cisco Systems, Inc.  Compiled Sat 19-Aug-17 09:34 by prod_rel_team
+192.0.2.25 ICMP unreach received
+192.0.2.25 Unable to decode SNMP packet: buffer overflow
+192.0.2.40 [public] HP ETHERNET MULTI-ENVIRONMENT,ROM none,JETDIRECT,JD153,EEPROM JSI24090012,CIDATE 08/03/2023
+192.0.2.50 [private] Host responded with error NO SUCH NAME
+198.51.100.9 [public] Linux spoofed 6.1.0-28-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.1.119-1 (2024-11-22) x86_64

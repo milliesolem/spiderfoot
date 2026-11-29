@@ -1,0 +1,47 @@
+{
+ "items": [
+  {
+   "tags": [
+    "java",
+    "spring"
+   ],
+   "question_score": 2,
+   "is_accepted": false,
+   "has_accepted_answer": false,
+   "answer_count": 1,
+   "is_answered": false,
+   "question_id": 23711363,
+   "item_type": "question",
+   "score": 2,
+   "last_activity_date": 1795784440,
+   "creation_date": 1400329855,
+   "body": "I am migrating away from XML config  for Spring context configuration.  Instead when I try to use the functionally equivalent @EnableTransactionManagement on a Spring 4.0.3.RELEASE Java Configuration,\n...\npublic class UserDaoImplTest extends BaseMySQLTest {\n\n    @Autowired\n    private UserDao userDao;\n\n    @Test\n    public void testById() throws Exception {\n        jdbcTemplate.execute(&quot;insert into users (email) values (&#39;bob@example.com&#39;)&quot;);\n        ...\n    }\n\n}\n\n\nAs one can see, my Spring TestConfig has a trans",
+   "excerpt": "extends BaseMySQLTest {\n\n    @Autowired\n    private UserDao userDao;\n\n    @Test\n    public void testById() throws Exception {\n        jdbcTemplate.execute(&quot;insert into users (email) values (&#39;bob@<span class=\"highlight\">example.com</span> &hellip; LAST_INSERT_ID()&quot;);\n    }\n\n    @Autowired\n    private UserDao userDao;\n\n    @Test\n    public void testById() throws Exception {\n        jdbcTemplate.execute(&quot;insert into mgdb.users (email) values (&#39;bob@<span class=\"highlight\">example.com</span> &hellip; ",
+   "title": "Problems with Spring Java Config and @EnableTransactionManagement"
+  },
+  {
+   "tags": [
+    "html",
+    "http",
+    "web-performance",
+    "persistent-connection"
+   ],
+   "question_score": 598,
+   "is_accepted": false,
+   "has_accepted_answer": false,
+   "answer_count": 11,
+   "is_answered": true,
+   "question_id": 985431,
+   "item_type": "question",
+   "score": 598,
+   "last_activity_date": 1794857767,
+   "creation_date": 1244791433,
+   "body": "I am creating some suspended connections to an HTTP server (comet, reverse AJAX, etc). It works ok, but I see the browser only allows two suspended connections to a given domain simultaneously. So if a user is looking at my website in Tab1 of their browser, then also tries loading it in Tab2, they&#39;ve used up the two allowed connections to my site.\nI think I can do some wildcard domain thing, where I have my HTTP server resolve any address to my site like:\n\nso:\n\nall still point to () but the browser considers them different domains, so I don&#39;t run into the 2 connection limit. Is this true?\nEven if that is true - is there any limit to the number of active connections per browser, across all domains? Say I use the scheme above - does Firefox for example only allow 24 parallel connections at any given time? Something like:\n\nI just picked 24 connections/Firefox as an example.\n",
+   "excerpt": "I think I can do some wildcard domain thing, where I have my HTTP server resolve any address to my site like:\n*.<span class=\"highlight\">example.com</span>/webapp  -&gt; 192.0.2.1 (the actual ip of my server)\n\nso:\na.example.com/webapp\nb.example.com &hellip; ",
+   "title": "Max parallel HTTP connections in a browser?"
+  }
+ ],
+ "has_more": true,
+ "quota_max": 300,
+ "quota_remaining": 296
+}

@@ -64,8 +64,15 @@ class sfp_phone(SpiderFootPlugin):
             # Make potential phone numbers more friendly to parse
             content = eventData.replace('.', '-')
 
+            # Without a region only internationally formatted (+CC) numbers
+            # are matched; guessing a region from the target's ccTLD turns
+            # decimals, IDs and timestamps in page source into false positives.
+            found = set()
             for match in phonenumbers.PhoneNumberMatcher(content, region=None):
                 n = phonenumbers.format_number(match.number, phonenumbers.PhoneNumberFormat.E164)
+                if n in found:
+                    continue
+                found.add(n)
                 evt = SpiderFootEvent("PHONE_NUMBER", n, self.__name__, event)
                 if event.moduleDataSource:
                     evt.moduleDataSource = event.moduleDataSource

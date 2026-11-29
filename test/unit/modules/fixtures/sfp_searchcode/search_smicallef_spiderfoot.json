@@ -1,0 +1,144 @@
+{
+ "repository": "https://github.com/smicallef/spiderfoot",
+ "commit_sha": "0f815a203afebf05c98b605dba5cf0475a0ee5fd",
+ "total_matches": 223,
+ "results_returned": 4,
+ "has_more": true,
+ "truncated": false,
+ "results": [
+  {
+   "file": "Dockerfile",
+   "language": "Dockerfile",
+   "matches_in_file": 1,
+   "matches_shown": 1,
+   "matches": [
+    {
+     "line": 4,
+     "content": "# http://www.spiderfoot.net",
+     "context_before": [
+      "# Spiderfoot Dockerfile",
+      "#"
+     ],
+     "context_after": [
+      "#",
+      "# Written by: Michael Pellon <m@pellon.io>"
+     ]
+    }
+   ]
+  },
+  {
+   "file": "spiderfoot/templates/HEADER.tmpl",
+   "language": "Go Template",
+   "matches_in_file": 4,
+   "matches_shown": 4,
+   "matches": [
+    {
+     "line": 105,
+     "content": "    <p>If you have any bugs to report, or requests for enhancements, please contact the support mailing list at <a href=mailto:support@spiderfoot.net>support@spiderfoot.net</a>.",
+     "context_before": [
+      "    <div class=\"modal-body\">",
+      "    <p>SpiderFoot is an open source, MIT-licensed footprinting tool, created by <a href='https://twitter.com/binarypool' target=_new>Steve Micallef</a>. It is designed to be easy to use, fast and extensible.</p>"
+     ],
+     "context_after": [
+      "    <p>You are running version <b>${version}</b>.</p>",
+      "    <p> Visit the project website at <a href='https://www.spiderfoot.net/r.php?u=aHR0cHM6Ly93d3cuc3BpZGVyZm9vdC5uZXQv&s=os_int' target=_new>https://www.spiderfoot.net/</a>.</p>"
+     ]
+    },
+    {
+     "line": 107,
+     "content": "    <p> Visit the project website at <a href='https://www.spiderfoot.net/r.php?u=aHR0cHM6Ly93d3cuc3BpZGVyZm9vdC5uZXQv&s=os_int' target=_new>https://www.spiderfoot.net/</a>.</p>",
+     "context_before": null,
+     "context_after": [
+      "    <p> View the documentation at <a href='https://www.spiderfoot.net/documentation/' target=_new>https://www.spiderfoot.net/documentation/</a>.</p>",
+      "    <p> Check out the Github repo at <a href='https://github.com/smicallef/spiderfoot' target=_new>https://github.com/smicallef/spiderfoot</a>.</p>"
+     ]
+    },
+    {
+     "line": 108,
+     "content": "    <p> View the documentation at <a href='https://www.spiderfoot.net/documentation/' target=_new>https://www.spiderfoot.net/documentation/</a>.</p>",
+     "context_before": null,
+     "context_after": [
+      "    <p> Check out the Github repo at <a href='https://github.com/smicallef/spiderfoot' target=_new>https://github.com/smicallef/spiderfoot</a>.</p>",
+      "    <p> Latest updates @ Twitter <a href='https://twitter.com/spiderfoot' target=_new>https://twitter.com/spiderfoot</a>.</p>"
+     ]
+    },
+    {
+     "line": 112,
+     "content": "    <p> Want something cloud-based with more capabilities? <a href='https://www.spiderfoot.net/r.php?u=aHR0cHM6Ly93d3cuc3BpZGVyZm9vdC5uZXQvaHgvCg==&s=os_int' target=_new>Check out SpiderFoot HX</a>.</p>",
+     "context_before": [
+      "    <p> Join the community in our <a href='https://discord.gg/vyvztrG' target=_new>Discord Server</a>.</p>"
+     ],
+     "context_after": [
+      "    </div>",
+      ""
+     ]
+    }
+   ]
+  },
+  {
+   "file": "test/unit/modules/test_sfp_email.py",
+   "language": "Python",
+   "matches_in_file": 3,
+   "matches_shown": 3,
+   "matches": [
+    {
+     "line": 36,
+     "content": "        target_value = 'spiderfoot.net'",
+     "context_before": [
+      "        module.setup(sf, dict())",
+      ""
+     ],
+     "context_after": [
+      "        target_type = 'INTERNET_NAME'",
+      "        target = SpiderFootTarget(target_value, target_type)"
+     ]
+    },
+    {
+     "line": 46,
+     "content": "            expected = 'firstname.lastname@spiderfoot.net'",
+     "context_before": [
+      "                raise Exception(f\"{event.eventType} != {expected}\")",
+      ""
+     ],
+     "context_after": [
+      "            if str(event.data) != expected:",
+      "                raise Exception(f\"{event.data} != {expected}\")"
+     ]
+    },
+    {
+     "line": 61,
+     "content": "        event_data = '<p>sample data firstname.lastname@spiderfoot.net sample data.</p>'",
+     "context_before": [
+      "",
+      "        event_type = 'TARGET_WEB_CONTENT'"
+     ],
+     "context_after": [
+      "        event_module = 'example module'",
+      "        source_event = evt"
+     ]
+    }
+   ]
+  },
+  {
+   "file": "test/unit/modules/test_sfp_errors.py",
+   "language": "Python",
+   "matches_in_file": 7,
+   "matches_shown": 1,
+   "matches": [
+    {
+     "line": 35,
+     "content": "        target_value = 'spiderfoot.net'",
+     "context_before": [
+      "        module.setup(sf, dict())",
+      ""
+     ],
+     "context_after": [
+      "        target_type = 'INTERNET_NAME'",
+      "        target = SpiderFootTarget(target_value, target_type)"
+     ]
+    }
+   ]
+  }
+ ],
+ "note": "Large result set (223 matches). Consider using code_filter: \"only-declarations\" to find definitions, or snippet_mode: \"summary\" for a compact overview (1 best match per file, no context)."
+}

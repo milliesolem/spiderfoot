@@ -1,4 +1,3 @@
-import pytest
 import unittest
 
 from modules.sfp_subdomain_takeover import sfp_subdomain_takeover
@@ -6,7 +5,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationSubdomainTakeover(unittest.TestCase):
 
     @unittest.skip("todo")

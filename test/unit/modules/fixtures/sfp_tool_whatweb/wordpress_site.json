@@ -1,0 +1,3 @@
+[
+{"target":"http://www.example.com","http_status":200,"request_config":{},"plugins":{"Country":{"string":["UNITED STATES"],"module":["US"]},"Email":{"string":["info@example.com"]},"HTML5":{},"HTTPServer":{"os":["Ubuntu Linux"],"string":["nginx/1.24.0 (Ubuntu)"]},"IP":{"string":["93.184.215.14"]},"JQuery":{"version":["3.7.1"]},"MetaGenerator":{"string":["WordPress 6.8.3"]},"PHP":{"version":["8.3.6"]},"Script":{"string":["application/ld+json","text/javascript"]},"Title":{"string":["Example Domain"]},"UncommonHeaders":{"string":["link"]},"WordPress":{"version":["6.8.3"]},"X-Powered-By":{"string":["PHP/8.3.6"]},"nginx":{"version":["1.24.0"]}}}
+]

@@ -12,6 +12,8 @@
 
 import base64
 import json
+import re
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -20,7 +22,7 @@ class sfp_twilio(SpiderFootPlugin):
 
     meta = {
         'name': "Twilio",
-        'summary': "Obtain information from Twilio about phone numbers. Ensure you have the Caller Name add-on installed in Twilio.",
+        'summary': "Obtain the CNAM caller name of US phone numbers from the Twilio Lookup API.",
         'flags': ["apikey"],
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Search Engines"],
@@ -28,17 +30,18 @@ class sfp_twilio(SpiderFootPlugin):
             'website': "https://www.twilio.com/",
             'model': "FREE_AUTH_LIMITED",
             'references': [
-                "https://www.twilio.com/docs/all",
-                "https://www.twilio.com/blog/what-does-twilio-do"
+                "https://www.twilio.com/docs/lookup/v2-api",
+                "https://www.twilio.com/docs/lookup/v2-api/caller-name"
             ],
             'apiKeyInstructions': [
                 "Visit https://www.twilio.com",
                 "Register a free account",
-                "Navigate to https://www.twilio.com/console",
-                "The API key combination is listed under 'Account SID' and 'Auth Token'"
+                "Navigate to https://console.twilio.com/",
+                "The API key combination is listed under 'Account SID' and 'Auth Token' in the Account Info panel",
+                "Caller Name lookups are billed per request and only return data for US numbers"
             ],
-            'favIcon': "https://www.datasource.com/favicon.ico",
-            'logo': "https://www.datasource.com/logo.gif",
+            'favIcon': "https://www.twilio.com/favicon.ico",
+            'logo': "https://www.twilio.com/favicon.ico",
             'description': "Twilio is a cloud communications platform as a service company based in San Francisco, California. "
             "Twilio allows software developers to programmatically make and receive phone calls, "
             "send and receive text messages, and perform other communication functions using its web service APIs.",
@@ -61,6 +64,7 @@ class sfp_twilio(SpiderFootPlugin):
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -69,7 +73,7 @@ class sfp_twilio(SpiderFootPlugin):
         return ["PHONE_NUMBER"]
 
     def producedEvents(self):
-        return ["COMPANY_NAME", "RAW_RIR_DATA"]
+        return ["COMPANY_NAME", "HUMAN_NAME", "RAW_RIR_DATA"]
 
     # When querying third parties, it's best to have a dedicated function
     # to do so and avoid putting it in handleEvent()
@@ -82,8 +86,14 @@ class sfp_twilio(SpiderFootPlugin):
             'Authorization': "Basic " + token
         }
 
+        # E.164 with the leading '+' URL-encoded, e.g. %2B14159929960
+        number = re.sub(r'[^0-9+]', '', phoneNumber)
+        if not number.strip('+'):
+            self.debug(f"Skipping invalid phone number {phoneNumber}")
+            return None
+
         res = self.sf.fetchUrl(
-            f"https://lookups.twilio.com/v1/PhoneNumbers/{phoneNumber}?Type=caller-name",
+            f"https://lookups.twilio.com/v2/PhoneNumbers/{urllib.parse.quote(number, safe='')}?Fields=caller_name",
             headers=headers,
             timeout=15,
             useragent=self.opts['_useragent']
@@ -91,6 +101,11 @@ class sfp_twilio(SpiderFootPlugin):
 
         if res['code'] == '400':
             self.error("Bad request.")
+            return None
+
+        if res['code'] in ['401', '403']:
+            self.error(f"Twilio rejected the Account SID / Auth Token (HTTP {res['code']}).")
+            self.errorState = True
             return None
 
         if res['code'] == '404':
@@ -109,7 +124,19 @@ class sfp_twilio(SpiderFootPlugin):
             self.error("Could not fetch data.")
             return None
 
-        return res.get('content')
+        if not res['content']:
+            return None
+
+        try:
+            data = json.loads(res['content'])
+        except Exception as e:
+            self.error(f"Error processing JSON response from Twilio: {e}")
+            return None
+
+        if not isinstance(data, dict):
+            return None
+
+        return data
 
     # Handle events sent to this module
     def handleEvent(self, event):
@@ -135,22 +162,37 @@ class sfp_twilio(SpiderFootPlugin):
 
         self.results[eventData] = True
 
-        content = self.queryPhoneNumber(eventData)
+        data = self.queryPhoneNumber(eventData)
 
-        if content is None:
+        if data is None:
             return
 
-        data = json.loads(content)
+        if data.get('valid') is False:
+            self.debug(f"Twilio reports {eventData} is not a valid phone number")
+            return
 
-        evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)
+        callerNameInfo = data.get('caller_name')
+        if not isinstance(callerNameInfo, dict):
+            self.debug(f"No caller name data for {eventData}")
+            return
+
+        if callerNameInfo.get('error_code'):
+            self.debug(f"Twilio caller name lookup for {eventData} failed with error {callerNameInfo.get('error_code')}")
+
+        callerName = callerNameInfo.get('caller_name')
+        if not callerName:
+            return
+
+        evt = SpiderFootEvent("RAW_RIR_DATA", json.dumps(data), self.__name__, event)
         self.notifyListeners(evt)
 
-        callerName = data.get('caller_name')
-        if callerName:
-            callerName = callerName.get('caller_name')
+        # caller_type is BUSINESS, CONSUMER or null
+        if callerNameInfo.get('caller_type') == 'CONSUMER':
+            evttype = "HUMAN_NAME"
+        else:
+            evttype = "COMPANY_NAME"
 
-        if callerName:
-            evt = SpiderFootEvent("COMPANY_NAME", callerName, self.__name__, event)
-            self.notifyListeners(evt)
+        evt = SpiderFootEvent(evttype, callerName, self.__name__, event)
+        self.notifyListeners(evt)
 
 # End of sfp_twilio class

@@ -1,4 +1,3 @@
-import pytest
 import unittest
 
 from modules.sfp_pastebin import sfp_pastebin
@@ -6,7 +5,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationPastebin(unittest.TestCase):
 
     @unittest.skip("todo")

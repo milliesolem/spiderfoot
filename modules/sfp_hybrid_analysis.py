@@ -12,6 +12,7 @@
 
 import json
 import time
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -25,21 +26,21 @@ class sfp_hybrid_analysis(SpiderFootPlugin):
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Reputation Systems"],
         'dataSource': {
-            'website': "https://www.hybrid-analysis.com",
+            'website': "https://hybrid-analysis.com",
             'model': "FREE_AUTH_UNLIMITED",
             'references': [
-                "https://www.hybrid-analysis.com/knowledge-base",
-                "https://www.hybrid-analysis.com/docs/api/v2"
+                "https://hybrid-analysis.com/knowledge-base",
+                "https://hybrid-analysis.com/docs/api/v2"
             ],
             'apiKeyInstructions': [
-                "Visit https://www.hybrid-analysis.com/signup",
+                "Visit https://hybrid-analysis.com/signup",
                 "Register a free account",
-                "Navigate to https://www.hybrid-analysis.com/my-account?tab=%23api-key-tab",
-                "Create an API Key",
+                "Navigate to https://hybrid-analysis.com/my-account?tab=%23api-key-tab",
+                "Create an API Key (keys made for the retired API v1 must be regenerated)",
                 "The API key is listed under 'API Key'"
             ],
-            'favIcon': "https://www.hybrid-analysis.com/favicon.ico",
-            'logo': "https://www.hybrid-analysis.com/img/logo.svg",
+            'favIcon': "https://hybrid-analysis.com/favicon.ico",
+            'logo': "https://hybrid-analysis.com/img/logo.svg",
             'description': "A free malware analysis service for the community. "
             "Using this service you can submit files for in-depth static and dynamic analysis.",
         }
@@ -49,22 +50,29 @@ class sfp_hybrid_analysis(SpiderFootPlugin):
     opts = {
         "api_key": "",
         "verify": True,
-        "delay": 1
+        "delay": 1,
+        "max_reports": 50
     }
 
     # Option descriptions
     optdescs = {
         "api_key": "Hybrid Analysis API key.",
         "verify": "Verify identified domains still resolve to the associated specified IP address.",
-        "delay": "Delay between requests, in seconds."
+        "delay": "Delay between requests, in seconds.",
+        "max_reports": "Maximum number of sample reports to retrieve per IP address or domain."
     }
 
+    # The www. host answers with a 301 to the apex domain, which turns POSTs into GETs.
+    API_URL = "https://hybrid-analysis.com/api/v2"
+
     results = None
+    reported = None
     errorState = False
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
+        self.reported = self.tempStorage()
         self.errorState = False
 
         for opt in userOpts.keys():
@@ -74,7 +82,39 @@ class sfp_hybrid_analysis(SpiderFootPlugin):
         return ["IP_ADDRESS", "DOMAIN_NAME"]
 
     def producedEvents(self):
-        return ["RAW_RIR_DATA", "INTERNET_NAME", "DOMAIN_NAME", "LINKED_URL_INTERNAL"]
+        return ["RAW_RIR_DATA", "INTERNET_NAME", "INTERNET_NAME_UNRESOLVED", "LINKED_URL_INTERNAL"]
+
+    def headers(self):
+        return {
+            "Accept": "application/json",
+            'api-key': self.opts['api_key']
+        }
+
+    def querySearchTerms(self, term, qry):
+        """Search sample reports by a Falcon Sandbox search term.
+
+        Args:
+            term (str): "domain" or "host"
+            qry (str): value to search for
+
+        Returns:
+            dict: API response as JSON
+        """
+        params = {
+            term: qry.encode('raw_unicode_escape').decode("ascii", errors='replace')
+        }
+
+        res = self.sf.fetchUrl(
+            f"{self.API_URL}/search/terms",
+            headers=self.headers(),
+            timeout=15,
+            useragent="Falcon Sandbox",
+            postData=params
+        )
+
+        time.sleep(self.opts['delay'])
+
+        return self.parseApiResponse(res)
 
     def queryDomain(self, qry):
         """Query a domain
@@ -83,27 +123,9 @@ class sfp_hybrid_analysis(SpiderFootPlugin):
             qry (str): domain
 
         Returns:
-            str: API response as JSON
+            dict: API response as JSON
         """
-
-        params = {
-            "domain": qry.encode('raw_unicode_escape').decode("ascii", errors='replace')
-        }
-        headers = {
-            "Accept": "application/json",
-            'api-key': self.opts['api_key']
-        }
-        res = self.sf.fetchUrl(
-            'https://www.hybrid-analysis.com/api/v2/search/terms',
-            headers=headers,
-            timeout=15,
-            useragent="Falcon Sandbox",
-            postData=params
-        )
-
-        time.sleep(self.opts['delay'])
-
-        return self.parseApiResponse(res)
+        return self.querySearchTerms("domain", qry)
 
     def queryHost(self, qry):
         """Query a host
@@ -112,56 +134,55 @@ class sfp_hybrid_analysis(SpiderFootPlugin):
             qry (str): host
 
         Returns:
-            str: API response as JSON
+            dict: API response as JSON
         """
+        return self.querySearchTerms("host", qry)
 
-        params = {
-            "host": qry.encode('raw_unicode_escape').decode("ascii", errors='replace')
-        }
-        headers = {
-            "Accept": "application/json",
-            'api-key': self.opts['api_key']
-        }
-        res = self.sf.fetchUrl(
-            'https://www.hybrid-analysis.com/api/v2/search/terms',
-            headers=headers,
-            timeout=15,
-            useragent="Falcon Sandbox",
-            postData=params
-        )
+    def queryReportSummary(self, report_id):
+        """Retrieve the summary of a sample report.
 
-        time.sleep(self.opts['delay'])
-
-        return self.parseApiResponse(res)
-
-    def queryHash(self, qry):
-        """Query a hash
+        Replaces POST /search/hash, which Hybrid Analysis deprecated.
 
         Args:
-            qry (str): hash
+            report_id (str): report ID, either a job ID or "sha256:environment_id"
 
         Returns:
-            str: API response as JSON
+            dict: API response as JSON
         """
-
-        params = {
-            "hash": qry.encode('raw_unicode_escape').decode("ascii", errors='replace')
-        }
-        headers = {
-            "Accept": "application/json",
-            'api-key': self.opts['api_key']
-        }
         res = self.sf.fetchUrl(
-            'https://www.hybrid-analysis.com/api/v2/search/hash',
-            headers=headers,
+            f"{self.API_URL}/report/{urllib.parse.quote(report_id, safe=':')}/summary",
+            headers=self.headers(),
             timeout=15,
-            useragent="Falcon Sandbox",
-            postData=params
+            useragent="Falcon Sandbox"
         )
 
         time.sleep(self.opts['delay'])
 
         return self.parseApiResponse(res)
+
+    @staticmethod
+    def searchResults(data):
+        """Collect the SampleSearch records of a /search/terms reply.
+
+        The service answers with one SampleTermsSearch object
+        ({search_terms, count, result[]}), while the published OpenAPI
+        (v2.38.0) declares an array of them, so accept both.
+
+        Args:
+            data: decoded /search/terms reply
+
+        Returns:
+            list: SampleSearch dicts
+        """
+        envelopes = data if isinstance(data, list) else [data]
+        results = list()
+        for envelope in envelopes:
+            if not isinstance(envelope, dict):
+                continue
+            for result in envelope.get('result') or []:
+                if isinstance(result, dict):
+                    results.append(result)
+        return results
 
     def parseApiResponse(self, res: dict):
         """Parse HTTP response from API
@@ -170,7 +191,7 @@ class sfp_hybrid_analysis(SpiderFootPlugin):
             res (dict): HTTP response from SpiderFoot.fetchUrl()
 
         Returns:
-            str: API response as JSON
+            dict: API response as JSON
         """
         if not res:
             self.error("No response from Hybrid Analysis.")
@@ -181,6 +202,12 @@ class sfp_hybrid_analysis(SpiderFootPlugin):
             self.debug(f"API response: {res['content']}")
             return None
 
+        # Unknown report IDs, container files without a summary (410 SampleGone),
+        # or reports that are not finished yet.
+        if res['code'] in ['404', '410', '425']:
+            self.debug(f"Hybrid Analysis returned HTTP {res['code']}: {res['content']}")
+            return None
+
         # Future proofing - Hybrid Analysis does not implement rate limiting
         if res['code'] == '429':
             self.error("Failed to retrieve content from Hybrid Analysis: rate limit exceeded")
@@ -189,7 +216,12 @@ class sfp_hybrid_analysis(SpiderFootPlugin):
 
         # Catch all non-200 status codes, and presume something went wrong
         if res['code'] != '200':
-            self.error(f"Failed to retrieve content from Hybrid Analysis: Unexpected response status {res['code']}")
+            message = ''
+            try:
+                message = json.loads(res['content']).get('message', '')
+            except Exception:
+                pass
+            self.error(f"Failed to retrieve content from Hybrid Analysis: Unexpected response status {res['code']} {message}")
             self.errorState = True
             return None
 
@@ -211,15 +243,17 @@ class sfp_hybrid_analysis(SpiderFootPlugin):
         if self.errorState:
             return
 
+        self.debug(f"Received event, {eventName}, from {srcModuleName}")
+
+        if self.opts['api_key'] == "":
+            self.error(f"You enabled {self.__class__.__name__} but did not set an API key!")
+            self.errorState = True
+            return
+
         if eventData in self.results:
             return
 
         self.results[eventData] = True
-
-        self.debug(f"Received event, {eventName}, from {srcModuleName}")
-
-        if eventName not in ["IP_ADDRESS", "DOMAIN_NAME"]:
-            return
 
         if eventName == "IP_ADDRESS":
             data = self.queryHost(eventData)
@@ -228,60 +262,72 @@ class sfp_hybrid_analysis(SpiderFootPlugin):
         else:
             return
 
-        if data is None:
-            self.debug(f"No information found for{eventData}")
-            return
-
-        results = data.get("result")
+        results = self.searchResults(data)
 
         if not results:
+            self.debug(f"No information found for {eventData}")
             return
 
+        # One report per sample is enough to learn its domains and submission URLs.
+        report_ids = []
         hashes = []
-
         for result in results:
-            file_hash = result.get('sha256')
-            if file_hash:
-                hashes.append(file_hash)
+            if not isinstance(result, dict):
+                continue
 
-        if not hashes:
+            file_hash = result.get('sha256')
+            if not file_hash or file_hash in hashes:
+                continue
+
+            if result.get('job_id'):
+                report_id = str(result['job_id'])
+            elif result.get('environment_id') is not None:
+                report_id = f"{file_hash}:{result['environment_id']}"
+            else:
+                continue
+
+            hashes.append(file_hash)
+            report_ids.append(report_id)
+
+        if not report_ids:
             return
 
-        self.info(f"Found {len(hashes)} results for {eventData}")
+        self.info(f"Found {len(report_ids)} results for {eventData}")
 
-        evt = SpiderFootEvent('RAW_RIR_DATA', str(data), self.__name__, event)
+        evt = SpiderFootEvent('RAW_RIR_DATA', json.dumps(data), self.__name__, event)
         self.notifyListeners(evt)
 
         urls = []
         domains = []
 
-        for file_hash in hashes:
-            results = self.queryHash(file_hash)
+        for report_id in report_ids[:int(self.opts['max_reports'])]:
+            if self.checkForStop():
+                return
 
-            if not results:
-                self.debug(f"No information found for hash {file_hash}")
+            if self.errorState:
+                break
+
+            report = self.queryReportSummary(report_id)
+
+            if not isinstance(report, dict):
+                self.debug(f"No information found for report {report_id}")
                 continue
 
-            evt = SpiderFootEvent('RAW_RIR_DATA', str(results), self.__name__, event)
+            evt = SpiderFootEvent('RAW_RIR_DATA', json.dumps(report), self.__name__, event)
             self.notifyListeners(evt)
 
-            for result in results:
-                if not result:
+            for r in report.get('domains') or []:
+                if isinstance(r, str):
+                    domains.append(r.lower())
+
+            for submission in report.get('submissions') or []:
+                if not isinstance(submission, dict):
                     continue
+                url = submission.get('url')
+                if url:
+                    urls.append(url)
 
-                result_domains = result.get('domains')
-                if result_domains:
-                    for r in result_domains:
-                        domains.append(r)
-
-                submissions = result.get('submissions')
-                if submissions:
-                    for submission in submissions:
-                        url = submission.get('url')
-                        if url:
-                            urls.append(url)
-
-        for url in set(urls):
+        for url in sorted(set(urls)):
             host = self.sf.urlFQDN(url.lower())
 
             if not self.getTarget().matches(host, includeChildren=True, includeParents=True):
@@ -292,15 +338,17 @@ class sfp_hybrid_analysis(SpiderFootPlugin):
             evt = SpiderFootEvent('LINKED_URL_INTERNAL', url, self.__name__, event)
             self.notifyListeners(evt)
 
-        for domain in set(domains):
+        for domain in sorted(set(domains)):
             if self.checkForStop():
                 return
 
-            if domain in self.results:
+            if domain in self.results or domain in self.reported:
                 continue
 
             if not self.getTarget().matches(domain, includeChildren=True, includeParents=True):
                 continue
+
+            self.reported[domain] = True
 
             if self.opts['verify'] and not self.sf.resolveHost(domain) and not self.sf.resolveHost6(domain):
                 self.debug(f"Host {domain} could not be resolved")

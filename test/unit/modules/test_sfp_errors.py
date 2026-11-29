@@ -1,12 +1,19 @@
-import pytest
+# Fixtures (test/unit/modules/fixtures/sfp_errors/), 2026-11-29:
+#   php8_display_errors.html - PHP 8 display_errors/html_errors output (warning plus an
+#     uncaught mysqli_sql_exception), in the format php_error_cb prints
+#   aspnet_runtime_error.html - the ASP.NET "Server Error in '/' Application" runtime error page
+#   flask_debug_traceback.html - a traceback produced by running a failing sqlite3 query
+#     under CPython 3.12, wrapped in a debug error page
+#   tomcat_500.html - Apache Tomcat 9 "HTTP Status 500" exception report
+#   iana_contact.html - https://www.iana.org/contact as fetched, a page with no errors
 import unittest
 
 from modules.sfp_errors import sfp_errors
 from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
+from test.unit.modules.harness import ModuleHarness, fixture_text
 
 
-@pytest.mark.usefixtures
 class TestModuleErrors(unittest.TestCase):
 
     def test_opts(self):
@@ -172,3 +179,51 @@ class TestModuleErrors(unittest.TestCase):
         result = module.handleEvent(evt)
 
         self.assertIsNone(result)
+
+
+class TestModuleErrorsHarness(unittest.TestCase):
+
+    def page(self, h, data, url='https://spiderfoot.net/profile.php', module='sfp_spider'):
+        evt = h.event('TARGET_WEB_CONTENT', data, module=module)
+        evt.actualSource = url
+        before = len(h.events)
+        h.module.handleEvent(evt)
+        return [e.data for e in h.events[before:]]
+
+    def test_error_pages(self):
+        expected = {
+            'php8_display_errors.html': ['PHP Error', 'MySQL Error'],
+            'aspnet_runtime_error.html': ['ASP Error'],
+            'flask_debug_traceback.html': ['SQLite Error', 'Python Error'],
+            'tomcat_500.html': ['Generic Error', 'Java Error'],
+        }
+        for name, groups in expected.items():
+            with ModuleHarness(sfp_errors, self.default_options) as h:
+                self.assertEqual(groups, self.page(h, fixture_text(f'sfp_errors/{name}')), name)
+                self.assertEqual({'ERROR_MESSAGE'}, h.types())
+
+    def test_database_driver_messages(self):
+        with ModuleHarness(sfp_errors, self.default_options) as h:
+            data = self.page(h, "<b>Warning</b>:  pg_query(): Query failed: ERROR:  syntax error at or near \"'\" "
+                                "in <b>/var/www/html/search.php</b> on line <b>8</b><br />", url='https://spiderfoot.net/a')
+            self.assertEqual(['PHP Error', 'PostgreSQL Error'], data)
+            data = self.page(h, "Microsoft OLE DB Provider for ODBC Drivers error '80040e14' Unclosed quotation mark after the character string ''.", url='https://spiderfoot.net/b.asp')
+            self.assertEqual(['MSSQL Error'], data)
+            self.assertEqual(['Oracle Error'], self.page(h, 'ORA-00933: SQL command not properly ended', url='https://spiderfoot.net/c'))
+
+    def test_page_without_errors_produces_nothing(self):
+        with ModuleHarness(sfp_errors, self.default_options, target_value='iana.org') as h:
+            self.assertEqual([], self.page(h, fixture_text('sfp_errors/iana_contact.html'), url='https://www.iana.org/contact'))
+
+    def test_each_group_is_reported_once_per_url(self):
+        php = fixture_text('sfp_errors/php8_display_errors.html')
+        with ModuleHarness(sfp_errors, self.default_options) as h:
+            self.page(h, php)
+            self.assertEqual([], self.page(h, php))
+            self.assertEqual(['PHP Error', 'MySQL Error'], self.page(h, php, url='https://spiderfoot.net/other.php'))
+
+    def test_content_from_other_modules_or_sites_is_ignored(self):
+        php = fixture_text('sfp_errors/php8_display_errors.html')
+        with ModuleHarness(sfp_errors, self.default_options) as h:
+            self.assertEqual([], self.page(h, php, module='sfp_archiveorg'))
+            self.assertEqual([], self.page(h, php, url='https://example.com/profile.php'))

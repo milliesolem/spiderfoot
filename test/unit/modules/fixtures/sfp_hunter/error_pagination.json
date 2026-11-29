@@ -1,0 +1,9 @@
+{
+  "errors": [
+    {
+      "id": "pagination_error",
+      "code": 400,
+      "details": "You are limited to 10 email addresses per domain on the Free plan."
+    }
+  ]
+}

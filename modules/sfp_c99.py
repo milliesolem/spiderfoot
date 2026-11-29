@@ -11,6 +11,7 @@
 # -------------------------------------------------------------------------------
 
 import json
+import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -25,20 +26,23 @@ class sfp_c99(SpiderFootPlugin):
         "dataSource": {
             "website": "https://api.c99.nl/",
             "model": "COMMERCIAL_ONLY",
-            "references": ["https://api.c99.nl/api_overview", "https://api.c99.nl/faq"],
+            "references": [
+                "https://api.c99.nl/api_overview",
+                "https://api.c99.nl/documentation",
+                "https://api.c99.nl/faq"
+            ],
             "apiKeyInstructions": [
-                "Visit https://api.c99.nl",
-                "Click shop in the top navigation or go to https://api.c99.nl/dashboard/shop",
-                "Click purchase key on option 'C99.NL API KEY' (you can also purchase a 1 year key)",
+                "Visit https://api.c99.nl/shop",
+                "Choose the monthly or yearly plan and enter your e-mail address",
+                "Complete the checkout",
                 "You will receive your API key by email.",
             ],
             "favIcon": "https://api.c99.nl/favicon.ico",
             "logo": "https://api.c99.nl/assets/images/logo.png",
             "description": "C99 API service is versatile source of information. "
-            "They offer over 57 different APIs of which 10 are integrated in this module. "
-            "APIs that are integrated are subdomain finder, phone lookup, Skype resolver, "
-            "IP to Skype, firewall technology WAF detector, domain history, "
-            "IP to domains, IP geo location, proxy detector.",
+            "They offer over 30 different APIs of which 6 are integrated in this module. "
+            "APIs that are integrated are subdomain finder, phone lookup, "
+            "firewall technology WAF detector, IP to domains, IP geo location and proxy detector.",
         },
     }
 
@@ -64,6 +68,7 @@ class sfp_c99(SpiderFootPlugin):
         self.sf = sfc
         self.results = self.tempStorage()
         self.cohostcount = 0
+        self.errorState = False
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -73,8 +78,6 @@ class sfp_c99(SpiderFootPlugin):
             "DOMAIN_NAME",
             "PHONE_NUMBER",
             "IP_ADDRESS",
-            "USERNAME",
-            "EMAILADDR",
         ]
 
     def producedEvents(self):
@@ -83,32 +86,39 @@ class sfp_c99(SpiderFootPlugin):
             "GEOINFO",
             "INTERNET_NAME",
             "INTERNET_NAME_UNRESOLVED",
+            "DOMAIN_NAME",
             "PROVIDER_TELCO",
-            "PHYSICAL_ADDRESS",
             "PHYSICAL_COORDINATES",
-            "PROVIDER_DNS",
-            "IP_ADDRESS",
-            "USERNAME",
-            "ACCOUNT_EXTERNAL_OWNED",
             "WEBSERVER_TECHNOLOGY",
             "PROVIDER_HOSTING",
             "CO_HOSTED_SITE"
         ]
 
     def query(self, path, queryParam, queryData):
+        params = urllib.parse.urlencode({queryParam: queryData})
+
+        # The key may also be passed as ?key=, but the header keeps it out of URLs and logs.
         res = self.sf.fetchUrl(
-            f"https://api.c99.nl/{path}?key={self.opts['api_key']}&{queryParam}={queryData}&json",
+            f"https://api.c99.nl/{path}?{params}&json",
             timeout=self.opts["_fetchtimeout"],
             useragent="SpiderFoot",
+            headers={"X-Api-Key": self.opts["api_key"]},
         )
+
+        return self.parseApiResponse(res, path, queryData)
+
+    def parseApiResponse(self, res: dict, path: str = None, queryData: str = None):
+        if not res:
+            self.error("No response from C99 API")
+            return None
 
         if res["code"] == "429":
             self.error("Reaching rate limit on C99 API")
             self.errorState = True
             return None
 
-        if res["code"] == 400:
-            self.error("Invalid request or API key on C99 API")
+        if res["code"] in ["401", "403"]:
+            self.error("Invalid API key on C99 API")
             self.errorState = True
             return None
 
@@ -119,44 +129,56 @@ class sfp_c99(SpiderFootPlugin):
         try:
             info = json.loads(res["content"])
         except Exception as e:
-            self.errorState = True
             self.error(f"Error processing response from C99: {e}")
             return None
 
-        if not info.get('success', False):
+        if not isinstance(info, dict):
+            self.error("Unexpected response from C99")
             return None
 
-        return info
+        if info.get('success', False):
+            return info
+
+        # Failures come back as {"success": false, "error": "..."}, usually with HTTP 200
+        message = str(info.get('error', ''))
+
+        if res["code"] == "404":
+            # "API endpoint not found or temporarily unavailable for maintenance."
+            self.error(f"C99 API endpoint {path} is unavailable: {message}")
+            return None
+
+        if 'key' in message.lower():
+            # "API key does not exist.", expired or blocked keys
+            self.error(f"C99 rejected the API key: {message}")
+            self.errorState = True
+            return None
+
+        self.debug(f"C99 {path} returned no result for {queryData}: {message}")
+        return None
 
     def emitRawRirData(self, data, event):
         evt = SpiderFootEvent("RAW_RIR_DATA", str(data), self.__name__, event)
         self.notifyListeners(evt)
 
+    @staticmethod
+    def location(*parts):
+        return ", ".join([str(p) for p in parts if p and str(p).lower() != "unknown"])
+
     def emitPhoneData(self, phoneData, event):
         provider = phoneData.get("provider")
         carrier = phoneData.get("carrier")
-        city = phoneData.get("city")
         countryName = phoneData.get("country_name")
-        region = phoneData.get("region")
         found = False
 
-        if provider or carrier:
-            evt = SpiderFootEvent(
-                "PROVIDER_TELCO",
-                f"Provider: {provider}, Carrier: {carrier}",
-                self.__name__,
-                event,
-            )
+        telco = carrier or provider
+        if telco:
+            evt = SpiderFootEvent("PROVIDER_TELCO", telco, self.__name__, event)
             self.notifyListeners(evt)
             found = True
 
-        if city or countryName or region:
-            evt = SpiderFootEvent(
-                "PHYSICAL_ADDRESS",
-                f"Country: {countryName}, Region: {region}, City: {city}",
-                self.__name__,
-                event,
-            )
+        location = self.location(phoneData.get("city"), phoneData.get("region"), countryName)
+        if location:
+            evt = SpiderFootEvent("GEOINFO", location, self.__name__, event)
             self.notifyListeners(evt)
             found = True
 
@@ -170,7 +192,10 @@ class sfp_c99(SpiderFootPlugin):
             if self.checkForStop():
                 return
 
-            subDomain = subDomainElem.get("subdomain", "").strip()
+            if not isinstance(subDomainElem, dict):
+                continue
+
+            subDomain = str(subDomainElem.get("subdomain") or "").strip().lower()
 
             if subDomain:
                 self.emitHostname(subDomain, event)
@@ -179,52 +204,11 @@ class sfp_c99(SpiderFootPlugin):
         if found:
             self.emitRawRirData(subDomainData, event)
 
-    def emitDomainHistoryData(self, domainHistoryData, event):
-        found = False
-
-        for domainHistoryElem in domainHistoryData:
-            if self.checkForStop():
-                return
-
-            ip = domainHistoryElem.get("ip_address")
-
-            if self.sf.validIP(ip):
-                evt = SpiderFootEvent(
-                    "IP_ADDRESS",
-                    ip,
-                    self.__name__,
-                    event,
-                )
-                self.notifyListeners(evt)
-                found = True
-
-        if found:
-            self.emitRawRirData(domainHistoryData, event)
-
-    def emitIpToSkypeData(self, data, event):
-        skype = data.get("skype")
-
-        if skype:
-            evt = SpiderFootEvent(
-                "ACCOUNT_EXTERNAL_OWNED",
-                f"Skype [{skype}]",
-                self.__name__,
-                event,
-            )
-            self.notifyListeners(evt)
-
-            evt = SpiderFootEvent(
-                "USERNAME",
-                skype,
-                self.__name__,
-                event,
-            )
-            self.notifyListeners(evt)
-
-            self.emitRawRirData(data, event)
-
     def emitIpToDomainsData(self, data, event):
-        domains = data.get("domains")
+        # Domains are listed under "data"; older responses used "domains"
+        domains = data.get("data")
+        if domains is None:
+            domains = data.get("domains")
         found = False
 
         if isinstance(domains, list):
@@ -232,7 +216,10 @@ class sfp_c99(SpiderFootPlugin):
                 if self.checkForStop():
                     return
 
-                domain = domain.strip()
+                if not isinstance(domain, str):
+                    continue
+
+                domain = domain.strip().lower()
                 if domain:
                     self.emitHostname(domain, event)
                     found = True
@@ -256,18 +243,19 @@ class sfp_c99(SpiderFootPlugin):
     def emitGeoIPData(self, data, event):
         found = False
 
-        hostName = data.get("hostname", "").strip()
+        hostName = str(data.get("hostname") or "").strip().lower()
         if hostName:
             self.emitHostname(hostName, event)
             found = True
 
         record = data.get("records")
 
-        if record:
+        if isinstance(record, dict):
             country = record.get("country_name")
-            region = record["region"].get("name") if record.get("region") else None
+            region = record.get("region")
+            if isinstance(region, dict):
+                region = region.get("name")
             city = record.get("city")
-            postalCode = record.get("postal_code")
             latitude = record.get("latitude")
             longitude = record.get("longitude")
             provider = record.get("isp")
@@ -292,10 +280,11 @@ class sfp_c99(SpiderFootPlugin):
                 self.notifyListeners(evt)
                 found = True
 
-            if region or country or city or postalCode:
+            location = self.location(city, region, country)
+            if location:
                 evt = SpiderFootEvent(
                     "GEOINFO",
-                    f"Country: {country}, Region: {region}, City: {city}, Postal code: {postalCode}",
+                    location,
                     self.__name__,
                     event,
                 )
@@ -305,42 +294,18 @@ class sfp_c99(SpiderFootPlugin):
         if found:
             self.emitRawRirData(data, event)
 
-    def emitSkypeResolverData(self, data, event):
-        ip = data.get("ip")
-        ips = data.get("ips")
-        found = False
-
-        if ip and ip not in ips:
-            evt = SpiderFootEvent(
-                "IP_ADDRESS",
-                ip,
-                self.__name__,
-                event,
-            )
-            self.notifyListeners(evt)
-            found = True
-
-        if isinstance(ips, list):
-            found = True
-            for ipElem in ips:
-                if self.checkForStop():
-                    return
-
-                evt = SpiderFootEvent(
-                    "IP_ADDRESS",
-                    ipElem.strip(),
-                    self.__name__,
-                    event,
-                )
-                self.notifyListeners(evt)
-
-        if found:
-            self.emitRawRirData(data, event)
+    @staticmethod
+    def isNoFirewall(result):
+        # The endpoint returns "the detected firewall or a confirmation of none"
+        text = str(result).strip().lower()
+        if text in ["", "none", "no", "false", "unknown", "n/a"]:
+            return True
+        return text.startswith(("no ", "not ", "nothing")) or "not detected" in text
 
     def emitWafDetectorData(self, data, event):
         firewall = data.get("result")
 
-        if firewall:
+        if firewall and not self.isNoFirewall(firewall):
             evt = SpiderFootEvent(
                 "WEBSERVER_TECHNOLOGY",
                 f"Firewall detected: {firewall}",
@@ -352,6 +317,11 @@ class sfp_c99(SpiderFootPlugin):
 
     def emitHostname(self, data, event):
         if not self.sf.validHost(data, self.opts['_internettlds']):
+            return
+
+        # ip2domains lists tens of thousands of names for shared IPs. Once
+        # enough co-hosts are reported, skip their DNS lookups altogether.
+        if self.cohostcount >= self.opts['maxcohost'] and not self.getTarget().matches(data):
             return
 
         if self.opts["verify"] and not self.sf.resolveHost(data) and not self.sf.resolveHost6(data):
@@ -413,7 +383,7 @@ class sfp_c99(SpiderFootPlugin):
             phoneData = self.query("phonelookup", "number", eventData)
             phoneData = phoneData.get("details") if phoneData else None
 
-            if phoneData:
+            if isinstance(phoneData, dict):
                 self.emitPhoneData(phoneData, event)
 
         if eventName == "DOMAIN_NAME":
@@ -425,13 +395,8 @@ class sfp_c99(SpiderFootPlugin):
             if isinstance(subDomainData, list):
                 self.emitSubDomainData(subDomainData, event)
 
-            domainHistoryData = self.query("domainhistory", "domain", eventData)
-            domainHistoryData = (
-                domainHistoryData.get("result") if domainHistoryData else None
-            )
-
-            if isinstance(domainHistoryData, list):
-                self.emitDomainHistoryData(domainHistoryData, event)
+            if self.errorState:
+                return
 
             wafDetectorData = self.query("firewalldetector", "url", eventData)
 
@@ -439,31 +404,26 @@ class sfp_c99(SpiderFootPlugin):
                 self.emitWafDetectorData(wafDetectorData, event)
 
         if eventName == "IP_ADDRESS":
-            ipToSkypeData = self.query("ip2skype", "ip", eventData)
-
-            if ipToSkypeData:
-                self.emitIpToSkypeData(ipToSkypeData, event)
-
             ipToDomainsData = self.query("ip2domains", "ip", eventData)
 
             if ipToDomainsData:
                 self.emitIpToDomainsData(ipToDomainsData, event)
+
+            if self.errorState:
+                return
 
             proxyDetectionData = self.query("proxydetector", "ip", eventData)
 
             if proxyDetectionData:
                 self.emitProxyDetectionData(proxyDetectionData, event)
 
+            if self.errorState:
+                return
+
             geoIPData = self.query("geoip", "host", eventData)
 
             if geoIPData:
                 self.emitGeoIPData(geoIPData, event)
-
-        if eventName == "USERNAME":
-            skypeResolverData = self.query("skyperesolver", "username", eventData)
-
-            if skypeResolverData:
-                self.emitSkypeResolverData(skypeResolverData, event)
 
 
 # End of sfp_c99 class

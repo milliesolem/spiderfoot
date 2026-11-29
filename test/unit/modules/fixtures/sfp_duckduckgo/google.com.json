@@ -1,0 +1,40 @@
+{
+ "Heading": "Google Search",
+ "Type": "A",
+ "AbstractText": "Google Search is a search engine operated by Google. Launched in 1998 as the company's inaugural product and mostly developed by the company's co-founders, Larry Page and Sergey Brin, it allows users to search for information by entering keywords or queries into a search box on its website or applications, with results indexed by PageRank and other proprietary algorithms. Its homepage is recognized for its minimalist design, with the Google logo or a variant positioned above the search box on an otherwise mostly blank, white screen. Since the AI boom in the 2020s, the service has been heavily integrated with generative artificial intelligence technology through features such as AI Overviews and AI Mode. As a significant vehicle for Google's online advertising business, at the top of the search engine results page is often a sponsored result section. Google.com is the most-visited website in the world; as of 2026, it has an est. 90% share of the global search-engine market.",
+ "AbstractSource": "Wikipedia",
+ "AbstractURL": "https://en.wikipedia.org/wiki/Google_Search",
+ "Entity": "infobox",
+ "Redirect": "",
+ "Results": [],
+ "RelatedTopics": [
+  {
+   "FirstURL": "https://duckduckgo.com/c/Google_Search",
+   "Text": "Google Search Category"
+  },
+  {
+   "FirstURL": "https://duckduckgo.com/c/Websites_which_mirror_Wikipedia",
+   "Text": "Websites which mirror Wikipedia"
+  },
+  {
+   "FirstURL": "https://duckduckgo.com/c/Music_search_engines",
+   "Text": "Music search engines"
+  },
+  {
+   "FirstURL": "https://duckduckgo.com/c/Alphabet_Inc.",
+   "Text": "Alphabet Inc."
+  },
+  {
+   "FirstURL": "https://duckduckgo.com/c/Google_services",
+   "Text": "Google services"
+  },
+  {
+   "FirstURL": "https://duckduckgo.com/c/Multilingual_websites",
+   "Text": "Multilingual websites"
+  },
+  {
+   "FirstURL": "https://duckduckgo.com/c/Internet_search_engines",
+   "Text": "Internet search engines"
+  }
+ ]
+}

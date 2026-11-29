@@ -1,199 +1,209 @@
 <%include file="HEADER.tmpl"/>
-    <script type='text/javascript' src='${docroot}/static/js/spiderfoot.opts.js'></script>
-    <h2>Settings</h2>
-% if updated:
-<div class="alert alert-success">
- <button type="button" class="close" data-dismiss="alert">&times;</button>
- <h4>Success!</h4>
- Settings updated. These will take effect the next time you run a scan.
-</div>
+<%
+    import re
+    modules = opts.get('__modules__') or {}
+    globaldescs = opts.get('__globaloptdescs__') or {}
+    mods = sorted(modules.keys(), key=lambda m: str(modules[m].get('name') or m).upper())
+
+    def shown_opts(mod):
+        return sorted(k for k in (modules[mod].get('opts') or {}) if not k.startswith('_'))
+
+    def key_kind(mod):
+        # 'required' or 'optional' (the "apikey" or "apikey-optional" flag); a
+        # module without either flag but with an api_key option needs a key
+        labels = modules[mod].get('labels') or []
+        if 'apikey-optional' in labels:
+            return 'optional'
+        if 'apikey' in labels or any('api_key' in k for k in shown_opts(mod)):
+            return 'required'
+        return None
+
+    def key_set(mod):
+        o = modules[mod].get('opts') or {}
+        return any('api_key' in k and str(o[k]).strip() for k in o)
+
+    def key_attr(kind):
+        # data-key for the rail filter: "1" needs a key, "optional" works without one
+        if kind == 'required':
+            return ' data-key="1"'
+        if kind == 'optional':
+            return ' data-key="optional"'
+        return ''
+
+    def key_title(kind, is_set):
+        if kind == 'optional':
+            return 'Optional API key set' if is_set else 'API key optional: works without one, a key raises its limits'
+        return 'API key set' if is_set else 'Needs an API key'
+
+    flag_words = {
+        'apikey': 'Needs an API key', 'apikey-optional': 'API key optional', 'slow': 'Slow',
+        'invasive': 'Invasive', 'errorprone': 'Error-prone', 'tor': 'Tor', 'tool': 'External tool',
+    }
+
+    def kind(value):
+        if isinstance(value, bool):
+            return 'bool'
+        if isinstance(value, int):
+            return 'int'
+        if isinstance(value, list):
+            return 'list'
+        return 'str'
+
+    def as_text(value):
+        if isinstance(value, list):
+            return ','.join(str(x) for x in value)
+        return str(value)
+
+    url_re = re.compile(r'(https?://[^\s<>"]+)')
+
+    def split_links(text):
+        # [(is_link, text)]; links are only ever http(s)
+        parts = []
+        for i, piece in enumerate(url_re.split(str(text))):
+            if piece:
+                parts.append((i % 2 == 1, piece))
+        return parts
+
+    notice = 'Settings saved. They apply to scans you start from now on.' if updated else ''
+%>
+<%def name="control(oid, value, label_id, name)">\
+% if kind(value) != 'bool' and is_secret(name, value):
+<%
+    # A secret is never written into the page: the field starts empty and says
+    # whether a value is stored. The page leaves an untouched one out of what
+    # it saves, so the stored value stays; Clear saves it as empty. A URL with
+    # user:password@ in it is one too: only its scheme and host are shown.
+    stored = bool(as_text(value).strip())
+    shown = url_shown(name, value)
+    placeholder = (f'{shown} · type to replace' if shown else 'Set · type to replace') if stored else 'Not set'
+%>\
+<div class="secret" data-state="${'set' if stored else 'empty'}"><input class="field mono" type="password" id="${oid}" data-opt="${oid}" data-kind="secret" data-set="${'1' if stored else '0'}" aria-labelledby="${label_id}" aria-describedby="${label_id}-state" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore spellcheck="false" placeholder="${placeholder}">\
+% if stored:
+<button class="link-btn" type="button" data-clear="${oid}" aria-label="Clear ${name}">Clear</button>\
 % endif
-<form class="form" action='${docroot}/savesettings' id="savesettingsform" method='POST' enctype="multipart/form-data">
-<div class='text-left'>
-    <input type=hidden id='allopts' name='allopts' value=''>
-    <input type=hidden id='token' name='token' value="${token}">
-    <input type="file" name='configFile' id="configFile" class='hidden' onChange='$("#savesettingsform").submit()' />
-    <button id="btn-save-changes" class='btn btn-primary' type="submit">Save Changes</button>
-    <button id="btn-import-config" class='btn btn-info'>Import API Keys</button>
-    <button id="btn-opt-export" class='btn btn-info'>Export API Keys</button>
-    <button id="btn-reset-settings" class='btn btn-danger'>Reset to Factory Default</button>
-<br><br>
+<span class="sr-only" id="${label_id}-state" aria-live="polite">${'A value is set. It is not shown; type a new one to replace it.' if stored else 'No value is set.'}</span></div>
+% elif kind(value) == 'bool':
+<input class="switch" type="checkbox" id="${oid}" data-opt="${oid}" data-kind="bool" aria-labelledby="${label_id}"${' checked' if value else '' | n}>
+% elif kind(value) == 'int':
+<input class="field mono" type="text" inputmode="numeric" id="${oid}" data-opt="${oid}" value="${as_text(value)}" aria-labelledby="${label_id}" autocomplete="off" spellcheck="false">
+% else:
+<input class="field mono" type="text" id="${oid}" data-opt="${oid}" value="${as_text(value)}" aria-labelledby="${label_id}" autocomplete="off" spellcheck="false" placeholder="Not set">
+% endif
+</%def>
+<main class="settings" data-notice="${notice}">
+<h1 class="sr-only">Settings</h1>
+<form action="${docroot}/savesettings" id="savesettingsform" method="post" enctype="multipart/form-data">
+<input type="hidden" id="allopts" name="allopts" value="">
+<input type="hidden" id="token" name="token" value="${token}">
+<input type="file" name="configFile" id="configFile" accept=".cfg,.txt,text/plain" hidden>
+<div class="bar" role="toolbar" aria-label="Settings">
+<button class="btn quiet rail-toggle" type="button" id="btn-sections" aria-expanded="false" aria-controls="optrail"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>Modules</button>
+<button class="btn quiet" type="button" id="btn-import-config" title="Read a SpiderFoot.cfg file of option=value lines" aria-label="Import API keys"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg><span class="word">Import API keys</span></button>
+<button class="btn quiet" type="button" id="btn-opt-export" title="Download every API key as a SpiderFoot.cfg file" aria-label="Export API keys"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span class="word">Export API keys</span></button>
+<button class="btn quiet" type="button" id="btn-reset-settings" title="Reset every setting to its default" aria-label="Reset to factory default"><svg class="icon" aria-hidden="true"><use href="#i-rotate"/></svg><span class="word">Reset to factory default</span></button>
+<span class="count push" id="dirty" aria-live="polite"></span>
+<button class="btn primary" type="submit" id="btn-save-changes"><span>Save<span class="wide-only"> changes</span></span></button>
 </div>
-
-<div class="tabbable tabs-left">
-<ul class="nav nav-pills nav-stacked col-md-3">
-<li id='tab_global' class="active"><a href="#">Global</a></li>
-% for mod in sorted(opts['__modules__'].keys()):
-    <% keylist = dict((k, v) for k, v in opts['__modules__'][mod]['opts'].items() if not k.startswith('_')) %>
-    % if len(keylist) > 0:
-        <% keyicon = "" %>
-        <% apikeylist = dict((k, v) for k, v in opts['__modules__'][mod]['opts'].items() if k.find("api_key") >= 0) %>
-        <% 
-        if len(apikeylist) > 0: 
-            keyicon = "&nbsp;&nbsp;<i class=\"glyphicon glyphicon-lock\"></i>"
-        %>
-        <li id='tab_${mod}'><a href='#' onclick='switchTab("${mod}");' >${opts['__modules__'][mod]['name']}${keyicon}</a></li>
-    % endif
-% endfor
-</ul>
+<div class="settings-body">
+<aside class="rail" id="optrail" aria-label="Sections">
+<label class="filter"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="modfilter" placeholder="Filter modules" aria-label="Filter modules" autocomplete="off"></label>
+<div class="toggles" role="group" aria-label="Show">
+<button type="button" data-show="all" aria-pressed="true">All</button>
+<button type="button" data-show="keys" aria-pressed="false">Need an API key</button>
+<button type="button" data-show="optional-keys" aria-pressed="false">Key optional</button>
 </div>
-
-<div class="tab-content col-md-9">
-
-<div id='optsect_global' class="tab-pane active">
-<h4>Global Settings</h4>
-<table class='table table-bordered table-striped'>
-<thead><tr> <th>Option</th> <th>Value</th></tr></thead><tbody>
-% for opt in sorted(opts.keys()):
-    % if not opt.startswith("__"):
-    <tr><td>${opts['__globaloptdescs__'].get(opt) or "No description available"}</td><td style='vertical-align: middle'>
-        % if type(opts[opt]) is int:
-        <div class='form-group'>
-            <input id='${opt}' class='form-control' type=text value="${opts[opt]}">
-        </div>
-        % endif
-        % if type(opts[opt]) is str:
-        <div class='form-group'>
-            <input id='${opt}' style='width: 500px' class='form-control' type=text value="${opts[opt]}">
-        </div>
-        % endif
-        % if type(opts[opt]) is bool:
-        <%
-            if opts[opt] == True:
-                seltrue = "selected"
-                selfalse = ""
-            else:
-                selfalse = "selected"  
-                seltrue = ""
-        %>
-            <select id='${opt}' class='form-control'>
-                <option value=1 ${seltrue}>True</option>
-                <option value=0 ${selfalse}>False</option>
-            </select>
-        % endif
-        % if type(opts[opt]) is list and type(opts[opt][0]) is str:
-            <% expandedopt = ','.join(opts[opt]) %>
-            <div class='form-group'>
-                <input id='${opt}' style='width: 500px' class='form-control' type=text value="${expandedopt}">
-            </div>
-        % endif
-        % if type(opts[opt]) is list and type(opts[opt][0]) is int:
-            <% expandedopt = ','.join(str(x) for x in opts[opt]) %>
-            <div class='form-group'>
-                <input id='${opt}' class='form-control' type=text value="${expandedopt}">
-            </div>
-        % endif
-    </td></tr>
-    % endif
-% endfor
-</tbody>
-</table>
-</div>
-% for mod in sorted(opts['__modules__'].keys()):
-    <%
-        summary = opts['__modules__'][mod].get('descr') or 'No summary available.'
-        categories = opts['__modules__'][mod].get('cats') or []
-        labels = opts['__modules__'][mod].get('labels') or []
-        meta = opts['__modules__'][mod].get('meta')
-        modopts = opts['__modules__'][mod].get('opts')
-        optdescs = opts['__modules__'][mod].get('optdescs')
-        data_source = meta.get('dataSource') or {}
-        website = data_source.get('website') or ''
-        description = data_source.get('description') or ''
-        apiKeyInstructions = data_source.get('apiKeyInstructions') or ''
-    %>
-    <div id='optsect_${mod}' class="tab-pane" style="display: none">
-    <h4>${opts['__modules__'][mod]['name']} (${mod})</h4>
-
-    <table class='table table-bordered table-striped'>
-    <tbody>
-    <tr><td>Summary</td><td>${summary}<br/><br/>${description}</td></tr>
-
-    % if categories:
-    <tr><td>Categories:</td><td>${', '.join(categories)}</td><tr>
-    % endif
-
-    % if labels:
-    <tr><td>Tags:</td><td>${', '.join(labels)}</td><tr>
-    % endif
-
-    % if website:
-    <tr><td>Website:</td><td><a href="${website}" target=_new>${website}</a></td></tr>
-    % endif
-
-    </tbody>
-    </table>
-
-    <h4>Settings</h4>
-    <table class='table table-bordered table-striped'>
-    <thead><tr><th>Option</th> <th>Value</th></tr></thead>
-    <tbody>
-
-    % for opt in sorted(modopts.keys()):
-        % if not opt.startswith("_"):
-            <tr>
-              <td>${optdescs.get(opt) or "No description available."}
-                % if "api_key" in opt:
-                    % if apiKeyInstructions:
-                        <%
-                            import re
-                            instructions = ""
-                            for step in apiKeyInstructions:
-                                if "https://" in step or "http://" in step:
-                                    step = re.sub(r'(https?://.[^ ]+)', '<a target=_new href=\'\\1\'>\\1</a>', step)
-                                instructions += f"<li>{step}</li>"
-                        %>
-                        &nbsp;&nbsp;<a href='#' data-html="true" data-toggle="popover" data-trigger="focus" title="Instructions" data-content="<ol>${instructions}</ol>"><i class="glyphicon glyphicon-question-sign"></i></a>
-                    % endif
-                % endif
-              </td>
-              <td style='vertical-align: middle'>
-            % if type(modopts[opt]) is int:
-                <div class='form-group'>
-                    <input id='${mod}:${opt}' class='form-control' type=text value="${modopts[opt]}">
-                </div>
-            % endif
-            % if type(modopts[opt]) is str:
-                <div class='form-group'>
-                    <input id='${mod}:${opt}' style='width: 500px' class='form-control' type=text value="${modopts[opt]}">
-                </div>
-            % endif
-            % if type(modopts[opt]) is bool:
-            <%
-                if modopts[opt] == True:
-                    seltrue = "selected"
-                    selfalse = ""
-                else:
-                    selfalse = "selected"
-                    seltrue = ""
-            %>
-                <select id='${mod}:${opt}' class='form-control'>
-                    <option value=1 ${seltrue}>True</option>
-                    <option value=0 ${selfalse}>False</option>
-                </select>
-            % endif
-            % if type(modopts[opt]) is list and type(modopts[opt][0]) is str:
-                <% expandedopt = ','.join(modopts[opt]) %>
-                <div class='form-group'>
-                    <input id='${mod}:${opt}' style='width: 500px' class='form-control' type=text value="${expandedopt}">
-                </div>
-            % endif
-            % if type(modopts[opt]) is list and type(modopts[opt][0]) is int:
-                <% expandedopt = ','.join(str(x) for x in modopts[opt]) %>
-                <div class='form-group'>
-                    <input id='${mod}:${opt}' class='form-control' type=text value="${expandedopt}">
-                </div>
-            % endif
-
-            </td></tr>
-        % endif
-    % endfor
-    </tbody>
-    </table>
-    </div>
+<div class="rail-list" id="raillist">
+<button type="button" id="tab_global" data-section="global" aria-current="true"><span class="label">Global</span></button>
+<div class="divider" role="separator"></div>
+% for mod in mods:
+% if shown_opts(mod):
+<% kk = key_kind(mod) %>\
+<button type="button" id="tab_${mod}" data-section="${mod}" data-text="${(str(modules[mod].get('name') or '') + ' ' + mod).lower()}"${key_attr(kk) | n}><span class="label">${modules[mod].get('name') or mod}</span>\
+% if kk:
+<% ks = key_set(mod) %>\
+<svg class="icon${' key-optional' if kk == 'optional' else ''}${' is-set' if ks else ''}" role="img" aria-label="${key_title(kk, ks)}"><title>${key_title(kk, ks)}</title><use href="#i-key"/></svg>\
+% endif
+</button>
+% endif
 % endfor
 </div>
-</div> <!-- /tabbable tabs-left -->
+</aside>
+<div class="settings-pane">
+<section class="optsect" id="optsect_global" aria-labelledby="h_global">
+<h2 id="h_global">Global</h2>
+<p class="about-mod">Options every module shares. Modules can override some of them.</p>
+<h3>Options</h3>
+<div class="opts">
+% for opt in sorted(k for k in opts.keys() if not k.startswith('__')):
+<div class="opt-row"><label for="${opt}" id="l_${opt}">${globaldescs.get(opt) or 'No description available.'}<span class="key-name">${opt}</span></label><div class="control">${control(opt, opts[opt], 'l_' + opt, opt)}</div></div>
+% endfor
+</div>
+</section>
+% for mod in mods:
+% if shown_opts(mod):
+<%
+    info = modules[mod]
+    meta = info.get('meta') or {}
+    source = meta.get('dataSource') or {}
+    website = str(source.get('website') or '')
+    description = str(source.get('description') or '')
+    steps = source.get('apiKeyInstructions') or []
+    if isinstance(steps, str):
+        steps = [steps]
+    cats = info.get('cats') or []
+    labels = info.get('labels') or []
+    optdescs = info.get('optdescs') or {}
+    modopts = info.get('opts') or {}
+%>
+<section class="optsect" id="optsect_${mod}" aria-labelledby="h_${mod}" hidden>
+<h2 id="h_${mod}">${info.get('name') or mod} <span class="mono">${mod}</span></h2>
+<div class="about-mod"><p>${info.get('descr') or 'No summary available.'}</p>\
+% if description and description != info.get('descr'):
+<p>${description}</p>\
+% endif
+</div>
+% if cats or labels or website:
+<dl class="facts">
+% if cats:
+<dt>Category</dt><dd>${', '.join(str(c) for c in cats)}</dd>
+% endif
+% if labels:
+<dt>Flags</dt><dd>${', '.join(flag_words.get(str(x), str(x)) for x in labels)}</dd>
+% endif
+% if website.startswith(('http://', 'https://')):
+<dt>Website</dt><dd><a href="${website}" target="_blank" rel="noopener noreferrer">${website}</a></dd>
+% endif
+</dl>
+% endif
+<h3>Options</h3>
+<div class="opts">
+% for opt in shown_opts(mod):
+<% oid = mod + ':' + opt %>\
+<div class="opt-row"><div class="label"><label for="${oid}" id="l_${oid}">${optdescs.get(opt) or 'No description available.'}<span class="key-name">${opt}</span></label>\
+% if 'api_key' in opt and steps:
+<details class="howto"><summary><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg>How to get a key</summary><ol>
+% for step in steps:
+<li>\
+% for is_link, piece in split_links(step):
+% if is_link:
+<a href="${piece}" target="_blank" rel="noopener noreferrer">${piece}</a>\
+% else:
+${piece}\
+% endif
+% endfor
+</li>
+% endfor
+</ol></details>\
+% endif
+</div><div class="control">${control(oid, modopts[opt], 'l_' + oid, opt)}</div></div>
+% endfor
+</div>
+</section>
+% endif
+% endfor
+</div>
+</div>
 </form>
-<br><br>
+</main>
+<script defer src="${docroot}/static/js/spiderfoot.opts.js"></script>
 <%include file="FOOTER.tmpl"/>

@@ -1,0 +1,36 @@
+{
+ "status_code": "200",
+ "status_message": "Results found.",
+ "results": [
+  {
+   "domain": "i9.ytimg.com",
+   "first_seen": "2018-04-04 12:54:38",
+   "last_seen": "2021-01-06 21:36:08"
+  },
+  {
+   "domain": "cse.google.ru",
+   "first_seen": "2016-08-20 03:00:20",
+   "last_seen": "2021-01-06 15:56:16"
+  },
+  {
+   "domain": "www.youtube-nocookie.com",
+   "first_seen": "2016-07-12 09:27:48",
+   "last_seen": "2021-01-03 11:59:54"
+  },
+  {
+   "domain": "www.youtube.com",
+   "first_seen": "2016-01-29 11:09:02",
+   "last_seen": "2021-01-02 07:14:02"
+  },
+  {
+   "domain": "img.youtube.com",
+   "first_seen": "2016-03-24 15:10:22",
+   "last_seen": "2020-08-24 23:39:57"
+  },
+  {
+   "domain": "sites.google.com",
+   "first_seen": "2019-09-12 15:19:20",
+   "last_seen": "2020-07-28 13:52:34"
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+[{"cause": "git_dir", "url": "http://www.example.com/.git/config", "misc": ""}, {"cause": "dotenv", "url": "http://www.example.com/.env", "misc": ""}, {"cause": "optionsbleed", "url": "https://www.example.com", "misc": "GET,HEAD,OPTIONS,,HEAD,,HEAD"}, {"cause": "axfr", "url": "www.example.com", "misc": "ns1.example.com."}]

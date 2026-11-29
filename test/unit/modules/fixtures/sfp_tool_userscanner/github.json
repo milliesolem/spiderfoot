@@ -1,0 +1,93 @@
+[
+  {
+    "status": "Found",
+    "reason": "",
+    "username": "github",
+    "site_name": "Github",
+    "category": "Dev",
+    "url": "https://github.com/github",
+    "extra": {
+      "name": "GitHub",
+      "bio": "How people build software.",
+      "location": "United States of America",
+      "website": "https://github.com/about",
+      "followers": "97319",
+      "public_repos": "573",
+      "created_at": "2008-05-11T04:37:31Z",
+      "links": "https://github.com/about"
+    },
+    "media": {
+      "avatar": "https://avatars.githubusercontent.com/u/9919?v=4"
+    }
+  },
+  {
+    "status": "Found",
+    "reason": "",
+    "username": "github",
+    "site_name": "Discord",
+    "category": "Social",
+    "url": "https://discord.com",
+    "extra": {},
+    "media": {}
+  },
+  {
+    "status": "Error",
+    "reason": "Unexpected status: 200",
+    "username": "github",
+    "site_name": "X (twitter)",
+    "category": "Social",
+    "url": "https://x.com/github",
+    "extra": {},
+    "media": {}
+  },
+  {
+    "status": "Found",
+    "reason": "",
+    "username": "github",
+    "site_name": "Youtube",
+    "category": "Social",
+    "url": "https://youtube.com/@github",
+    "extra": {
+      "youtube_channel_id": "UC7c3Kb6jYCRj4JOHHZTxKsQ",
+      "channel_url": "https://www.youtube.com/channel/UC7c3Kb6jYCRj4JOHHZTxKsQ",
+      "fullname": "GitHub",
+      "bio": "GitHub is the AI-powered developer platform to build, scale, and deliver secure software. We make it easier for developers to be developers: to work together, to solve challenging problems, and to create the world’s most important technologies. We foster a collaborative community that can come together—as individuals and in teams—to create the future of software and make a difference in the world.",
+      "keywords": "git github computer programming developers CI/CD actions codespaces security \"software development\" \"github copilot\" \"artificial intelligence\" coding \"github for beginners\" \"developer news\" \"github universe\"",
+      "subscribers": "716K subscribers"
+    },
+    "media": {
+      "image": "https://yt3.googleusercontent.com/piFr0Dgv_ejscYs1FmFYk8MAoRGzvG56eBAmZ7RVmYrX8RH1nrpZziZdG9GbQFyJyOHeNyuVPQ=s900-c-k-c0x00ffffff-no-rj"
+    }
+  },
+  {
+    "status": "Found",
+    "reason": "",
+    "username": "github",
+    "site_name": "Tiktok",
+    "category": "Social",
+    "url": "https://www.tiktok.com/@github",
+    "extra": {
+      "username": "github",
+      "name": "GitHub",
+      "user_id": "7054646017946403845",
+      "bio": "The AI-powered developer platform to build, scale, and deliver secure software.",
+      "followers": "158900",
+      "following": "33",
+      "likes": "622100",
+      "verified": "true"
+    },
+    "media": {
+      "avatar": "https://p16-common-sign.tiktokcdn-eu.com/tos-no1a-avt-0068c001-no/4984c18794f0496986c8b14c734bad6b~tplv-tiktokx-cropcenter:100:100.jpeg"
+    }
+  },
+  {
+    "status": "Error",
+    "reason": "TypeError: 'nonetype' object is not iterable",
+    "username": "github",
+    "site_name": "Twitch",
+    "category": "Creator",
+    "url": "https://twitch.tv/github",
+    "extra": {},
+    "media": {}
+  }
+]

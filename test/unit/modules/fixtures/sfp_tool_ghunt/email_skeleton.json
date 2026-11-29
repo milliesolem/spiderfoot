@@ -1,0 +1,215 @@
+{
+  "PROFILE_CONTAINER": {
+    "profile": {
+      "personId": "",
+      "sourceIds": {
+        "PROFILE": {
+          "lastUpdated": null
+        }
+      },
+      "emails": {
+        "PROFILE": {
+          "value": ""
+        }
+      },
+      "names": {
+        "PROFILE": {
+          "fullname": "",
+          "firstName": "",
+          "lastName": ""
+        }
+      },
+      "profileInfos": {
+        "PROFILE": {
+          "userTypes": []
+        }
+      },
+      "profilePhotos": {
+        "PROFILE": {
+          "url": "",
+          "isDefault": false,
+          "flathash": null
+        }
+      },
+      "coverPhotos": {
+        "PROFILE": {
+          "url": "",
+          "isDefault": false,
+          "flathash": null
+        }
+      },
+      "inAppReachability": {
+        "PROFILE": {
+          "apps": []
+        }
+      },
+      "extendedData": {
+        "dynamiteData": {
+          "presence": "",
+          "entityType": "",
+          "dndState": "",
+          "customerId": ""
+        },
+        "gplusData": {
+          "contentRestriction": "",
+          "isEntrepriseUser": false
+        }
+      }
+    },
+    "play_games": {
+      "profile": {
+        "display_name": "",
+        "id": "",
+        "avatar_url": "",
+        "banner_url_portrait": "",
+        "banner_url_landscape": "",
+        "gamertag": "",
+        "last_played_app": {
+          "app_id": "",
+          "icon_url": "",
+          "featured_image_url": "",
+          "app_name": "",
+          "timestamp_millis": ""
+        },
+        "profile_settings": {
+          "profile_visible": false
+        },
+        "experience_info": {
+          "current_xp": "",
+          "last_level_up_timestamp_millis": "",
+          "current_level": {
+            "level": 0,
+            "min_xp": "",
+            "max_xp": ""
+          },
+          "next_level": {
+            "level": 0,
+            "min_xp": "",
+            "max_xp": ""
+          },
+          "total_unlocked_achievements": 0
+        },
+        "title": ""
+      },
+      "played_games": [
+        {
+          "game_data": {
+            "id": "",
+            "name": "",
+            "author": "",
+            "description": "",
+            "category": {
+              "primary": ""
+            },
+            "assets": [],
+            "instances": [],
+            "last_updated_timestamp": "",
+            "achievement_count": [
+              0
+            ],
+            "leaderboard_count": [
+              0
+            ],
+            "enabled_features": [],
+            "theme_color": ""
+          },
+          "market_data": {
+            "instances": []
+          },
+          "formatted_last_played_time": "",
+          "last_played_time_millis": "",
+          "unlocked_achievement_count": 0
+        }
+      ],
+      "achievements": [
+        {
+          "id": "",
+          "achievement_state": "",
+          "last_updated_timestamp": 0,
+          "app_id": 0,
+          "xp": "",
+          "definition": {
+            "id": "",
+            "name": "",
+            "description": "",
+            "achievement_type": "",
+            "xp": "",
+            "revealed_icon_url": "",
+            "unlocked_icon_url": "",
+            "initial_state": "",
+            "is_revealed_icon_url_default": false,
+            "is_unlocked_icon_url_default": false,
+            "rarity_percent": 0.0
+          }
+        }
+      ]
+    },
+    "maps": {
+      "photos": null,
+      "reviews": null,
+      "stats": {}
+    },
+    "calendar": {
+      "details": {
+        "id": "",
+        "summary": "",
+        "time_zone": "",
+        "conference_properties": {
+          "allowed_conference_solution_types": []
+        }
+      },
+      "events": {
+        "summary": "",
+        "updated": "",
+        "time_zone": "",
+        "access_role": "",
+        "default_reminders": [],
+        "next_page_token": "",
+        "items": [
+          {
+            "id": "",
+            "status": "",
+            "html_link": "",
+            "created": "",
+            "updated": "",
+            "summary": "",
+            "description": "",
+            "location": "",
+            "creator": {
+              "email": "",
+              "display_name": "",
+              "self": null
+            },
+            "organizer": {
+              "email": "",
+              "display_name": "",
+              "self": null
+            },
+            "start": {
+              "date_time": null,
+              "time_zone": ""
+            },
+            "end": {
+              "date_time": null,
+              "time_zone": ""
+            },
+            "recurring_event_id": "",
+            "original_start_time": {
+              "date_time": null,
+              "time_zone": ""
+            },
+            "visibility": "",
+            "ical_uid": "",
+            "sequence": 0,
+            "guest_can_invite_others": null,
+            "reminders": {
+              "use_default": 0,
+              "overrides": []
+            },
+            "event_type": ""
+          }
+        ]
+      }
+    }
+  }
+}

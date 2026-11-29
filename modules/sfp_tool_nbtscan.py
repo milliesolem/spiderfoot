@@ -2,7 +2,7 @@
 # -------------------------------------------------------------------------------
 # Name:        sfp_tool_nbtscan
 # Purpose:     SpiderFoot plug-in for using the nbtscan tool.
-#              Tool: http://www.unixwiz.net/tools/nbtscan.html
+#              Tool: https://github.com/resurrecting-open-source-projects/nbtscan
 #
 # Author:      <steve@binarypool.com>
 #
@@ -11,9 +11,10 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-import sys
 import os.path
-from netaddr import IPNetwork
+import re
+import netaddr
+from netaddr import IPAddress, IPNetwork
 from subprocess import PIPE, Popen, TimeoutExpired
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin, SpiderFootHelpers
@@ -33,9 +34,10 @@ class sfp_tool_nbtscan(SpiderFootPlugin):
                                "on a local or remote TCP/IP network, and this is a first "
                                "step in finding of open shares. It is based on the functionality "
                                "of the standard Windows tool nbtstat, but it operates on a range "
-                               "of addresses instead of just one.",
-                "website": "http://www.unixwiz.net/tools/nbtscan.html",
-                "repository": "http://www.unixwiz.net/tools/nbtscan.html"
+                               "of addresses instead of just one. This module expects the "
+                               "nbtscan packaged by Debian, Ubuntu and Kali.",
+                "website": "https://github.com/resurrecting-open-source-projects/nbtscan",
+                "repository": "https://github.com/resurrecting-open-source-projects/nbtscan"
         }
     }
 
@@ -53,6 +55,10 @@ class sfp_tool_nbtscan(SpiderFootPlugin):
 
     results = None
     errorState = False
+
+    # Each responding host starts a "NetBIOS Name Table for Host <ip>:" block
+    # in `nbtscan -v` output (src/nbtscan.c, v_print_hostinfo).
+    TABLE_HEADER = re.compile(r"^NetBIOS Name Table for Host (\d{1,3}(?:\.\d{1,3}){3}):")
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
@@ -102,8 +108,19 @@ class sfp_tool_nbtscan(SpiderFootPlugin):
             self.debug("Invalid input, skipping.")
             return
 
+        # Only a dotted-quad address or netblock: sf.validIP() also takes
+        # inet_aton() forms such as "127.1", which nbtscan reads differently,
+        # and anything else would make IPNetwork() below raise.
+        if not self.strictIPv4(eventData, netblock=(eventName == "NETBLOCK_OWNER")):
+            self.debug(f"Invalid input, skipping {eventData}.")
+            return
+
+        if eventName == "NETBLOCK_OWNER" and not self.opts['netblockscan']:
+            self.debug(f"Netblock scanning disabled, skipping {eventData}")
+            return
+
         try:
-            if eventName == "NETBLOCK_OWNER" and self.opts['netblockscan']:
+            if eventName == "NETBLOCK_OWNER":
                 net = IPNetwork(eventData)
                 if net.prefixlen < self.opts['netblockscanmax']:
                     self.debug(f"Skipping scanning of {eventData}, too big.")
@@ -134,51 +151,105 @@ class sfp_tool_nbtscan(SpiderFootPlugin):
 
         try:
             p = Popen(args, stdout=PIPE, stderr=PIPE)
-            out, _ = p.communicate(input=None, timeout=timeout)
-            stdout = out.decode(sys.stdin.encoding)
-        except TimeoutExpired:
-            p.kill()
-            stdout, stderr = p.communicate()
-            self.debug(f"Timed out waiting for nbtscan to finish on {eventData}")
-            return
-        except Exception as e:
+        except OSError as e:
             self.error(f"Unable to run nbtscan: {e}")
+            self.errorState = True
             return
 
+        try:
+            out, stderr = p.communicate(input=None, timeout=timeout)
+        except TimeoutExpired:
+            p.kill()
+            p.communicate()
+            self.debug(f"Timed out waiting for nbtscan to finish on {eventData}")
+            return
+
+        if p.returncode != 0:
+            self.error(f"Unable to read nbtscan output\nstderr: {stderr}\nstdout: {out}")
+            return
+
+        stdout = out.decode('utf-8', errors='replace') if out else ''
         if not stdout:
             self.debug(f"nbtscan returned no output for {eventData}")
             return
 
-        inside = False
-        info = ""
-        for row in stdout.split("\n"):
-            if len(row) == 0:
+        for addr, info in self.parseNameTables(stdout):
+            srcEvent = event
+            if eventName == "NETBLOCK_OWNER":
+                try:
+                    if IPAddress(addr) not in IPNetwork(eventData):
+                        self.debug(f"Ignoring reply from {addr}, outside {eventData}")
+                        continue
+                except BaseException:
+                    continue
+                srcEvent = SpiderFootEvent("IP_ADDRESS", addr, self.__name__, event)
+                self.notifyListeners(srcEvent)
+            elif addr != eventData:
+                self.debug(f"Ignoring reply from {addr} while scanning {eventData}")
                 continue
 
-            if "NetBIOS Name Table" in row:
-                inside = True
+            evt = SpiderFootEvent('UDP_PORT_OPEN', f"{addr}:137", self.__name__, srcEvent)
+            self.notifyListeners(evt)
 
-            if "Adapter address" in row:
-                info += f"{row}\n"
-                inside = False
+            evt = SpiderFootEvent('UDP_PORT_OPEN_INFO', info, self.__name__, evt)
+            self.notifyListeners(evt)
 
-            if inside:
-                info += f"{row}\n"
+    @staticmethod
+    def strictIPv4(value, netblock=False):
+        """Check for a dotted-quad IPv4 address, or a dotted-quad/prefix netblock.
 
-            if not inside and len(info) > 0:
-                srcEvent = event
-                addr = eventData
-                if eventName == "NETBLOCK_OWNER":
-                    # Extract the IP from the raw nbtscan output
-                    addr = info.split("\n")[0].split("for Host ")[1].replace(":", "")
-                    srcEvent = SpiderFootEvent("IP_ADDRESS", addr, self.__name__, event)
-                    self.notifyListeners(srcEvent)
+        Args:
+            value (str): IP address or netblock
+            netblock (bool): expect a netblock rather than an address
 
-                evt = SpiderFootEvent('UDP_PORT_OPEN', f"{addr}:137", self.__name__, srcEvent)
-                self.notifyListeners(evt)
+        Returns:
+            bool: value is safe to pass to nbtscan
+        """
+        if not isinstance(value, str):
+            return False
 
-                evt = SpiderFootEvent('UDP_PORT_OPEN_INFO', info, self.__name__, evt)
-                self.notifyListeners(evt)
-                info = ""
+        addr, slash, prefix = value.partition('/')
+        if netblock != bool(slash):
+            return False
+
+        if slash and not (prefix.isdigit() and len(prefix) <= 2 and int(prefix) <= 32):
+            return False
+
+        if not addr:
+            return False
+
+        return netaddr.valid_ipv4(addr, flags=netaddr.INET_PTON)
+
+    def parseNameTables(self, stdout):
+        """Split `nbtscan -v` output into one name table per responding host.
+
+        Args:
+            stdout (str): nbtscan output
+
+        Returns:
+            list: (IP address, name table text) tuples
+        """
+        tables = []
+        addr = None
+        lines = []
+
+        for row in stdout.split("\n") + [None]:
+            m = self.TABLE_HEADER.match(row) if row is not None else None
+            if row is None or m:
+                if addr and lines:
+                    # Drop the separator printed after each table
+                    while lines and set(lines[-1]) == {'-'}:
+                        lines.pop()
+                    tables.append((addr, "\n".join(lines) + "\n"))
+                addr = m.group(1) if m else None
+                lines = [row.rstrip()] if m else []
+                continue
+
+            if addr is None or not row.strip():
+                continue
+
+            lines.append(row.rstrip())
+
+        return tables
 
 # End of sfp_tool_nbtscan class

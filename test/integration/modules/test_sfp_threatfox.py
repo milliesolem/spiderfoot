@@ -1,4 +1,3 @@
-import pytest
 import unittest
 
 from modules.sfp_threatfox import sfp_threatfox
@@ -6,7 +5,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationThreatFox(unittest.TestCase):
 
     @unittest.skip("todo")

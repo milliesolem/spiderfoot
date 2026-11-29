@@ -11,7 +11,9 @@
 # Licence:     MIT
 # -------------------------------------------------------------------------------
 
-from netaddr import IPAddress, IPNetwork
+import bisect
+
+from netaddr import IPNetwork
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
 
@@ -54,11 +56,13 @@ class sfp_voipbl(SpiderFootPlugin):
 
     results = None
     errorState = False
+    blacklist = None
 
     def setup(self, sfc, userOpts=dict()):
         self.sf = sfc
         self.results = self.tempStorage()
         self.errorState = False
+        self.blacklist = None
 
         for opt in list(userOpts.keys()):
             self.opts[opt] = userOpts[opt]
@@ -84,29 +88,49 @@ class sfp_voipbl(SpiderFootPlugin):
         ]
 
     def queryBlacklist(self, target, targetType):
+        """Check whether an IP address or netblock overlaps the blacklist.
+
+        Args:
+            target (str): IPv4 address or netblock
+            targetType (str): "ip" or "netblock"
+
+        Returns:
+            bool: blacklisted
+        """
         blacklist = self.retrieveBlacklist()
 
         if not blacklist:
             return False
 
-        if targetType == "ip":
-            if target in blacklist:
-                self.debug(f"IP address {target} found in VoIP Blacklist (VoIPBL).")
-                return True
-        elif targetType == "netblock":
-            netblock = IPNetwork(target)
-            for ip in blacklist:
-                if IPAddress(ip) in netblock:
-                    self.debug(f"IP address {ip} found within netblock/subnet {target} in VoIP Blacklist (VoIPBL).")
-                    return True
+        try:
+            network = IPNetwork(target)
+        except Exception as e:
+            self.debug(f"Invalid {targetType} {target}: {e}")
+            return False
 
-        return False
+        starts, ends = blacklist
+        # Ranges are sorted and disjoint: only the last one starting at or
+        # before the end of the target can overlap it.
+        idx = bisect.bisect_right(starts, network.last) - 1
+        if idx < 0 or ends[idx] < network.first:
+            return False
+
+        if targetType == "netblock":
+            self.debug(f"Blacklisted IP addresses found within netblock/subnet {target} in VoIP Blacklist (VoIPBL).")
+        else:
+            self.debug(f"IP address {target} found in VoIP Blacklist (VoIPBL).")
+
+        return True
 
     def retrieveBlacklist(self):
-        blacklist = self.sf.cacheGet('voipbl', 24)
+        if self.blacklist is not None:
+            return self.blacklist
+
+        blacklist = self.sf.cacheGet('voipbl', self.opts.get('cacheperiod', 18))
 
         if blacklist is not None:
-            return self.parseBlacklist(blacklist)
+            self.blacklist = self.parseBlacklist(blacklist)
+            return self.blacklist
 
         res = self.sf.fetchUrl(
             "https://voipbl.org/update",
@@ -124,23 +148,34 @@ class sfp_voipbl(SpiderFootPlugin):
             self.errorState = True
             return None
 
+        blacklist = self.parseBlacklist(res['content'])
+
+        # An error page served with HTTP 200 parses to nothing; do not cache it.
+        if not blacklist[0] and not res['content'].lstrip().startswith('# TOTAL NETBLOCK'):
+            self.error("Received an unexpected response from VoIP Blacklist (VoIPBL)")
+            self.errorState = True
+            return None
+
         self.sf.cachePut("voipbl", res['content'])
 
-        return self.parseBlacklist(res['content'])
+        self.blacklist = blacklist
+        return self.blacklist
 
     def parseBlacklist(self, blacklist):
         """Parse plaintext blacklist
+
+        The list is one IPv4 CIDR per line under a "# TOTAL NETBLOCK: n" header.
 
         Args:
             blacklist (str): plaintext blacklist from VoIP Blacklist (VoIPBL)
 
         Returns:
-            list: list of blacklisted IP addresses
+            tuple: sorted, merged range start and end integers ([starts], [ends])
         """
-        ips = list()
+        ranges = list()
 
         if not blacklist:
-            return ips
+            return ([], [])
 
         for cidr in blacklist.split('\n'):
             cidr = cidr.strip()
@@ -150,12 +185,27 @@ class sfp_voipbl(SpiderFootPlugin):
                 continue
 
             try:
-                for ip in IPNetwork(cidr):
-                    ips.append(str(ip))
+                network = IPNetwork(cidr)
             except Exception:
                 continue
 
-        return ips
+            if network.version != 4:
+                continue
+
+            ranges.append((network.first, network.last))
+
+        ranges.sort()
+
+        starts = list()
+        ends = list()
+        for first, last in ranges:
+            if ends and first <= ends[-1] + 1:
+                ends[-1] = max(ends[-1], last)
+                continue
+            starts.append(first)
+            ends.append(last)
+
+        return (starts, ends)
 
     def handleEvent(self, event):
         eventName = event.eventType

@@ -1,4 +1,6 @@
-import pytest
+# These tests download the live EasyList. The sample ad URL is one EasyList blocks
+# today (||pagead2.googlesyndication.com^, list version 202611290622); the generic
+# "example.local/lib/ad.js" it used before is no longer matched by the list.
 import unittest
 
 from modules.sfp_adblock import sfp_adblock
@@ -6,7 +8,6 @@ from sflib import SpiderFoot
 from spiderfoot import SpiderFootEvent, SpiderFootTarget
 
 
-@pytest.mark.usefixtures
 class TestModuleIntegrationAdblock(unittest.TestCase):
 
     def test_handleEvent_event_data_provider_javascript_url_matching_ad_filter_should_return_event(self):
@@ -25,7 +26,7 @@ class TestModuleIntegrationAdblock(unittest.TestCase):
             if str(event.eventType) != expected:
                 raise Exception(f"{event.eventType} != {expected}")
 
-            expected = 'https://example.local/lib/ad.js'
+            expected = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js'
             if str(event.data) != expected:
                 raise Exception(f"{event.data} != {expected}")
 
@@ -40,7 +41,7 @@ class TestModuleIntegrationAdblock(unittest.TestCase):
         evt = SpiderFootEvent(event_type, event_data, event_module, source_event)
 
         event_type = 'PROVIDER_JAVASCRIPT'
-        event_data = 'https://example.local/lib/ad.js'
+        event_data = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js'
         event_module = 'example module'
         source_event = evt
 
@@ -67,7 +68,7 @@ class TestModuleIntegrationAdblock(unittest.TestCase):
             if str(event.eventType) != expected:
                 raise Exception(f"{event.eventType} != {expected}")
 
-            expected = 'https://example.local/lib/ad.js'
+            expected = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js'
             if str(event.data) != expected:
                 raise Exception(f"{event.data} != {expected}")
 
@@ -82,7 +83,7 @@ class TestModuleIntegrationAdblock(unittest.TestCase):
         evt = SpiderFootEvent(event_type, event_data, event_module, source_event)
 
         event_type = 'LINKED_URL_EXTERNAL'
-        event_data = 'https://example.local/lib/ad.js'
+        event_data = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js'
         event_module = 'example module'
         source_event = evt
 

@@ -61,6 +61,53 @@ class sfp_emailformat(SpiderFootPlugin):
     def producedEvents(self):
         return ["EMAILADDR", "EMAILADDR_GENERIC"]
 
+    @staticmethod
+    def decodeCfEmail(encoded: str) -> str:
+        """Decode an address hidden by Cloudflare's e-mail obfuscation.
+
+        Cloudflare replaces addresses with a data-cfemail hex string whose
+        first byte is an XOR key for the remaining bytes.
+
+        Args:
+            encoded (str): value of the data-cfemail attribute
+
+        Returns:
+            str: decoded e-mail address, or None if it could not be decoded
+        """
+        try:
+            key = int(encoded[:2], 16)
+            return bytes(int(encoded[i:i + 2], 16) ^ key for i in range(2, len(encoded), 2)).decode('utf-8')
+        except Exception:
+            return None
+
+    def extractEmails(self, content: str) -> list:
+        """Extract the addresses listed in the domain's address table.
+
+        Args:
+            content (str): HTML of an email-format.com /d/<domain>/ page
+
+        Returns:
+            list: e-mail addresses
+        """
+        html = BeautifulSoup(content, features="lxml")
+
+        # The address list. The made-up "e.g." samples of each format
+        # (JohnSmith@...) sit outside it and must not be reported.
+        scope = html.find('table', id='domain_address_container') or html.find('tbody')
+        if not scope:
+            return list()
+
+        emails = list()
+        for tag in scope.find_all(attrs={'data-cfemail': True}):
+            email = self.decodeCfEmail(tag['data-cfemail'])
+            if email and '@' in email:
+                emails.append(email)
+
+        # Addresses that are not obfuscated
+        emails.extend(SpiderFootHelpers.extractEmailsFromText(str(scope)))
+
+        return list(dict.fromkeys(emails))
+
     def handleEvent(self, event):
         eventName = event.eventType
         srcModuleName = event.module
@@ -76,22 +123,19 @@ class sfp_emailformat(SpiderFootPlugin):
         # Get e-mail addresses on this domain
         res = self.sf.fetchUrl(f"https://www.email-format.com/d/{eventData}/", timeout=self.opts['_fetchtimeout'], useragent=self.opts['_useragent'])
 
-        if res['content'] is None:
+        if not res or res['content'] is None:
             return
 
-        html = BeautifulSoup(res["content"], features="lxml")
-        if not html:
+        if res['code'] != '200':
+            self.debug(f"Unexpected reply from email-format.com: {res['code']}")
             return
 
-        tbody = html.find('tbody')
-        if tbody:
-            data = str(tbody.contents)
-        else:
-            # fall back to raw page contents
-            data = res["content"]
+        # Domains without data are redirected to the home page (/i/main/).
+        if res.get('realurl') and '/d/' not in res['realurl']:
+            self.debug(f"No email-format.com data for {eventData}")
+            return
 
-        emails = SpiderFootHelpers.extractEmailsFromText(data)
-        for email in emails:
+        for email in self.extractEmails(res['content']):
             # Skip unrelated emails
             mailDom = email.lower().split('@')[1]
             if not self.getTarget().matches(mailDom):
