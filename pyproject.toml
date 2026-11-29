@@ -1,0 +1,34 @@
+[project]
+name = "spiderfoot"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "adblockparser>=0.7,<1",
+    "beautifulsoup4>=4.10.0,<5",
+    "cherrypy>=18.6.1,<19",
+    "cherrypy-cors>=1.6,<2",
+    "cryptography>=3.4.8,<4",
+    "dnspython>=2.1.0,<3",
+    "exifread>=2.3.2,<3",
+    "ipaddr>=2.2.0,<3",
+    "ipwhois>=1.1.0,<1.2.0",
+    "lxml>=4.6.3,<5",
+    "mako>=1.1.5,<2",
+    "netaddr>=0.8.0,<1",
+    "networkx>=2.6.3,<2.7",
+    "openpyxl>=3.0.9,<4",
+    "phonenumbers>=8.12.34,<9",
+    "publicsuffixlist>=0.7.9,<0.8",
+    "pygexf>=0.2.2,<0.3",
+    "pyopenssl>=21.0.0,<22",
+    "pypdf2>=1.26.0,<2",
+    "pysocks>=1.7.1,<2",
+    "python-docx>=0.8.11,<0.9",
+    "python-pptx>=0.6.21,<0.7",
+    "python-whois>0.8.0",
+    "pyyaml>=6.0.4",
+    "requests>=2.26.0,<3",
+    "secure>=0.3.0,<0.4.0",
+]
