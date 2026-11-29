@@ -60,6 +60,10 @@ def main() -> None:
     p = argparse.ArgumentParser(description=f"SpiderFoot {__version__}: Open Source Intelligence Automation.")
     p.add_argument("-d", "--debug", action='store_true', help="Enable debug output.")
     p.add_argument("-l", metavar="IP:port", help="IP and port to listen on.")
+    p.add_argument("--allowed-hosts", metavar="host1,host2,...", type=str,
+                   help="Host names a reverse proxy sends to the web server, such as spiderfoot.example.com "
+                        "('*.example.com' for every name under it, '*' for any). Needed when -l is a loopback "
+                        "address behind a proxy. Default: $SPIDERFOOT_ALLOWED_HOSTS.")
     p.add_argument("-m", metavar="mod1,mod2,...", type=str, help="Modules to enable.")
     p.add_argument("-M", "--modules", action='store_true', help="List available modules.")
     p.add_argument("-C", "--correlate", metavar="scanID", help="Run correlation rules against a scan ID.")
@@ -191,6 +195,7 @@ def main() -> None:
 
         sfWebUiConfig['host'] = host
         sfWebUiConfig['port'] = port
+        sfWebUiConfig['allowed_hosts'] = args.allowed_hosts or os.environ.get('SPIDERFOOT_ALLOWED_HOSTS', '')
 
         start_web_server(sfWebUiConfig, sfConfig, loggingQueue)
         sys.exit(0)
@@ -458,6 +463,8 @@ def start_web_server(sfWebUiConfig: dict, sfConfig: dict, loggingQueue=None) -> 
     })
 
     log.info(f"Starting web server at {web_host}:{web_port} ...")
+    if sfWebUiConfig.get('allowed_hosts'):
+        log.info(f"Also answering requests sent to: {sfWebUiConfig['allowed_hosts']}")
 
     # Enable access to static files via the web directory
     conf = {

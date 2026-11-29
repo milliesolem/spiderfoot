@@ -307,7 +307,47 @@ def cross_origin_refusal(headers: typing.Mapping, scheme: str) -> str:
     return ''
 
 
-def host_refusal(host_header: typing.Any, scheme: str) -> str:
+def allowed_host_names(value: typing.Any) -> tuple:
+    """The host names given with sf.py --allowed-hosts (or SPIDERFOOT_ALLOWED_HOSTS).
+
+    Args:
+        value: comma-separated names, or a list of them; "*.example.com" stands
+            for every name under example.com, and "*" for any name
+
+    Returns:
+        tuple: the names in lower case, without a port or a trailing dot
+    """
+    if isinstance(value, str):
+        value = value.split(',')
+    names = []
+    for name in value or ():
+        name = str(name).strip().lower().rstrip('.')
+        if name.startswith('[') and ']' in name:
+            name = name[:name.index(']') + 1]
+        elif name.count(':') == 1:
+            name = name.split(':')[0]
+        if name and name not in names:
+            names.append(name)
+    return tuple(names)
+
+
+def host_allowed(name: str, allowed: typing.Iterable) -> bool:
+    """Whether a Host name is one of the names given with --allowed-hosts.
+
+    Args:
+        name (str): the name from the Host header, in lower case
+        allowed (Iterable): names from allowed_host_names
+
+    Returns:
+        bool: True for an exact match, a name under a "*." entry, or any name with "*"
+    """
+    for entry in allowed:
+        if entry == '*' or entry == name or (entry.startswith('*.') and name.endswith(entry[1:])):
+            return True
+    return False
+
+
+def host_refusal(host_header: typing.Any, scheme: str, allowed: typing.Iterable = ()) -> str:
     """Why a request to a server listening on a loopback address must be refused (DNS rebinding).
 
     A page on another site whose name the attacker points at 127.0.0.1 reaches
@@ -315,22 +355,26 @@ def host_refusal(host_header: typing.Any, scheme: str) -> str:
     read every answer (saved API keys through /optsraw and /query). Only the
     name tells such a page apart, so any port passes: an SSH tunnel may forward
     another local port (ssh -L 9000:127.0.0.1:5001), and the browser then
-    sends Host: localhost:9000.
+    sends Host: localhost:9000. A reverse proxy in front of the server sends
+    its own public name, which the operator allows with --allowed-hosts.
 
     Args:
         host_header (str): the request's Host header
         scheme (str): the connection's scheme, for a Host without a port
+        allowed (Iterable): names given with --allowed-hosts (allowed_host_names)
 
     Returns:
-        str: the reason, or '' when the Host names this machine
+        str: the reason, or '' when the Host names this machine or an allowed name
     """
     text = str(host_header or '').strip()
     parsed = None if not text or any(c in text for c in '/?#@\\') else parse_origin(f"{scheme}://{text}")
     if parsed is None:
         return "it named no host"
-    if not is_loopback_name(parsed[1]):
+    name = parsed[1].strip('[]').rstrip('.').lower()
+    if not is_loopback_name(parsed[1]) and not host_allowed(name, allowed):
         return (f"it was sent to {text[:100]}, and this server, listening on a loopback address, only answers "
-                "to localhost, a name under .localhost or a loopback address")
+                "to localhost, a loopback address or a name given with --allowed-hosts. Behind a reverse proxy, "
+                f"start sf.py with --allowed-hosts {name[:100]} (or set SPIDERFOOT_ALLOWED_HOSTS)")
     return ''
 
 
@@ -1237,7 +1281,8 @@ class SpiderFootWebUi:
         # Bound to a loopback address, the server answers only requests sent
         # to a loopback name or address, at any port (refuseForeignHost).
         listen_host = web_config.get('host')
-        self.hostCheck = bool(listen_host) and is_loopback_name(listen_host)
+        self.allowedHosts = allowed_host_names(web_config.get('allowed_hosts'))
+        self.hostCheck = bool(listen_host) and is_loopback_name(listen_host) and '*' not in self.allowedHosts
         self._cp_config = {'hooks.on_start_resource': self.refuseForeignHost} if self.hostCheck else {}
 
         # Scans left active by a scanner that died (a restart, kill -9) end
@@ -1359,7 +1404,7 @@ class SpiderFootWebUi:
         if not self.hostCheck:
             return
         request = cherrypy.request
-        refusal = host_refusal(request.headers.get('Host'), request.scheme or 'http')
+        refusal = host_refusal(request.headers.get('Host'), request.scheme or 'http', self.allowedHosts)
         if refusal:
             self.log.warning(f"Refused {request.path_info}: {refusal}.")
             raise cherrypy.HTTPError(403, f"SpiderFoot refused this request because {refusal}.")
