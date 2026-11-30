@@ -5,9 +5,9 @@ pull request; the live layer talks to the real services and runs weekly.
 
 | Layer | Where | Network | Runs in CI |
 |---|---|---|---|
-| Unit | `test/unit` (core, MCP, web UI) | loopback only | every push and PR (`tests.yaml`, with `SF_OFFLINE=1`) |
+| Unit | `test/unit` (core, MCP, Discord bot, web UI) | loopback only | every push and PR (`tests.yaml`, with `SF_OFFLINE=1`) |
 | Module unit tests | `test/unit/modules`, with the offline harness and captured fixtures | blocked | every push and PR (`SF_OFFLINE=1`) |
-| Integration | `test/integration` (`sf.py`, `sfcli.py`, `sfwebui.py` and the MCP server as processes or servers on localhost) | localhost only | every push and PR (`SF_OFFLINE=1`) |
+| Integration | `test/integration` (`sf.py`, `sfcli.py`, `sfwebui.py`, the MCP server and `sfdiscord.py --check` as processes or servers on localhost) | localhost only | every push and PR (`SF_OFFLINE=1`) |
 | Module integration (legacy) | `test/integration/modules` | yes | never (mostly `todo` stubs, superseded by the live layer) |
 | Live sources | `test/live` | yes | weekly and on demand (`live-sources.yaml`) |
 | Acceptance | `test/acceptance` (Robot Framework and Playwright) | localhost | never (run by hand) |
@@ -125,7 +125,7 @@ format are SpiderFoot's own, and returns the directory. It changes neither
 safe to call while a web UI or scanner runs in the test process.
 
 
-## Web UI, CLI and MCP tests
+## Web UI, CLI, MCP and Discord bot tests
 
 - Every `SpiderFootWebUi` starts a log listener thread and attaches a queue
   handler to the `spiderfoot` logger; `close()` stops and detaches them. The
@@ -152,6 +152,13 @@ safe to call while a web UI or scanner runs in the test process.
   environment; the `sfmcp.py` child, whose environment is built from
   scratch, gets `offline_guard_env()` merged in, so both are guarded under
   `SF_OFFLINE=1`.
+- The Discord bot tests (`test/unit/discordbot`) never connect to Discord.
+  They run the bot's commands with fake interactions
+  (`test/unit/discordbot/helpers.py`) that record every reply, over the MCP
+  fixture database. `/sf-submit` tests scan IP addresses or usernames, so
+  the target policy needs no DNS lookup, and they replace the backend's
+  `start_scan`. `test/integration/test_sfdiscord.py` runs
+  `sfdiscord.py --check`, which stops before connecting.
 
 
 ## Offline guard (`SF_OFFLINE=1`)

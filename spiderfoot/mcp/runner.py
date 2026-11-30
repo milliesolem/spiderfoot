@@ -25,7 +25,7 @@ import sys
 import typing
 
 from sflib import SpiderFoot
-from sfscan import SpiderFootScanner, requestScanStop
+from sfscan import SpiderFootScanner, requestScanStop, sweepOrphanedScans
 from spiderfoot import SpiderFootCorrelator, SpiderFootDb, SpiderFootHelpers
 from spiderfoot import config as spiderfoot_config
 from spiderfoot.logger import logListenerSetup, logWorkerSetup
@@ -107,6 +107,12 @@ def main(argv: typing.Optional[typing.List[str]] = None) -> int:
     log = logging.getLogger("spiderfoot.mcp.runner")
 
     dbh = SpiderFootDb(config, init=True)
+    try:
+        # Scans whose scanner died (a reboot, kill -9) would stay active for good: the direct backend
+        # opens the database read-only, so its scanners end them, as the web UI does for its own.
+        sweepOrphanedScans(dbh, log=log)
+    except Exception as e:  # noqa: BLE001 - never stops this scan
+        log.warning(f"Could not end scans whose scanner is gone: {e}")
     try:
         rules_raw = SpiderFootHelpers.loadCorrelationRulesRaw(DEFAULT_CORRELATIONS_DIR + "/", ["template.yaml"])
         config["__correlationrules__"] = SpiderFootCorrelator(dbh, rules_raw).get_ruleset() if rules_raw else []

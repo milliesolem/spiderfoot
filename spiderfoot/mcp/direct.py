@@ -38,7 +38,7 @@ from .errors import (
 
 
 # Environment variables never passed on to scanner processes.
-_SECRET_ENV = ("SPIDERFOOT_MCP_TOKEN", "SPIDERFOOT_WEB_USERNAME", "SPIDERFOOT_WEB_PASSWORD")
+_SECRET_ENV = ("SPIDERFOOT_MCP_TOKEN", "SPIDERFOOT_WEB_USERNAME", "SPIDERFOOT_WEB_PASSWORD", "SPIDERFOOT_DISCORD_TOKEN")
 
 
 class DirectBackend(Backend):

@@ -3,6 +3,7 @@
 
 import argparse
 import logging
+import math
 import os
 import secrets
 import sys
@@ -119,6 +120,9 @@ def configure_logging(level: str) -> None:
 def create_backend(args: argparse.Namespace, environ: typing.Mapping[str, str]) -> typing.Any:
     """Instantiate the backend selected by the command line."""
     from .catalog import ModuleCatalog
+
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        raise ValueError("--timeout must be a number of seconds greater than 0.")
 
     catalog = ModuleCatalog()
     if args.db is not None:

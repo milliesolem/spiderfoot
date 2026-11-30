@@ -10,6 +10,7 @@ dependencies = [
     "cherrypy>=18.6.1,<19",
     "cherrypy-cors>=1.6,<2",
     "cryptography>=3.4.8,<4",
+    "discord-py>=2.4,<3",
     "dnspython>=2.1.0,<3",
     "exifread>=2.3.2,<3",
     "ipaddr>=2.2.0,<3",

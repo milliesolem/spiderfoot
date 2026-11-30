@@ -273,6 +273,30 @@ def request_origin(headers: typing.Mapping, scheme: str) -> typing.Optional[tupl
     return parse_origin(f"{proto}://{host}")
 
 
+def proxied_base(headers: typing.Mapping, scheme: str) -> str:
+    """The base URL a reverse proxy serves this server at, for the absolute URLs of redirects.
+
+    CherryPy builds a redirect's Location from the connection it sees, so
+    behind a proxy that serves HTTPS every redirect would point at http://.
+
+    Args:
+        headers (Mapping): request headers (X-Forwarded-Proto, X-Forwarded-Host, Host)
+        scheme (str): the connection's scheme
+
+    Returns:
+        str: scheme://host[:port], or '' when no proxy header names a usable origin
+    """
+    if not (_first_header(headers, 'X-Forwarded-Proto') or _first_header(headers, 'X-Forwarded-Host')):
+        return ''
+    origin = request_origin(headers, scheme)
+    if origin is None or origin[0] not in ('http', 'https'):
+        return ''
+    proto, host, port = origin
+    if ':' in host:
+        host = f"[{host}]"
+    return f"{proto}://{host}" if port == _default_port(proto) else f"{proto}://{host}:{port}"
+
+
 def cross_origin_refusal(headers: typing.Mapping, scheme: str) -> str:
     """Why a request that changes something must be refused as coming from another origin.
 
@@ -315,7 +339,7 @@ def allowed_host_names(value: typing.Any) -> tuple:
             for every name under example.com, and "*" for any name
 
     Returns:
-        tuple: the names in lower case, without a port or a trailing dot
+        tuple: the names in lower case, without a port, brackets or a trailing dot
     """
     if isinstance(value, str):
         value = value.split(',')
@@ -323,7 +347,7 @@ def allowed_host_names(value: typing.Any) -> tuple:
     for name in value or ():
         name = str(name).strip().lower().rstrip('.')
         if name.startswith('[') and ']' in name:
-            name = name[:name.index(']') + 1]
+            name = name[1:name.index(']')]
         elif name.count(':') == 1:
             name = name.split(':')[0]
         if name and name not in names:
@@ -1283,7 +1307,7 @@ class SpiderFootWebUi:
         listen_host = web_config.get('host')
         self.allowedHosts = allowed_host_names(web_config.get('allowed_hosts'))
         self.hostCheck = bool(listen_host) and is_loopback_name(listen_host) and '*' not in self.allowedHosts
-        self._cp_config = {'hooks.on_start_resource': self.refuseForeignHost} if self.hostCheck else {}
+        self._cp_config = {'hooks.on_start_resource': self.startResource}
 
         # Scans left active by a scanner that died (a restart, kill -9) end
         # here; a scanner that is alive, or whose liveness is unknown, keeps
@@ -1391,6 +1415,18 @@ class SpiderFootWebUi:
             self.log.warning(f"Refused {request.path_info}: {refusal}.")
             raise cherrypy.HTTPError(403, f"SpiderFoot refused this request because {refusal}. "
                                           "Settings, scans and results can only be changed from SpiderFoot's own pages.")
+
+    def startResource(self: 'SpiderFootWebUi') -> None:
+        """Runs before every request: the Host check, then the base URL a reverse proxy serves this server at.
+
+        Raises:
+            HTTPError: 403, from refuseForeignHost
+        """
+        self.refuseForeignHost()
+        request = cherrypy.request
+        base = proxied_base(request.headers, request.scheme or 'http')
+        if base:
+            request.base = base
 
     def refuseForeignHost(self: 'SpiderFootWebUi') -> None:
         """Refuse a request whose Host is not this machine, on a server bound to a loopback address (DNS rebinding).

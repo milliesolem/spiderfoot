@@ -287,6 +287,20 @@ class TestSpiderFootWebUiRoutes(helper.CPWebCase):
         return body, [("Content-Type", f"multipart/form-data; boundary={boundary}"), ("Content-Length", str(len(body))),
                       ("Origin", f"http://127.0.0.1:{_worker_port()}")]
 
+    def test_redirects_behind_an_https_proxy_keep_its_scheme_and_name(self):
+        """Regression: CherryPy built Location from the proxy's plain HTTP connection, so a form saved
+        on https://sf.example.com was sent on to http://, which an HTTPS-only listener refuses."""
+        token = self._token()
+        self.addCleanup(lambda: self.getPage("/savesettingsraw", method="POST",
+                                             body=urlencode({'token': token, 'allopts': "RESET"})))
+        body, headers = self._multipart({'token': token, 'allopts': json.dumps({'_useragent': 'via-proxy'})})
+        headers = [h for h in headers if h[0] != "Origin"] + [
+            ("X-Forwarded-Proto", "https"), ("X-Forwarded-Host", "sf.example.com"), ("Origin", "https://sf.example.com")]
+        self.getPage("/savesettings", method="POST", body=body, headers=headers)
+        self.assertStatus('303 See Other')
+        self.assertHeader('Location', "https://sf.example.com/opts?updated=1")
+        self.assertEqual(self._dbh().configGet().get('_useragent'), 'via-proxy')
+
     def test_savesettings(self):
         token = self._token()
         self.addCleanup(lambda: self.getPage("/savesettingsraw", method="POST",

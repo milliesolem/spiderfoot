@@ -347,11 +347,17 @@ could send it requests. `sfwebui.py` refuses them:
   the attacker's name, whatever port they use. The port is not checked, so an SSH tunnel may use
   another local port: after `ssh -L 9000:127.0.0.1:5001 host`, `http://localhost:9000` works,
   and the origin check passes too, because the browser then sends `Origin: http://localhost:9000`
-  with `Host: localhost:9000`. A reverse proxy in front of a loopback-bound SpiderFoot must send
-  a loopback `Host`, such as the `Host: 127.0.0.1:5001` nginx sends for
-  `proxy_pass http://127.0.0.1:5001` unless told otherwise. For the origin check, a proxy that
-  does not serve HTTPS must also send `X-Forwarded-Host` and `X-Forwarded-Proto`, as browsers send
+  with `Host: localhost:9000`. A reverse proxy in front of a loopback-bound SpiderFoot sends its
+  public name as `Host` (Caddy always does; nginx with `proxy_set_header Host $host`): allow that
+  name with `sf.py --allowed-hosts spiderfoot.example.com` or `SPIDERFOOT_ALLOWED_HOSTS`
+  (comma-separated; `*.example.com` for every name under it, `*` to turn the check off). The 403
+  names the option and the name to give it. For the origin check, a proxy that does not serve
+  HTTPS must also send `X-Forwarded-Host` and `X-Forwarded-Proto`, as browsers send
   `Sec-Fetch-Site` only over HTTPS or to localhost.
+- **Redirects behind a proxy.** CherryPy builds a redirect's `Location` from the connection it
+  sees, which behind a TLS-terminating proxy is plain HTTP. When a request carries
+  `X-Forwarded-Proto` or `X-Forwarded-Host` (`proxied_base`), redirects use the scheme and name
+  the proxy serves instead; only `http` and `https` are taken from `X-Forwarded-Proto`.
 - **Referrer-Policy: same-origin.** Pages send a `Referer` only to SpiderFoot itself. Under the old
   `no-referrer`, browsers sent `Origin: null` with the UI's own form posts (Settings, New scan),
   which cannot be told apart from another site's.

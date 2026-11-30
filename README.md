@@ -3,6 +3,7 @@
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://raw.githubusercontent.com/smicallef/spiderfoot/master/LICENSE)
 [![Python Version](https://img.shields.io/badge/python-3.12+-green)](https://www.python.org)
 [![Upstream Release](https://img.shields.io/badge/upstream-4.0-blue.svg)](https://github.com/smicallef/spiderfoot/releases/tag/v4.0)
+[![AI Slop Inside](https://sladge.net/badge.svg)](https://sladge.net)
 
 **SpiderFoot** is an open source intelligence (OSINT) automation tool. It integrates with just about every data source available and utilises a range of methods for data analysis, making that data easy to navigate.
 
@@ -12,7 +13,7 @@ This is a modernised fork of [smicallef/spiderfoot](https://github.com/smicallef
 
 ### FEATURES
 
-- Web based UI, CLI, or an [MCP server](docs/mcp.md) for AI agents
+- Web based UI, CLI, an [MCP server](docs/mcp.md) for AI agents, or a [Discord bot](docs/discord.md)
 - Over 200 modules (see below)
 - Python 3.12+, managed with [uv](https://docs.astral.sh/uv/)
 - YAML-configurable [correlation engine](/correlations/README.md) with [37 pre-defined rules](/correlations)
@@ -109,6 +110,18 @@ Tool modules run separately installed programs and stay idle until you set their
 
 Both stdio and streamable HTTP (`--http`, token required) are supported. Credentials are redacted from every answer, and internal or private targets are refused unless you allow them. See [docs/mcp.md](docs/mcp.md).
 
+### DISCORD
+
+`sfdiscord.py` adds slash commands to your Discord server: `/sf-submit evil@example.com` starts a scan and messages you when it ends, `/sf-lookup evil@example.com` searches what earlier scans found, and `/sf-scans`, `/sf-scan`, `/sf-results` and `/sf-stop` cover the rest.
+
+```
+ export SPIDERFOOT_DISCORD_TOKEN='...'          # Developer Portal > your application > Bot
+ uv run python ./sfdiscord.py --guild <server ID> --check    # check the setup first
+ uv run python ./sfdiscord.py --guild <server ID>
+```
+
+It talks to the web UI (or the database) like the MCP server, and needs no inbound port. Commands exist only in the servers you list and, by default, only for members who can manage the server. Answers are private unless you pass `--public`. See [docs/discord.md](docs/discord.md).
+
 ### FORUMS BEHIND A LOGIN OR BOT CHECK
 
 `sfp_forumaccounts` looks up usernames on game-cheat, account-trading, hacking and Turkish forums (UnknownCheats, MPGH, OGU, Hack Forums, BlastHack, Ekşi Sözlük, Technopat, TurkHackTeam and more) using **your own** browser session: log in and pass the site's check in your browser, export its cookies (cookies.txt or JSON) and give SpiderFoot that file plus the browser's exact User-Agent. SpiderFoot only sends read-only GETs with each site's own cookies, never logs in, never solves a challenge, and stops a site when the session has expired, is challenged or belongs to a staff account. See [docs/forum-sessions.md](docs/forum-sessions.md).
@@ -124,6 +137,7 @@ Google's Custom Search JSON API is discontinued on 2027-01-01. The search module
 - **Modules work with their sources as they are today.** Every module was reviewed against its source as it stood in November 2026: 14 moved to the API that replaced theirs (for example Censys Platform, VirusTotal v3, Gravatar v3, Spur v2, DeHashed v2, Chainabuse for BitcoinAbuse, Emailable for Trumail), 23 whose services are gone were removed (below), and the rest were repaired or confirmed working. Modules that need a paid key follow the provider's current documentation and are checked live once you supply a key.
 - **New sources:** Discord, Telegram, YouTube, gaming profiles (Steam, Roblox, Minecraft, Twitch, Kick), user-scanner, GHunt, forum accounts behind a login or bot check, SearXNG and Mojeek search, more account sites for game-cheat, account-trading and Turkish communities, and Turkish word and first-name lists.
 - **MCP server** for AI agents ([docs/mcp.md](docs/mcp.md)).
+- **Discord bot** with slash commands to start scans and look up results ([docs/discord.md](docs/discord.md)).
 - **New web UI**: dark, quiet layout with an interactive D3 force graph; no inline scripts and a strict Content Security Policy ([docs/ui.md](docs/ui.md)).
 - **Tests**: an offline harness that blocks the network and replays canned HTTP and DNS answers, unit tests for every module, and live drift checks you can run on a schedule ([test/README.md](test/README.md)).
 - **Safety**: API keys, passwords, cookies and proxy credentials are kept out of logs, URLs in error messages, redirects to other hosts, the Scan settings tab and MCP answers. The web UI refuses changes sent from other sites (settings token, `Origin` and `Sec-Fetch-Site` checks) and, on a loopback address, any request not addressed to localhost (DNS rebinding); CSV exports never contain live spreadsheet formulas. A stop is never overwritten by a scan finishing, and orphaned scans are cleaned up.
@@ -372,6 +386,7 @@ Whois|Perform a WHOIS look-up on domain names and owned netblocks, falling back 
 ### DOCUMENTATION
 
 - [docs/mcp.md](docs/mcp.md): the MCP server for AI agents
+- [docs/discord.md](docs/discord.md): the Discord bot
 - [docs/ui.md](docs/ui.md): the web UI, its endpoints and the graph
 - [docs/forum-sessions.md](docs/forum-sessions.md): exporting a browser session for forum lookups
 - [docs/search.md](docs/search.md): web search providers and SearXNG set-up

@@ -367,6 +367,32 @@ class TestRunnerArguments:
         with pytest.raises(KeyboardInterrupt):  # a second signal: exit now
             handler(2, None)
 
+    def test_runner_ends_scans_whose_scanner_is_gone(self, tmp_path):
+        """The direct backend only reads, so the runner ends scans a killed runner left active."""
+        from unittest import mock
+
+        from spiderfoot.db import SpiderFootScannerLock
+        from spiderfoot.mcp import runner
+        db = str(tmp_path / "x.db")
+        dbh = SpiderFootDb(runner.default_config(db), init=True)
+        for scan_id in ("DEAD0001", "LIVE0001"):
+            dbh.scanInstanceCreate(scan_id, scan_id, "example.com")
+            dbh.scanInstanceSet(scan_id, status="RUNNING")
+        SpiderFootScannerLock.claim(db, "DEAD0001").release(remove=False)  # its scanner was killed
+        live = SpiderFootScannerLock.claim(db, "LIVE0001")
+        argv = [f"--db={db}", "--scan-id=NEW00001", "--name=x", "--target=example.com",
+                "--target-type=INTERNET_NAME", "--modules=sfp_countryname"]
+        try:
+            with mock.patch.object(runner, "SpiderFootScanner") as scanner, \
+                    mock.patch.object(runner, "logListenerSetup"), mock.patch.object(runner, "logWorkerSetup"), \
+                    mock.patch.object(runner.signal, "signal"):
+                assert runner.main(argv) == 0
+        finally:
+            live.release()
+        scanner.assert_called_once()
+        assert dbh.scanInstanceGet("DEAD0001")[5] == "ERROR-FAILED"
+        assert dbh.scanInstanceGet("LIVE0001")[5] == "RUNNING"
+
 
 class TestDirectBackendEdgeCases:
 

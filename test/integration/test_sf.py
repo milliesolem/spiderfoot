@@ -19,6 +19,8 @@ _DATA_DIR = tempfile.mkdtemp(prefix="sf-it-")
 atexit.register(shutil.rmtree, _DATA_DIR, True)
 _ENV = dict(os.environ, SPIDERFOOT_DATA=os.path.join(_DATA_DIR, "data"), SPIDERFOOT_LOGS=os.path.join(_DATA_DIR, "logs"),
             SPIDERFOOT_CACHE=seed_offline_cache(os.path.join(_DATA_DIR, "cache")))
+# a developer's own allowed names must not open the Host check the tests rely on
+_ENV.pop("SPIDERFOOT_ALLOWED_HOSTS", None)
 
 
 class TestSf(unittest.TestCase):
@@ -84,8 +86,8 @@ class TestSf(unittest.TestCase):
         self.assertIn(b"Types available:", err)
         self.assertEqual(0, code)
 
-    def test_l_arg_should_start_web_server(self):
-        import json
+    def _start_web_server(self, *extra_args, env=None):
+        """sf.py -l on a free loopback port; returns (process, listen, get, output file)."""
         import socket
         import time
         import urllib.error
@@ -98,8 +100,8 @@ class TestSf(unittest.TestCase):
         output = tempfile.TemporaryFile()
         self.addCleanup(output.close)
         # unbuffered: the banner sf.py prints must reach the file even if it ends with os._exit (below)
-        proc = subprocess.Popen([sys.executable, "sf.py", "-l", listen], stdout=output, stderr=subprocess.STDOUT,
-                                env=dict(_ENV, PYTHONUNBUFFERED="1"))
+        proc = subprocess.Popen([sys.executable, "sf.py", "-l", listen, *extra_args], stdout=output, stderr=subprocess.STDOUT,
+                                env=dict(_ENV, PYTHONUNBUFFERED="1", **(env or {})))
         self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.wait(10)))
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -120,6 +122,28 @@ class TestSf(unittest.TestCase):
                 time.sleep(0.25)
         self.assertIsNotNone(answer, "the web server did not answer within 60 seconds")
         self.assertEqual(answer[0], 200)
+        return proc, listen, get, output
+
+    def test_allowed_hosts_lets_a_reverse_proxy_name_through(self):
+        # A proxy sends its public name as Host; --allowed-hosts or SPIDERFOOT_ALLOWED_HOSTS allows it
+        for args, env in ((["--allowed-hosts", "sf.example.com"], None), ([], {"SPIDERFOOT_ALLOWED_HOSTS": "sf.example.com"})):
+            with self.subTest(args=args, env=env):
+                proc, listen, get, output = self._start_web_server(*args, env=env)
+                self.assertEqual(get("/", "sf.example.com")[0], 200)
+                self.assertEqual(get("/static/css/spiderfoot.css", "sf.example.com")[0], 200)
+                status, body = get("/", "other.example")
+                self.assertEqual(status, 403)
+                self.assertIn(b"--allowed-hosts other.example", body)
+                proc.terminate()
+                proc.wait(30)
+                output.seek(0)
+                self.assertIn(b"Also answering requests sent to: sf.example.com", output.read())
+
+    def test_l_arg_should_start_web_server(self):
+        import json
+        proc, listen, get, output = self._start_web_server()
+        port = int(listen.rsplit(":", 1)[1])
+        answer = get("/ping")
         self.assertEqual(json.loads(answer[1])[0], "SUCCESS")
         # bound to loopback, it answers this machine's names at any port (an SSH tunnel), not other names
         self.assertEqual(get("/", "localhost:9000")[0], 200)

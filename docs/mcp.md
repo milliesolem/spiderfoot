@@ -128,11 +128,15 @@ python3 sfmcp.py --db ~/.spiderfoot/spiderfoot.db --allow-scans
 
 This is for headless use with no web UI. `start_scan` launches `python -m spiderfoot.mcp.runner` as a
 detached process (its own session, so it survives the MCP server). The process gets a fixed argument list,
-never a shell; every value is validated before launch and again by the runner; and the MCP secrets
-(`SPIDERFOOT_MCP_TOKEN`, `SPIDERFOOT_WEB_*`) are removed from its environment. The runner selects modules
-exactly as the web UI does, loads your saved settings and API keys from the same database, runs the
-correlation rules at the end, and writes everything to that database. The MCP server process itself still
-only reads. Runner output goes to `$SPIDERFOOT_LOGS/sfmcp-scan-<scan id>.log`.
+never a shell; every value is validated before launch and again by the runner; and the MCP and Discord
+secrets (`SPIDERFOOT_MCP_TOKEN`, `SPIDERFOOT_WEB_*`, `SPIDERFOOT_DISCORD_TOKEN`) are removed from its
+environment. The runner selects modules exactly as the web UI does, loads your saved settings and API keys
+from the same database, runs the correlation rules at the end, and writes everything to that database. The
+MCP server process itself still only reads. Runner output goes to `$SPIDERFOOT_LOGS/sfmcp-scan-<scan id>.log`.
+
+A runner that is killed (a reboot, `kill -9`) leaves its scan active in the database. Each new runner
+therefore starts by ending the scans whose scanner is proven gone, as the web UI does: `ERROR-FAILED`, or
+`ABORTED` when a stop had been requested.
 
 `stop_scan` works for scans started by this server process: it sends SIGTERM to the runner once, which sets
 `ABORT-REQUESTED` so the scan winds down to `ABORTED` (unless the scan has ended meanwhile, which then keeps its

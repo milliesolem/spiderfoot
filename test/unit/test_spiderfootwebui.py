@@ -12,7 +12,8 @@ from unittest import mock
 import cherrypy
 
 from sfwebui import (GRAPH_LABEL_MAX, SECRET_NOT_SET, SECRET_SET, SpiderFootWebUi, check_scan_name, content_disposition,
-                     cross_origin_refusal, csv_cell, graph_label, graph_node_id, host_refusal, is_loopback_name,
+                     allowed_host_names, cross_origin_refusal, csv_cell, graph_label, graph_node_id, host_refusal,
+                     is_loopback_name, proxied_base,
                      parse_origin, parse_scan_target, parse_stored_target, registrable_domain, sentence_case,
                      unescape_html)
 from spiderfoot import SpiderFootDb, SpiderFootEvent, SpiderFootHelpers
@@ -2307,6 +2308,69 @@ class TestSpiderFootWebUi(unittest.TestCase):
                 self.assertTrue(host_refusal(host, 'http'))
         self.assertIn("it named no host", host_refusal("", 'http'))
         self.assertIn("only answers to localhost", host_refusal("evil.example:9000", 'http'))
+        self.assertIn("start sf.py with --allowed-hosts evil.example", host_refusal("Evil.Example:9000", 'http'))
+
+    def test_allowed_host_names(self):
+        self.assertEqual(allowed_host_names(" SF.Example.com., *.corp.example ,sf.example.com:443,[2001:db8::1]:443,,"),
+                         ("sf.example.com", "*.corp.example", "2001:db8::1"))
+        self.assertEqual(allowed_host_names(["a.example", "A.example"]), ("a.example",))
+        self.assertEqual(allowed_host_names(None), ())
+        self.assertEqual(allowed_host_names(""), ())
+
+    def test_host_refusal_with_allowed_names(self):
+        # A reverse proxy sends its public name as Host; the operator allows it with --allowed-hosts.
+        allowed = allowed_host_names("sf.example.com,*.corp.example,[2001:db8::1]")
+        for host in ("sf.example.com", "SF.example.com:443", "sf.example.com.:8443", "a.corp.example", "b.a.corp.example:80",
+                     "[2001:db8::1]:443", "localhost:9000"):
+            with self.subTest(allowed=host):
+                self.assertEqual(host_refusal(host, 'https', allowed), '')
+        for host in ("evil.example", "sf.example.com.evil.example", "corp.example", "xcorp.example", "evilsf.example.com",
+                     "user@sf.example.com", "sf.example.com/x", "", None):
+            with self.subTest(refused=host):
+                self.assertTrue(host_refusal(host, 'https', allowed))
+        for host in ("anything.example", "192.0.2.1:8080"):
+            with self.subTest(any_name=host):
+                self.assertEqual(host_refusal(host, 'https', ("*",)), '')
+
+    def test_allowed_hosts_star_turns_the_host_check_off(self):
+        opts = self.default_options
+        opts['__modules__'] = dict()
+        self.assertFalse(SpiderFootWebUi({'root': '/', 'host': '127.0.0.1', 'port': 5001, 'allowed_hosts': '*'}, opts).hostCheck)
+        sfwebui = SpiderFootWebUi({'root': '/', 'host': '127.0.0.1', 'port': 5001, 'allowed_hosts': 'sf.example.com'}, opts)
+        self.assertTrue(sfwebui.hostCheck)
+        self._browser_request(Host="sf.example.com")
+        sfwebui.refuseForeignHost()
+        cherrypy.request.headers['Host'] = "other.example"
+        with self.assertRaises(cherrypy.HTTPError) as raised:
+            sfwebui.refuseForeignHost()
+        self.assertEqual(raised.exception.status, 403)
+
+    def test_proxied_base(self):
+        # Behind a proxy that serves HTTPS, redirects must point at https:// and the proxy's name.
+        cases = [
+            ({'Host': 'sf.example.com', 'X-Forwarded-Proto': 'https'}, 'https://sf.example.com'),
+            ({'Host': '127.0.0.1:5001', 'X-Forwarded-Host': 'sf.example.com', 'X-Forwarded-Proto': 'https'}, 'https://sf.example.com'),
+            ({'Host': 'sf.example.com:8443', 'X-Forwarded-Proto': 'https, http'}, 'https://sf.example.com:8443'),
+            ({'Host': 'sf.example.com', 'X-Forwarded-Proto': 'http'}, 'http://sf.example.com'),
+            ({'Host': '[2001:db8::1]:8443', 'X-Forwarded-Proto': 'https'}, 'https://[2001:db8::1]:8443'),
+            # no proxy header, or nothing usable in it: CherryPy's own base stays
+            ({'Host': 'sf.example.com'}, ''),
+            ({'Host': 'sf.example.com', 'X-Forwarded-Proto': 'javascript'}, ''),
+            ({'Host': 'evil.example/x', 'X-Forwarded-Proto': 'https'}, ''),
+            ({'X-Forwarded-Proto': 'https'}, ''),
+        ]
+        for headers, expected in cases:
+            with self.subTest(headers=headers):
+                self.assertEqual(proxied_base(headers, 'http'), expected)
+
+    def test_redirects_behind_a_proxy_keep_its_scheme(self):
+        opts = self.default_options
+        opts['__modules__'] = dict()
+        sfwebui = SpiderFootWebUi({'root': '/', 'host': '127.0.0.1', 'port': 5001, 'allowed_hosts': 'sf.example.com'}, opts)
+        self._browser_request(Host="sf.example.com", **{'X-Forwarded-Proto': 'https'})
+        self.addCleanup(setattr, cherrypy.request, 'base', cherrypy.request.base)
+        sfwebui.startResource()
+        self.assertEqual(cherrypy.request.base, "https://sf.example.com")
 
     def test_an_ssh_tunnel_on_another_local_port_passes_both_checks(self):
         """ssh -L 9000:127.0.0.1:5001: the browser sends Host and Origin localhost:9000 to the server on 5001."""
@@ -2346,7 +2410,7 @@ class TestSpiderFootWebUi(unittest.TestCase):
         opts['__modules__'] = dict()
         sfwebui = SpiderFootWebUi({'root': '/', 'host': '127.0.0.1', 'port': 5001}, opts)
         self.assertTrue(sfwebui.hostCheck)
-        self.assertEqual(sfwebui._cp_config, {'hooks.on_start_resource': sfwebui.refuseForeignHost})
+        self.assertEqual(sfwebui._cp_config, {'hooks.on_start_resource': sfwebui.startResource})
         for host in ('127.0.0.1:5001', 'localhost:9000', 'localhost'):
             with self.subTest(allowed=host):
                 self._browser_request(Host=host)
@@ -2365,7 +2429,7 @@ class TestSpiderFootWebUi(unittest.TestCase):
             with self.subTest(web_config=web_config):
                 other = SpiderFootWebUi(web_config, opts)
                 self.assertFalse(other.hostCheck)
-                self.assertEqual(other._cp_config, {})
+                self.assertEqual(other._cp_config, {'hooks.on_start_resource': other.startResource})
                 other.refuseForeignHost()
 
     # ------------------------------------------------------------------
