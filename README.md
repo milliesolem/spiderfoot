@@ -1,3 +1,4 @@
+![Spider Foot](https://raw.githubusercontent.com/milliesolem/spiderfoot/refs/heads/master/logo.png)
 ![SLOPSIGN](https://raw.githubusercontent.com/milliesolem/spiderfoot/refs/heads/master/slop.png)
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://raw.githubusercontent.com/smicallef/spiderfoot/master/LICENSE)
