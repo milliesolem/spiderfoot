@@ -1,5 +1,4 @@
-<a href="https://www.spiderfoot.net/r.php?u=aHR0cHM6Ly93d3cuc3BpZGVyZm9vdC5uZXQv&s=os_gh"><img src="https://www.spiderfoot.net/wp-content/themes/spiderfoot/img/spiderfoot-wide.png"></a>
-
+![SLOPSIGN](https://raw.githubusercontent.com/milliesolem/spiderfoot/refs/heads/master/slop.png)
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://raw.githubusercontent.com/smicallef/spiderfoot/master/LICENSE)
 [![Python Version](https://img.shields.io/badge/python-3.12+-green)](https://www.python.org)
@@ -77,6 +76,16 @@ You need Python 3.12 or later and [uv](https://docs.astral.sh/uv/getting-started
 Then open http://127.0.0.1:5001. `uv run python ./sf.py --help` lists the command-line options, and `uv run python ./sfcli.py -s http://127.0.0.1:5001` connects the interactive CLI to a running web UI.
 
 The default User-Agent is a current Firefox release; change it under Settings if a site refuses it.
+
+#### Behind a reverse proxy
+
+Keep SpiderFoot on a loopback address and tell it the name the proxy serves, or it answers 403 (it refuses other host names to stop DNS rebinding):
+
+```
+ uv run python ./sf.py -l 127.0.0.1:5001 --allowed-hosts spiderfoot.example.com
+```
+
+`SPIDERFOOT_ALLOWED_HOSTS` does the same for a service file; `*.example.com` allows every name under it and `*` turns the check off. With Caddy, `reverse_proxy 127.0.0.1:5001` needs nothing else. SpiderFoot has no login of its own unless you add a `passwd` file, so put the proxy's authentication in front of it. An SSH tunnel (`ssh -L 9000:127.0.0.1:5001 host`) works on any local port without the option.
 
 #### Optional tools
 
