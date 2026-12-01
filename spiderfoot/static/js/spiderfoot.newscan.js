@@ -80,7 +80,7 @@
   }
 
   // The server decides what a target is; the line under the pill says what it saw.
-  const ACCEPTED = "Try a domain, hostname, IP address, subnet, AS number, e-mail address, E.164 phone number, Bitcoin address, or a name or username in quotes.";
+  const ACCEPTED = "Try a domain, hostname, IP address, subnet, AS number, e-mail address, E.164 phone number, cryptocurrency address (Bitcoin, Ethereum, Tron, TON, Litecoin, Monero, Dogecoin, Bitcoin Cash, XRP, Dash), or a name or username in quotes.";
   const detect = sf.debounce(async () => {
     const value = target.value.trim();
     clear.hidden = !value;

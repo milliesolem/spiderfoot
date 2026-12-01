@@ -7,6 +7,7 @@ import pytest
 import responses
 from mcp import Client
 
+from spiderfoot import SpiderFootTarget
 from spiderfoot.mcp import DirectBackend, ServerSettings, WebBackend, build_server, validate
 from spiderfoot.mcp.server import MUTATING_TOOLS
 from test.unit.mcp.fixtures import SCAN2_ID, SCAN_ID, SECRET_KEY, FakeWebUI, fixture_db
@@ -99,6 +100,14 @@ class TestToolListing:
         assert props["scan_id"]["pattern"] == "^[A-Za-z0-9]+$"
         assert tools["get_result_graph"].input_schema["properties"]["max_nodes"]["maximum"] == 300
         assert tools["list_scans"].input_schema["properties"]["status"]["anyOf"][0]["enum"][0] == "active"
+
+    def test_start_scan_takes_every_scan_target_type(self):
+        tools = self._tools(build_server(WebBackend(BASE)))
+        props = tools["start_scan"].input_schema["properties"]
+        assert props["target_type"]["anyOf"][0]["enum"] == list(validate.TARGET_TYPES)
+        assert set(validate.TARGET_TYPES) == set(SpiderFootTarget._validTypes)
+        assert {"TRON_ADDRESS", "TON_ADDRESS", "LITECOIN_ADDRESS", "MONERO_ADDRESS"} <= set(validate.TARGET_TYPES)
+        assert "cryptocurrency address (Bitcoin, Ethereum, Tron, TON, Litecoin, Monero" in props["target"]["description"]
 
 
 class TestDirectTools:
@@ -321,6 +330,16 @@ class TestWebTools:
         assert self.fake.started[-1]["scantarget"] == '"jsmith"'
         assert self.fake.started[-1]["modulelist"] == "sfp_dnsresolve"
         assert self.fake.started[-1]["scanname"] == "user hunt"
+
+    def test_start_scan_keeps_the_case_of_a_cryptocurrency_address(self):
+        address = "Uf_lZ1T4NCb2mwkme9h2rJfESCE0W34ma9lWp7-_uY3zXGYv"  # TEP-2's root DNS contract
+        out = payload(call(self.server, "start_scan", {"target": address, "use_case": "passive"}))
+        assert out["target"] == address and out["target_type"] == "TON_ADDRESS"
+        assert self.fake.started[-1]["scantarget"] == address
+        assert self.lookups == []
+        out = payload(call(self.server, "start_scan", {"target": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+                                                        "target_type": "TRON_ADDRESS", "use_case": "passive"}))
+        assert out["target"] == "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t" and out["target_type"] == "TRON_ADDRESS"
 
     def test_start_scan_refuses_a_name_that_resolves_only_to_internal_addresses(self):
         text = error_text(call(self.server, "start_scan", {"target": "intranet.example.com", "use_case": "passive"}))

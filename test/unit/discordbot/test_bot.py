@@ -8,16 +8,18 @@ from unittest import mock
 import discord
 import pytest
 
-from spiderfoot import SpiderFootDb
+from spiderfoot import SpiderFootDb, SpiderFootEvent
 from spiderfoot.db import SpiderFootScannerLock
 from spiderfoot.discordbot import Access, CommandError
+from spiderfoot.discordbot import bot as bot_module
 from spiderfoot.discordbot.bot import role_ids
-from test.unit.discordbot.helpers import (CHANNEL, GUILD, OTHER_GUILD, ROLE, USER, FakeInteraction, command,
+from spiderfoot.mcp import shaping
+from test.unit.discordbot.helpers import (CHANNEL, GUILD, OTHER_GUILD, ROLE, USER, FakeInteraction, attached, command,
                                           http_error, make_bot, run)
 from test.unit.mcp.fixtures import SCAN2_ID, SCAN_ID, fixture_db
 
 READ_COMMANDS = {"sf-lookup", "sf-scans", "sf-scan", "sf-results"}
-ALL_COMMANDS = READ_COMMANDS | {"sf-submit", "sf-stop"}
+ALL_COMMANDS = READ_COMMANDS | {"sf-submit", "sf-batch", "sf-stop"}
 NAME = re.compile(r"^[-_a-z0-9]{1,32}$")
 MANAGE_GUILD = 1 << 5
 
@@ -90,6 +92,9 @@ class TestRegistration:
         lookup = command(bot, "sf-lookup").to_dict(bot.tree)["options"]
         assert [(o["name"], o.get("autocomplete", False), o["min_length"]) for o in lookup] == [
             ("value", False, 2), ("type", True, 1), ("scan", True, 1)]
+        batch = command(bot, "sf-batch").to_dict(bot.tree)["options"]
+        assert [(o["name"], o["required"]) for o in batch] == [("targets", True), ("type", False), ("use_case", False)]
+        assert batch[0]["max_length"] == 6000
 
 
 class TestAccess:
@@ -139,7 +144,7 @@ class TestReplies:
         _, kwargs = interaction.sent
         assert kwargs["ephemeral"] is True
         assert kwargs["allowed_mentions"].to_dict() == {"parse": []}
-        assert "`" + SCAN_ID + "`" in kwargs["embed"].description
+        assert "`" + SCAN_ID + "`" in kwargs["embeds"][0].description
 
     def test_public_answers(self, db):
         interaction = call(bot_for(db, public=True), "sf-scans")
@@ -175,7 +180,7 @@ class TestReplies:
 
     def test_lookup(self, db):
         interaction = call(bot_for(db), "sf-lookup", value="admin@EXAMPLE.com")
-        embed = interaction.sent[1]["embed"]
+        embed = interaction.embed
         assert embed.description.startswith("`admin@EXAMPLE.com` · 2 results")
         assert "· Email Address\n" in embed.description
 
@@ -185,14 +190,14 @@ class TestReplies:
             interaction = call(bot, "sf-lookup", value="example.com", kind="email address", scan="example.com scan")
         args = [c.kwargs for c in spy.await_args_list if c.args[0] == "search_results"][0]
         assert args["scan_id"] == SCAN_ID and args["event_type"] == "EMAILADDR"
-        assert "1 result" in interaction.sent[1]["embed"].description
+        assert "1 result" in interaction.embed.description
 
     def test_scans(self, db):
-        embed = call(bot_for(db), "sf-scans", status=None, target=None).sent[1]["embed"]
+        embed = call(bot_for(db), "sf-scans", status=None, target=None).embed
         assert embed.description.index(SCAN2_ID) < embed.description.index(SCAN_ID)  # newest first
 
     def test_scan_by_name(self, db):
-        embed = call(bot_for(db), "sf-scan", scan="EXAMPLE.COM SCAN").sent[1]["embed"]
+        embed = call(bot_for(db), "sf-scan", scan="EXAMPLE.COM SCAN").embed
         assert embed.title == "example.com scan" and embed.footer.text == f"Scan {SCAN_ID}"
         fields = {f.name: f.value for f in embed.fields}
         assert fields["Findings"] == "1 high"
@@ -201,7 +206,7 @@ class TestReplies:
     def test_the_newest_scan_of_a_name_wins(self, db):
         add_scan(db, "NEWER001", "spiderfoot.net", "spiderfoot.net", "FINISHED", age=-60)
         add_scan(db, "OLDER001", "spiderfoot.net", "spiderfoot.net", "FINISHED", age=86400)
-        embed = call(bot_for(db), "sf-scan", scan="spiderfoot.net").sent[1]["embed"]
+        embed = call(bot_for(db), "sf-scan", scan="spiderfoot.net").embed
         assert embed.footer.text == "Scan NEWER001"
 
     def test_an_unknown_scan_name(self, db):
@@ -209,7 +214,7 @@ class TestReplies:
         assert text == "No scan is called `no such scan`. Pick one from the suggestions, or see /sf-scans."
 
     def test_results(self, db):
-        embed = call(bot_for(db), "sf-results", scan=SCAN_ID, kind="IP Address").sent[1]["embed"]
+        embed = call(bot_for(db), "sf-results", scan=SCAN_ID, kind="IP Address").embed
         assert embed.title == "IP Address"
         assert "`93.184.216.34` ×2" in embed.description  # the false positive is left out
         assert "93.184.216.35" not in embed.description
@@ -231,17 +236,17 @@ class TestSubmit:
             interaction = self.submit(bot)
         assert start.call_args.args[:3] == ("8.8.8.8", "8.8.8.8", "IP_ADDRESS")
         assert start.call_args.args[-1] == "passive"
-        embed = interaction.sent[1]["embed"]
+        embed = interaction.embed
         assert embed.title == "Scan started" and embed.url == "https://sf.example/scaninfo?id=NEW12345"
         assert embed.footer.text == "I'll send you a direct message when it ends."
-        assert bot.watchlist.items() == [("NEW12345", {"channel_id": CHANNEL, "user_id": USER, "private": True})]
+        assert bot.watchlist.items() == [("NEW12345", {"channel_id": CHANNEL, "user_id": USER, "guild_id": GUILD})]
 
     def test_public_scans_are_announced_in_the_channel(self, db):
         bot = bot_for(db, allow_scans=True, max_active_scans=0, public=True)
         with mock.patch.object(bot.service.backend, "start_scan", return_value=started()):
             interaction = self.submit(bot)
-        assert interaction.sent[1]["embed"].footer.text == "I'll post here when it ends."
-        assert bot.watchlist.items()[0][1]["private"] is False
+        assert interaction.embed.footer.text == "I'll post here when it ends."
+        assert bot.watchlist.items() == [("NEW12345", {"channel_id": CHANNEL, "user_id": USER, "guild_id": GUILD})]
 
     def test_use_case_type_and_name(self, db):
         bot = bot_for(db, allow_scans=True, max_active_scans=0)
@@ -252,7 +257,7 @@ class TestSubmit:
         name, target, target_type, quoted = start.call_args.args[:4]
         assert (name, target, target_type, quoted) == ("Case 7", "jdoe", "USERNAME", '"jdoe"')
         assert start.call_args.args[-1] == "all"
-        fields = {f.name: f.value for f in interaction.sent[1]["embed"].fields}
+        fields = {f.name: f.value for f in interaction.embed.fields}
         assert fields["Modules"] == "All modules · 42 modules" and fields["Name"] == "Case 7"
 
     def test_internal_targets_are_refused(self, db):
@@ -385,3 +390,88 @@ class TestAutocomplete:
         run(command(bot, "sf-scan")._invoke_autocomplete(interaction, "scan", namespace))
         sent = interaction.response.autocomplete.await_args.args[0]
         assert [c.value for c in sent] == [SCAN_ID]
+
+
+class TestEveryResult:
+
+    def test_scan_shows_values_by_type_and_attaches_them_all(self, db):
+        interaction = call(bot_for(db), "sf-scan", scan=SCAN_ID)
+        head, results = interaction.sent[1]["embeds"]
+        assert head.title == "example.com scan"
+        assert [f.name for f in results.fields] == ["Country Name · 1", "Domain Name · 1", "Email Address · 1",
+                                                    "Internet Name · 2", "IP Address · 1", "Web Server · 1"]
+        text = attached(interaction.sent[1])
+        assert text.startswith("SpiderFoot scan: example.com scan\n")
+        assert "Raw Data from RIRs/APIs (1)\n  {xxx" in text and "93.184.216.35" not in text  # no false positives
+
+    def test_every_page_is_read(self, db, monkeypatch):
+        monkeypatch.setattr(shaping, "MAX_RESULTS_LIMIT", 2)
+        bot = bot_for(db)
+        with mock.patch.object(bot.service, "call", wraps=bot.service.call) as spy:
+            interaction = call(bot, "sf-lookup", value="example")
+        pages = [c.kwargs["offset"] for c in spy.await_args_list if c.args[0] == "search_results"]
+        assert pages == [0, 2, 4]
+        assert interaction.embed.description.startswith("`example` · 5 results")
+        assert interaction.embed.description.count("`ABCD1234`") == 4 and interaction.sent[1].get("file") is None
+
+    def test_a_lookup_beyond_what_is_read(self, db, monkeypatch):
+        monkeypatch.setattr(bot_module, "LOOKUP_CAP", 3)
+        interaction = call(bot_for(db), "sf-lookup", value="example")
+        assert interaction.embed.footer.text == ("5 results; 3 of them are in the attached file; narrow the "
+                                                 "lookup with a type or a scan.")
+        assert attached(interaction.sent[1]).count("\n    ") == 3
+
+    def test_results_of_one_type_in_a_file_when_they_do_not_fit(self, db):
+        add_values(db, SCAN_ID, "INTERNET_NAME", [f"host-{i:03d}." + "a" * 120 + ".example.com" for i in range(60)])
+        interaction = call(bot_for(db), "sf-results", scan=SCAN_ID, kind="INTERNET_NAME")
+        assert interaction.embed.footer.text == "All of them are in the attached file."
+        assert attached(interaction.sent[1]).count(".example.com\n") == 61
+
+
+def add_values(db, scan_id, event_type, values):
+    dbh = SpiderFootDb({"__database": db})
+    root = SpiderFootEvent("ROOT", "example.com", "", None)
+    for value in values:
+        dbh.scanEventStore(scan_id, SpiderFootEvent(event_type, value, "sfp_test", root))
+    dbh.close()
+
+
+class TestChannelPermissions:
+
+    def submit(self, bot, **interaction):
+        i = FakeInteraction(**interaction)
+        with mock.patch.object(bot.service.backend, "start_scan", return_value=started()):
+            run(command(bot, "sf-submit").callback(i, target="8.8.8.8"))
+        return i
+
+    def test_the_invite_asks_for_what_channel_messages_need(self):
+        perms = bot_module.INVITE_PERMISSIONS
+        assert perms.view_channel and perms.send_messages and perms.send_messages_in_threads
+        assert perms.embed_links and perms.attach_files and not perms.administrator
+
+    def test_public_answers_say_when_the_bot_cannot_post_in_the_channel(self, db, caplog):
+        bot = bot_for(db, allow_scans=True, max_active_scans=0, public=True)
+        lacking = discord.Permissions(view_channel=True, send_messages=True)
+        with caplog.at_level(logging.WARNING, logger="sfdiscord"):
+            i = self.submit(bot, app_permissions=lacking)
+        assert i.embed.footer.text == ("I can't post in this channel (missing Embed Links, Attach Files), so I'll send "
+                                       "you a direct message when it ends. Give the bot those permissions here to get "
+                                       "it in the channel.")
+        assert f"channel {CHANNEL} (missing Embed Links, Attach Files)" in caplog.text
+
+    def test_threads_need_their_own_permission(self, db):
+        bot = bot_for(db, allow_scans=True, max_active_scans=0, public=True)
+        perms = discord.Permissions(view_channel=True, send_messages=True, embed_links=True, attach_files=True)
+        i = self.submit(bot, app_permissions=perms, channel_type=discord.ChannelType.public_thread)
+        assert "missing Send Messages in Threads" in i.embed.footer.text
+
+    def test_administrators_and_full_permissions(self, db):
+        bot = bot_for(db, allow_scans=True, max_active_scans=0, public=True)
+        assert self.submit(bot, app_permissions=discord.Permissions(administrator=True)).embed.footer.text == (
+            "I'll post here when it ends.")
+        assert self.submit(bot).embed.footer.text == "I'll post here when it ends."
+
+    def test_private_answers_do_not_care(self, db):
+        bot = bot_for(db, allow_scans=True, max_active_scans=0)
+        i = self.submit(bot, app_permissions=discord.Permissions.none())
+        assert i.embed.footer.text == "I'll send you a direct message when it ends."

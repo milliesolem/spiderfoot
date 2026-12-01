@@ -157,7 +157,11 @@ safe to call while a web UI or scanner runs in the test process.
   (`test/unit/discordbot/helpers.py`) that record every reply, over the MCP
   fixture database. `/sf-submit` tests scan IP addresses or usernames, so
   the target policy needs no DNS lookup, and they replace the backend's
-  `start_scan`. `test/integration/test_sfdiscord.py` runs
+  `start_scan`. `/sf-batch` tests (`test_batch.py`) replace the policy's
+  resolver, so host names resolve to a public address without DNS. A
+  `conftest.py` makes `subprocess.Popen` fail in the direct backend, so no
+  bot test can start a real scan, which would query real sources.
+  `test/integration/test_sfdiscord.py` runs
   `sfdiscord.py --check`, which stops before connecting.
 
 

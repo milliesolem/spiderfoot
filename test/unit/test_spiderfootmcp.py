@@ -197,6 +197,19 @@ class TestValidate:
         ('"jsmith"', None, ('"jsmith"', "jsmith", "USERNAME")),
         ("jsmith", "USERNAME", ('"jsmith"', "jsmith", "USERNAME")),
         ("john.doe", "USERNAME", ('"john.doe"', "john.doe", "USERNAME")),
+        # cryptocurrency addresses keep their case
+        ("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", None,
+         ("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "BITCOIN_ADDRESS")),
+        ("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "TRON_ADDRESS",
+         ("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "TRON_ADDRESS")),
+        ("Ef_lZ1T4NCb2mwkme9h2rJfESCE0W34ma9lWp7-_uY3zXDvq", None,
+         ("Ef_lZ1T4NCb2mwkme9h2rJfESCE0W34ma9lWp7-_uY3zXDvq", "Ef_lZ1T4NCb2mwkme9h2rJfESCE0W34ma9lWp7-_uY3zXDvq",
+          "TON_ADDRESS")),
+        ("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", None,
+         ("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+          "ETHEREUM_ADDRESS")),
+        ("MTQBNhAP58vpWKsns4ZFUDoh5NK7XECVrs", "LITECOIN_ADDRESS",
+         ("MTQBNhAP58vpWKsns4ZFUDoh5NK7XECVrs", "MTQBNhAP58vpWKsns4ZFUDoh5NK7XECVrs", "LITECOIN_ADDRESS")),
     ])
     def test_scan_target(self, target, ttype, expected):
         assert validate.scan_target(target, ttype) == expected
@@ -210,6 +223,8 @@ class TestValidate:
         ("x" * 300, None, "too long"),
         ("example.com", "BOGUS", "Unsupported target_type"),
         ("1.2.3.4", "INTERNET_NAME", "looks like IP_ADDRESS"),
+        ("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "LITECOIN_ADDRESS", "looks like TRON_ADDRESS"),
+        ("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6T", None, "Could not recognise.*cryptocurrency address .*Tron"),
     ])
     def test_scan_target_rejects(self, target, ttype, message):
         with pytest.raises(InvalidInputError, match=message):

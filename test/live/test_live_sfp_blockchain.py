@@ -29,3 +29,19 @@ class TestLiveBlockchain(unittest.TestCase):
         res = live_fetch(API + 'notanaddress')
         self.assertEqual('400', res['code'])
         self.assertEqual('invalid address', json.loads(res['content'])['message'])
+
+    def test_bitcoin_cash_balance_shape(self):
+        # The CashAddr spec's example address, without and with its prefix
+        address = 'bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a'
+        res = live_fetch('https://api.blockchain.info/haskoin-store/bch/address/'
+                         'qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a/balance')
+        self.assertEqual('200', res['code'])
+        data = json.loads(res['content'])
+        self.assertEqual(address, data['address'])
+        self.assertIsInstance(data['confirmed'], int)
+        self.assertIsInstance(data['unconfirmed'], int)
+
+    def test_bitcoin_cash_invalid_address_is_a_404(self):
+        res = live_fetch('https://api.blockchain.info/haskoin-store/bch/address/notanaddress/balance')
+        self.assertEqual('404', res['code'])
+        self.assertEqual('not-found-or-invalid-arg', json.loads(res['content'])['error'])

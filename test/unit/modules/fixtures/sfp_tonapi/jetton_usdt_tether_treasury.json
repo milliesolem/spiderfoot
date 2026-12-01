@@ -1,0 +1,18 @@
+{
+ "balance": "929188090649245",
+ "wallet_address": {
+  "address": "0:2626cf30b702bdded845efc883efa45029ff59defdacc4ce7b8b0a5966d75002",
+  "is_scam": false,
+  "is_wallet": false
+ },
+ "jetton": {
+  "address": "0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe",
+  "name": "Tether USD",
+  "symbol": "USD₮",
+  "decimals": 6,
+  "verification": "whitelist",
+  "score": 100,
+  "description": "Tether Token for Tether USD"
+ },
+ "balance_lt": 112869523000012
+}

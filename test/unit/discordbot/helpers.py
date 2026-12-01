@@ -13,6 +13,7 @@ from unittest import mock
 import discord
 
 from spiderfoot.discordbot import BotSettings, SpiderFootBot, SpiderFootService
+from spiderfoot.discordbot.bot import INVITE_PERMISSIONS as INVITE
 from spiderfoot.mcp import DirectBackend, ServerSettings
 
 GUILD = 123456789012345678
@@ -34,10 +35,14 @@ def http_error(cls=discord.HTTPException, status=500):
 class FakeInteraction:
     """What the bot uses of a discord.Interaction, recording every reply."""
 
-    def __init__(self, guild_id=GUILD, user_id=USER, roles=(), channel_id=CHANNEL, autocomplete=False, **namespace):
+    def __init__(self, guild_id=GUILD, user_id=USER, roles=(), channel_id=CHANNEL, autocomplete=False,
+                 app_permissions=None, channel_type=discord.ChannelType.text, **namespace):
         self.guild_id = guild_id
         self.user = types.SimpleNamespace(id=user_id, roles=[types.SimpleNamespace(id=r) for r in roles])
         self.channel_id = channel_id
+        self.channel = types.SimpleNamespace(id=channel_id, type=channel_type)
+        # what the bot may do in this channel: by default what its invite asks for
+        self.app_permissions = INVITE if app_permissions is None else app_permissions
         self.type = discord.InteractionType.autocomplete if autocomplete else discord.InteractionType.application_command
         self.namespace = types.SimpleNamespace(**namespace)
         self.response = types.SimpleNamespace(defer=mock.AsyncMock(), send_message=mock.AsyncMock(),
@@ -51,6 +56,20 @@ class FakeInteraction:
         assert self.followup.send.await_count == 1, self.followup.send.await_args_list
         call = self.followup.send.await_args
         return (call.args[0] if call.args else call.kwargs.get("content")), call.kwargs
+
+    @property
+    def embed(self):
+        """The first embed of the one follow-up message."""
+        return self.sent[1]["embeds"][0]
+
+
+def attached(kwargs):
+    """The text of the file a message carries, or None."""
+    file = kwargs.get("file")
+    if file is None:
+        return None
+    file.fp.seek(0)
+    return file.fp.read().decode("utf-8")
 
 
 def settings(**overrides):

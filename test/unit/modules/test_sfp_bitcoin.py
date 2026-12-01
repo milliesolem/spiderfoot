@@ -178,3 +178,13 @@ class TestModuleBitcoinHarness(unittest.TestCase):
             h.run('TARGET_WEB_CONTENT', content)
             self.assertEqual([], h.run('TARGET_WEB_CONTENT', content))
             self.assertEqual(1, len(h.emitted()))
+
+    def test_only_bitcoin_and_only_exact_base58check(self):
+        # A Litecoin P2SH ("M..."), a Dogecoin and a Tron address are other modules' to report,
+        # and an extra leading "1" is a zero byte too many, not the genesis address.
+        content = ('LTC MTQBNhAP58vpWKsns4ZFUDoh5NK7XECVrs DOGE DJwRnafcjDbzqWM5vsCphuyQuTc2QB3a8F '
+                   'TRC20 TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t 11A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa '
+                   'BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4')
+        with ModuleHarness(sfp_bitcoin, self.default_options) as h:
+            h.run('TARGET_WEB_CONTENT', content)
+            self.assertEqual(['bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'], h.data('BITCOIN_ADDRESS'))

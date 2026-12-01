@@ -20,6 +20,8 @@ from bs4 import BeautifulSoup, SoupStrainer
 from networkx.readwrite.gexf import GEXFWriter
 import phonenumbers
 
+from spiderfoot import cryptocurrency
+
 
 if sys.version_info >= (3, 8):  # PEP 589 support (TypedDict)
     class _GraphNode(typing.TypedDict):
@@ -230,6 +232,14 @@ class SpiderFootHelpers():
         if not target:
             return None
 
+        # Cryptocurrency addresses are recognised by their checksums, not by
+        # their shape. None of them can be any other kind of target: the raw
+        # TON form "0:<64 hex digits>" matches the IPv6 pattern below, but no
+        # IPv6 address has a group of more than four hex digits.
+        coin = cryptocurrency.detect(target)
+        if coin:
+            return coin
+
         # NOTE: the regex order is important
         regexToType = [
             {r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$": "IP_ADDRESS"},
@@ -242,7 +252,6 @@ class SpiderFootHelpers():
             {r"^[0-9a-f:]+$": "IPV6_ADDRESS"},
             {r"^[0-9a-f:]+::/[0-9]+$": "NETBLOCKV6_OWNER"},
             {r"^(([a-z0-9]|[a-z0-9][a-z0-9\-]*[a-z0-9])\.)+([a-z0-9]|[a-z0-9][a-z0-9\-]*[a-z0-9])$": "INTERNET_NAME"},
-            {r"^(bc(0([ac-hj-np-z02-9]{39}|[ac-hj-np-z02-9]{59})|1[ac-hj-np-z02-9]{8,87})|[13][a-km-zA-HJ-NP-Z1-9]{25,35})$": "BITCOIN_ADDRESS"},
         ]
 
         # Parse the target and set the target type

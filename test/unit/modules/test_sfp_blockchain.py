@@ -4,6 +4,11 @@
 #   balance_bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4.json  the same query for the BIP-173 example address,
 #                                                           which holds nothing
 #   invalid_address.json                                    the HTTP 400 body returned for active=notanaddress
+# and from the Explorer's Bitcoin Cash store, api.blockchain.info/haskoin-store/bch/address/<address>/balance:
+#   bch_balance_qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a.json  the CashAddr spec's example address
+#                                                           (github.com/bitcoincashorg/bitcoincash.org, spec/cashaddr.md)
+#   bch_balance_qpdfpjdpwdakqsnn9p0f7tegzucdwktsr5z9yaqz73.json  an address that was never used
+#   bch_invalid_address.json                                the HTTP 404 body returned for .../address/notanaddress/balance
 import unittest
 
 from modules.sfp_blockchain import sfp_blockchain
@@ -13,6 +18,9 @@ from test.unit.modules.harness import ModuleHarness, fixture_json
 GENESIS = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'
 BIP173 = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'
 API = r'^https://blockchain\.info/balance\?active='
+BCH = 'bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a'
+BCH_UNUSED = 'bitcoincash:qpdfpjdpwdakqsnn9p0f7tegzucdwktsr5z9yaqz73'
+BCH_API = r'^https://api\.blockchain\.info/haskoin-store/bch/address/'
 
 
 class TestModuleBlockchain(unittest.TestCase):
@@ -115,6 +123,97 @@ class TestModuleBlockchain(unittest.TestCase):
 
             h.run('BITCOIN_ADDRESS', GENESIS)
             h.run('BITCOIN_ADDRESS', BIP173)
+
+            self.assertEqual([], h.emitted())
+            self.assertTrue(h.module.errorState)
+            self.assertEqual(1, len(h.requests))
+
+    def test_events(self):
+        module = sfp_blockchain()
+        self.assertEqual(['BITCOIN_ADDRESS', 'BITCOIN_CASH_ADDRESS'], module.watchedEvents())
+        self.assertEqual(['BITCOIN_BALANCE', 'BITCOIN_CASH_BALANCE'], module.producedEvents())
+
+    def bch_route(self, h, address, **kwargs):
+        h.route(BCH_API + address.split(':')[1] + '/balance$',
+                **(kwargs or dict(json=fixture_json(f"sfp_blockchain/bch_balance_{address.split(':')[1]}.json"))))
+
+    def test_handleEvent_reports_bitcoin_cash_balance(self):
+        with self.harness() as h:
+            self.bch_route(h, BCH)
+
+            events = h.run('BITCOIN_CASH_ADDRESS', BCH)
+
+            self.assertEqual(['BITCOIN_CASH_BALANCE'], [e.eventType for e in events])
+            self.assertEqual(['55.93777459 BCH'], h.data('BITCOIN_CASH_BALANCE'))
+            self.assertEqual('BITCOIN_CASH_ADDRESS', events[0].sourceEvent.eventType)
+            self.assertEqual(['https://api.blockchain.info/haskoin-store/bch/address/'
+                              'qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a/balance'], h.urls())
+
+    def test_handleEvent_bitcoin_cash_forms_are_checked_once(self):
+        # with or without the prefix, in either case: one address
+        with self.harness() as h:
+            self.bch_route(h, BCH)
+
+            for form in (BCH, BCH.split(':')[1], BCH.upper(), BCH.split(':')[1].upper()):
+                h.run('BITCOIN_CASH_ADDRESS', form)
+
+            self.assertEqual(1, len(h.requests))
+            self.assertEqual(['55.93777459 BCH'], h.data('BITCOIN_CASH_BALANCE'))
+
+    def test_handleEvent_reports_zero_bitcoin_cash_balance(self):
+        with self.harness() as h:
+            self.bch_route(h, BCH_UNUSED)
+
+            h.run('BITCOIN_CASH_ADDRESS', BCH_UNUSED)
+
+            self.assertEqual(['0.0 BCH'], h.data('BITCOIN_CASH_BALANCE'))
+
+    def test_handleEvent_bitcoin_cash_balance_counts_unconfirmed(self):
+        answer = fixture_json(f"sfp_blockchain/bch_balance_{BCH.split(':')[1]}.json")
+        with self.harness() as h:
+            self.bch_route(h, BCH, json=dict(answer, confirmed=100000, unconfirmed=-40000))
+
+            h.run('BITCOIN_CASH_ADDRESS', BCH)
+
+            self.assertEqual(['0.0006 BCH'], h.data('BITCOIN_CASH_BALANCE'))
+
+    def test_handleEvent_invalid_bitcoin_cash_address_makes_no_request(self):
+        with self.harness() as h:
+            for data in ('notanaddress', BCH[:-1] + 'q', 'bchtest:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a',
+                         'qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a/../../btc'):
+                self.assertEqual([], h.run('BITCOIN_CASH_ADDRESS', data))
+            self.assertEqual([], h.requests)
+
+    def test_handleEvent_bitcoin_cash_not_found_emits_nothing(self):
+        with self.harness() as h:
+            self.bch_route(h, BCH, json=fixture_json('sfp_blockchain/bch_invalid_address.json'), code=404)
+
+            self.assertEqual([], h.run('BITCOIN_CASH_ADDRESS', BCH))
+            self.assertFalse(h.module.errorState)
+
+    def test_handleEvent_bitcoin_cash_unexpected_responses_emit_nothing(self):
+        answer = fixture_json(f"sfp_blockchain/bch_balance_{BCH.split(':')[1]}.json")
+        cases = [
+            dict(text='{"address":"bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a","confir'),
+            dict(json=dict(answer, address=BCH_UNUSED)),
+            dict(json=dict(answer, confirmed='5593777459')),
+            dict(json=dict(answer, unconfirmed=None)),
+            dict(json=dict(answer, confirmed=True)),
+            dict(json=dict(answer, confirmed=10, unconfirmed=-11)),
+            dict(json=[answer]),
+        ]
+        for case in cases:
+            with self.subTest(case=case), self.harness() as h:
+                self.bch_route(h, BCH, **case)
+                self.assertEqual([], h.run('BITCOIN_CASH_ADDRESS', BCH))
+                self.assertFalse(h.module.errorState)
+
+    def test_handleEvent_bitcoin_cash_rate_limit_sets_errorState(self):
+        with self.harness() as h:
+            self.bch_route(h, BCH, text='Rate limit hit.', code=429)
+
+            h.run('BITCOIN_CASH_ADDRESS', BCH)
+            h.run('BITCOIN_ADDRESS', GENESIS)
 
             self.assertEqual([], h.emitted())
             self.assertTrue(h.module.errorState)

@@ -1,0 +1,44 @@
+{
+ "sequence": 568925,
+ "xrpBalance": "18671.365258",
+ "ownerCount": 0,
+ "previousAffectingTransactionID": "B49BC309DC6E3AC9254A23E262F862A9D24A2134C846080539BB59F093565BFB",
+ "previousAffectingTransactionLedgerVersion": 108679917,
+ "Account": "rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh",
+ "Balance": "18671365258",
+ "Flags": 131072,
+ "LedgerEntryType": "AccountRoot",
+ "OwnerCount": 0,
+ "PreviousTxnID": "B49BC309DC6E3AC9254A23E262F862A9D24A2134C846080539BB59F093565BFB",
+ "PreviousTxnLgrSeq": 108679917,
+ "Sequence": 568925,
+ "index": "E50C9EE857E177CE38071B8930F66053C9C86DF9B8ADEDA632CB9DFF50EC0033",
+ "settings": {
+  "requireDestinationTag": true
+ },
+ "ParsedFlags": {
+  "lsfRequireDestTag": true
+ },
+ "account": "rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh",
+ "parent": "rDCgaaSBAWYfsxUYhCk1n26Na7x8PQGmkq",
+ "initial_balance": 149.85,
+ "inception": "2017-11-02T04:10:11.000Z",
+ "ledger_index": 33928173,
+ "tx_hash": "52EBC509C347D6D0C6392224AB12351354A575CF80EF989D5C85D99B03962023",
+ "accountName": {
+  "name": "Binance",
+  "desc": "1",
+  "account": "rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh",
+  "domain": "binance.com",
+  "twitter": "binance",
+  "verified": true
+ },
+ "parentName": {
+  "name": "Poloniex",
+  "desc": "1",
+  "account": "rDCgaaSBAWYfsxUYhCk1n26Na7x8PQGmkq",
+  "domain": "poloniex.com",
+  "twitter": "Poloniex"
+ },
+ "advisory": null
+}

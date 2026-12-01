@@ -1,0 +1,70 @@
+{
+ "nft_items": [
+  {
+   "address": "0:2a803a830630bce6dbf2055c2d3b5b1c53bd1770f207a6297403dd440706aec0",
+   "index": 2601095974625036681,
+   "owner": {
+    "address": "0:b8f428e7cfcbde94657160fee530d0e5cc33ba57fbf3729aa59fab2a5eb535ff",
+    "is_scam": false,
+    "is_wallet": true
+   },
+   "collection": {
+    "address": "0:80d78a35f955a14b679faa887ff4cd5bfc0f43b4a4eea2a7e6927f3701b273c2",
+    "name": "Telegram Usernames",
+    "description": "Unique addresses in Telegram’s ecosystem of more than 700 million active users."
+   },
+   "verified": true,
+   "metadata": {
+    "description": "The @stckr username on Telegram. Aliases: stckr.t.me, t.me/stckr",
+    "name": "@stckr",
+    "image": "https://nft.fragment.com/username/stckr.webp"
+   },
+   "dns": "stckr.t.me",
+   "trust": "whitelist"
+  },
+  {
+   "address": "0:e758940292938c8da095f68b424c6537a2e0dc34efc19446cb7ea5801526973f",
+   "index": -3455192964255132683,
+   "owner": {
+    "address": "0:b8f428e7cfcbde94657160fee530d0e5cc33ba57fbf3729aa59fab2a5eb535ff",
+    "is_scam": false,
+    "is_wallet": true
+   },
+   "collection": {
+    "address": "0:80d78a35f955a14b679faa887ff4cd5bfc0f43b4a4eea2a7e6927f3701b273c2",
+    "name": "Telegram Usernames",
+    "description": "Unique addresses in Telegram’s ecosystem of more than 700 million active users."
+   },
+   "verified": true,
+   "metadata": {
+    "name": "@notcoin",
+    "image": "https://nft.fragment.com/username/notcoin.webp",
+    "description": "The @notcoin username on Telegram. Aliases: notcoin.t.me, t.me/notcoin"
+   },
+   "dns": "notcoin.t.me",
+   "trust": "whitelist"
+  },
+  {
+   "address": "0:57fc99058f9ac7f17076f3d42bd3e531a321a291f0a7c4b390bd0e33b7a2e8f5",
+   "index": 6756792422527480204,
+   "owner": {
+    "address": "0:b8f428e7cfcbde94657160fee530d0e5cc33ba57fbf3729aa59fab2a5eb535ff",
+    "is_scam": false,
+    "is_wallet": true
+   },
+   "collection": {
+    "address": "0:80d78a35f955a14b679faa887ff4cd5bfc0f43b4a4eea2a7e6927f3701b273c2",
+    "name": "Telegram Usernames",
+    "description": "Unique addresses in Telegram’s ecosystem of more than 700 million active users."
+   },
+   "verified": true,
+   "metadata": {
+    "image": "https://nft.fragment.com/username/sticker_bot.webp",
+    "description": "The @sticker_bot username on Telegram. Aliases: sticker_bot.t.me, t.me/sticker_bot",
+    "name": "@sticker_bot"
+   },
+   "dns": "sticker_bot.t.me",
+   "trust": "whitelist"
+  }
+ ]
+}

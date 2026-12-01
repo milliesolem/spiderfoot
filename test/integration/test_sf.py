@@ -223,6 +223,22 @@ class TestSf(unittest.TestCase):
             rows = conn.execute("SELECT status FROM tbl_scan_instance WHERE seed_target = ?", (target,)).fetchall()
         self.assertIn(("FINISHED",), rows)
 
+    def test_run_scan_of_a_cryptocurrency_address_seeds_it_as_typed(self):
+        # without quotes, and not taken for a username
+        target = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+        out, err, code = self.execute([sys.executable, "sf.py", "-m", "sfp_cryptoaddress", "-s", target])
+        self.assertIn(b"Scan completed with status FINISHED", err)
+        self.assertEqual(0, code)
+
+        import sqlite3
+        database = os.path.join(_ENV["SPIDERFOOT_DATA"], "spiderfoot.db")
+        with sqlite3.connect(database) as conn:
+            rows = conn.execute(
+                "SELECT r.type, r.data FROM tbl_scan_results r JOIN tbl_scan_instance i ON r.scan_instance_id = i.guid "
+                "WHERE i.seed_target = ? AND r.module = 'SpiderFoot UI' AND r.source_event_hash = 'ROOT'",
+                (target,)).fetchall()
+        self.assertIn(("TRON_ADDRESS", target), rows)
+
     @unittest.skip("output buffering sometimes causes this test to fail")
     def test_run_scan_should_print_scan_result_and_exit(self):
         target = "spiderfoot.net"

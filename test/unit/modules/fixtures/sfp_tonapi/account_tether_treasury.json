@@ -1,0 +1,17 @@
+{
+ "address": "0:23fa979918f1fe702db9100bf843e87c7015eccd39a4721e9b6bac170bc04ce3",
+ "balance": 6682421512,
+ "last_activity": 1795251585,
+ "status": "active",
+ "interfaces": [
+  "wallet_v4r2"
+ ],
+ "name": "tether-treasury.ton",
+ "is_scam": false,
+ "memo_required": false,
+ "get_methods": [
+  "get_public_key",
+  "seqno"
+ ],
+ "is_wallet": true
+}

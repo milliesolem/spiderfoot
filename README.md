@@ -43,13 +43,13 @@ You can target the following entities in a SpiderFoot scan:
  - Phone number
  - Username
  - Person's name
- - Bitcoin address
+ - Cryptocurrency address: Bitcoin, Ethereum (and other EVM chains), Tron, TON, Litecoin, Monero, Dogecoin, Bitcoin Cash, XRP or Dash
 
 SpiderFoot's 200+ modules feed each other in a publisher/subscriber model to ensure maximum data extraction to do things like:
 
 - Host/sub-domain/TLD enumeration/extraction
 - Email address, phone number and human name extraction
-- Bitcoin and Ethereum address extraction
+- Cryptocurrency address extraction (Bitcoin, Ethereum, Tron, TON, Litecoin, Monero, Dogecoin, Bitcoin Cash, XRP and Dash), checked against each address format's checksum
 - Check for susceptibility to sub-domain hijacking
 - DNS zone transfers
 - Threat intelligence and Blacklist queries
@@ -113,7 +113,7 @@ Both stdio and streamable HTTP (`--http`, token required) are supported. Credent
 
 ### DISCORD
 
-`sfdiscord.py` adds slash commands to your Discord server: `/sf-submit evil@example.com` starts a scan and messages you when it ends, `/sf-lookup evil@example.com` searches what earlier scans found, and `/sf-scans`, `/sf-scan`, `/sf-results` and `/sf-stop` cover the rest.
+`sfdiscord.py` adds slash commands to your Discord server: `/sf-submit evil@example.com` starts a scan and sends you every result when it ends, `/sf-batch alice, bob, carol` scans a list of usernames (or other targets) and sends one message when all have ended, `/sf-lookup evil@example.com` searches what earlier scans found, and `/sf-scans`, `/sf-scan`, `/sf-results` and `/sf-stop` cover the rest. Results that do not fit in a message come as an attached text file.
 
 ```
  export SPIDERFOOT_DISCORD_TOKEN='...'          # Developer Portal > your application > Bot
@@ -136,9 +136,9 @@ Google's Custom Search JSON API is discontinued on 2027-01-01. The search module
 ### WHAT THIS FORK CHANGES
 
 - **Modules work with their sources as they are today.** Every module was reviewed against its source as it stood in November 2026: 14 moved to the API that replaced theirs (for example Censys Platform, VirusTotal v3, Gravatar v3, Spur v2, DeHashed v2, Chainabuse for BitcoinAbuse, Emailable for Trumail), 23 whose services are gone were removed (below), and the rest were repaired or confirmed working. Modules that need a paid key follow the provider's current documentation and are checked live once you supply a key.
-- **New sources:** Discord, Telegram, YouTube, gaming profiles (Steam, Roblox, Minecraft, Twitch, Kick), user-scanner, GHunt, forum accounts behind a login or bot check, SearXNG and Mojeek search, more account sites for game-cheat, account-trading and Turkish communities, and Turkish word and first-name lists.
+- **New sources:** Discord, Telegram, YouTube, gaming profiles (Steam, Roblox, Minecraft, Twitch, Kick), user-scanner, GHunt, forum accounts behind a login or bot check, SearXNG and Mojeek search, more account sites for game-cheat, account-trading and Turkish communities, Turkish word and first-name lists, and balance lookups for Tron (TRX and USDT), TON (with the Telegram usernames a wallet owns), Litecoin, Dogecoin, Dash, Bitcoin Cash and XRP addresses, with Chainabuse scam reports for Ethereum, Tron, TON and Litecoin too.
 - **MCP server** for AI agents ([docs/mcp.md](docs/mcp.md)).
-- **Discord bot** with slash commands to start scans and look up results ([docs/discord.md](docs/discord.md)).
+- **Discord bot** with slash commands to start scans, one at a time or in batches, and look up results, with every result in the reply ([docs/discord.md](docs/discord.md)).
 - **New web UI**: dark, quiet layout with an interactive D3 force graph; no inline scripts and a strict Content Security Policy ([docs/ui.md](docs/ui.md)).
 - **Tests**: an offline harness that blocks the network and replays canned HTTP and DNS answers, unit tests for every module, and live drift checks you can run on a schedule ([test/README.md](test/README.md)).
 - **Safety**: API keys, passwords, cookies and proxy credentials are kept out of logs, URLs in error messages, redirects to other hosts, the Scan settings tab and MCP answers. The web UI refuses changes sent from other sites (settings token, `Origin` and `Sec-Fetch-Site` checks) and, on a loopback address, any request not addressed to localhost (DNS rebinding); CSV exports never contain live spreadsheet formulas. A stop is never overwritten by a scan finishing, and orphaned scans are cleaned up.
@@ -185,7 +185,8 @@ Base64 Decoder|Identify Base64-encoded strings in URLs, often revealing interest
 Binary String Extractor|Attempt to identify strings in binary content.|Internal
 Bitcoin Finder|Identify bitcoin addresses in scraped webpages.|Internal
 [Bitcoin Who's Who](https://www.bitcoinwhoswho.com/)|Check for Bitcoin addresses against the Bitcoin Who's Who database of suspect/malicious addresses.|Tiered API
-[Blockchain](https://www.blockchain.com/explorer)|Queries blockchain.info to find the balance of identified bitcoin wallet addresses.|Free API
+[Blockchain](https://www.blockchain.com/explorer)|Queries blockchain.info to find the balance of identified bitcoin and bitcoin cash wallet addresses.|Free API
+[BlockCypher](https://www.blockcypher.com/)|Queries BlockCypher to find the balance of identified Litecoin, Dogecoin and Dash addresses.|Free API
 [blocklist.de](https://www.blocklist.de/en/index.html)|Check if a netblock or IP is malicious according to blocklist.de.|Free API
 [BotScout](https://botscout.com/)|Searches BotScout.com's database of spam-bot IP addresses and e-mail addresses.|Tiered API
 [botvrij.eu](https://www.botvrij.eu/)|Check if a domain or IP address is malicious according to botvrij.eu.|Free API
@@ -195,7 +196,7 @@ Bitcoin Finder|Identify bitcoin addresses in scraped webpages.|Internal
 [Censys](https://censys.com/)|Obtain host information from the Censys Platform.|Tiered API
 [Certificate Transparency](https://crt.sh/)|Gather hostnames from historical certificates in crt.sh.|Free API
 [CertSpotter](https://sslmate.com/certspotter/)|Gather information about SSL certificates from SSLMate CertSpotter API.|Tiered API
-[Chainabuse (formerly BitcoinAbuse)](https://chainabuse.com/)|Check Bitcoin addresses against the Chainabuse (formerly BitcoinAbuse) database of reported scam addresses.|Tiered API
+[Chainabuse (formerly BitcoinAbuse)](https://chainabuse.com/)|Check Bitcoin, Ethereum, Tron, TON and Litecoin addresses against the Chainabuse (formerly BitcoinAbuse) database of reported scam addresses.|Tiered API
 [CINS Army List](https://cinsscore.com/)|Check if a netblock or IP address is malicious according to Collective Intelligence Network Security (CINS) Army list.|Free API
 [CIRCL.LU](https://www.circl.lu/)|Obtain information from CIRCL.LU's Passive DNS and Passive SSL databases.|Free API
 [CleanBrowsing.org](https://cleanbrowsing.org/)|Check if a host would be blocked by CleanBrowsing.org DNS content filters.|Free API
@@ -209,6 +210,7 @@ Cookie Extractor|Extract Cookies from HTTP headers.|Internal
 Country Name Extractor|Identify country names in any obtained data.|Internal
 Credit Card Number Extractor|Identify Credit Card Numbers in any data|Internal
 Cross-Referencer|Identify whether other domains are associated ('Affiliates') of the target by looking for links back to the target site(s).|Internal
+Cryptocurrency Address Finder|Identify Tron, TON, Litecoin, Monero, Dogecoin, Bitcoin Cash, XRP and Dash addresses in web pages, profile descriptions and pastes.|Internal
 Custom Threat Feed|Check if a host/domain, netblock, ASN or IP is malicious according to your custom feed.|Internal
 [CyberCrime-Tracker.net](https://cybercrime-tracker.net/)|Check if a host/domain or IP address is malicious according to CyberCrime-Tracker.net.|Free API
 [Debounce](https://debounce.com/)|Check whether an email is disposable|Free API
@@ -341,6 +343,7 @@ Subdomain Takeover Checker|Check if affiliated subdomains are vulnerable to take
 [ThreatFox](https://threatfox.abuse.ch)|Check if an IP address is malicious according to ThreatFox.|Free API
 [ThreatMiner](https://www.threatminer.org/)|Obtain information from ThreatMiner's database for passive DNS and threat intelligence.|Free API
 TLD Searcher|Search all Internet TLDs for domains with the same name as the target (this can be very slow.)|Internal
+[Tonapi](https://tonapi.io/)|Queries tonapi.io to find the TON and USDT balances, scam flags, Telegram usernames and TON DNS names of identified TON wallets.|Tiered API
 Tool - CMSeeK|Identify what Content Management System (CMS) might be used.|Tool
 Tool - DNSTwist|Identify bit-squatting, typo and other similar domains to the target using a local DNSTwist installation.|Tool
 Tool - GHunt|Look up public Google account data for email addresses with the operator's own GHunt session.|Tool
@@ -358,6 +361,7 @@ Tool - Wappalyzer|Wappalyzer identifies technologies on websites.|Tool
 Tool - WhatWeb|Identify what software is in use on the specified website.|Tool
 [TOR Exit Nodes](https://metrics.torproject.org/)|Check if an IP adddress or netblock appears on the Tor Metrics exit node list.|Free API
 [TORCH](https://torchsearch.wordpress.com/)|Search Tor 'TORCH' search engine for mentions of the target domain.|Free API
+[TronGrid](https://www.trongrid.io/)|Queries TronGrid to find the TRX, USDT, USDC and USDD balances of identified Tron addresses.|Free API
 [Twilio](https://www.twilio.com/)|Obtain the CNAM caller name of US phone numbers from the Twilio Lookup API.|Tiered API
 [Twitter](https://x.com/)|Gather name and location from X (formerly Twitter) profiles.|Free API
 [UCEPROTECT](https://www.uceprotect.net/)|Check if a netblock or IP address is in the UCEPROTECT database.|Free API
@@ -379,6 +383,7 @@ Whois|Perform a WHOIS look-up on domain names and owned netblocks, falling back 
 [Wikileaks](https://wikileaks.org/)|Search Wikileaks for mentions of domain names and e-mail addresses.|Free API
 [Wikipedia Edits](https://www.wikipedia.org/)|Identify edits to Wikipedia articles made from a given IP address or username.|Free API
 [XForce Exchange](https://exchange.xforce.ibmcloud.com/)|Obtain IP reputation and passive DNS information from IBM X-Force Exchange.|Tiered API
+[XRPSCAN](https://xrpscan.com/)|Queries XRPSCAN to find the balance and known names of identified XRP Ledger accounts.|Free API
 [Yandex DNS](https://dns.yandex.com/)|Check if a host would be blocked by Yandex DNS.|Free API
 [YouTube](https://www.youtube.com/)|Resolve YouTube channels from links and usernames via public feeds and the YouTube Data API.|Tiered API
 [Zetalytics](https://zetalytics.com/)|Query the Zetalytics database for hosts on your target domain(s).|Tiered API

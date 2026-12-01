@@ -53,6 +53,7 @@ from spiderfoot import SpiderFootHelpers
 from spiderfoot import SpiderFootTarget
 from spiderfoot import __version__
 from spiderfoot.config import saved_settings
+from spiderfoot.cryptocurrency import COINS
 from spiderfoot.db import SpiderFootScannerLock
 from spiderfoot.logger import logListenerSetup, logWorkerSetup, stop_listener
 
@@ -550,8 +551,9 @@ def parse_scan_target(value: str) -> tuple:
     escapes it where it is shown.
 
     Normalisation: surrounding space is dropped, an "AS" prefix is removed from
-    an AS number, the quotes around a name or user name are removed, and other
-    targets are lower-cased.
+    an AS number, the quotes around a name or user name are removed,
+    cryptocurrency addresses keep their case (it is part of the address), and
+    other targets are lower-cased.
 
     Args:
         value (str): target as typed, with quotes around a human name or user name
@@ -572,8 +574,10 @@ def parse_scan_target(value: str) -> tuple:
     if targetType is None:
         return None, None, "Unrecognised target type."
 
-    if targetType in ("HUMAN_NAME", "USERNAME", "BITCOIN_ADDRESS"):
+    if targetType in ("HUMAN_NAME", "USERNAME"):
         target = text.replace('"', '').strip()
+    elif targetType in COINS:
+        target = text
     else:
         target = text.lower()
 
@@ -688,7 +692,8 @@ def content_disposition(filename: str) -> str:
     return f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{quote(name, safe="")}'
 
 
-_PROPER_NOUNS = {'Bitcoin', 'Ethereum', 'Javascript', 'JavaScript', 'Java', 'Flash', 'Wikipedia', 'SpiderFoot',
+_PROPER_NOUNS = {'Bitcoin', 'Ethereum', 'Litecoin', 'Dogecoin', 'Monero', 'Tron', 'Cash', 'Dash',
+                 'Javascript', 'JavaScript', 'Java', 'Flash', 'Wikipedia', 'SpiderFoot',
                  'Discord', 'Telegram', 'YouTube', 'Google', 'Bing'}
 
 

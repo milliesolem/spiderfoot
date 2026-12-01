@@ -8,6 +8,7 @@ import socket
 import threading
 import typing
 
+from spiderfoot.cryptocurrency import COINS
 from spiderfoot.helpers import SpiderFootHelpers
 
 from .errors import InvalidInputError
@@ -31,8 +32,7 @@ TARGET_TYPES = (
     "PHONE_NUMBER",
     "HUMAN_NAME",
     "USERNAME",
-    "BITCOIN_ADDRESS",
-)
+) + tuple(COINS)  # BITCOIN_ADDRESS, ETHEREUM_ADDRESS, TRON_ADDRESS, ...
 _QUOTED_TYPES = ("HUMAN_NAME", "USERNAME")
 INTERNAL_MODULES = ("sfp__stor_db", "sfp__stor_stdout")
 
@@ -137,6 +137,21 @@ def module_names(values: typing.Optional[typing.List[str]], known: typing.Iterab
     return out
 
 
+_ADDRESS_TYPES = {"IP_ADDRESS": "IPv4 address", "IPV6_ADDRESS": "IPv6 address", "NETBLOCK_OWNER": "IPv4 netblock",
+                  "NETBLOCKV6_OWNER": "IPv6 netblock"}
+
+
+def _valid_address(value: str, target_type: str) -> bool:
+    try:
+        if target_type in ("IP_ADDRESS", "IPV6_ADDRESS"):
+            ipaddress.ip_address(value)
+        else:
+            ipaddress.ip_network(value, strict=False)
+    except ValueError:
+        return False
+    return True
+
+
 def scan_target(target: str, target_type: typing.Optional[str] = None) -> typing.Tuple[str, str, str]:
     """Validate a scan target and work out its SpiderFoot target type.
 
@@ -166,17 +181,26 @@ def scan_target(target: str, target_type: typing.Optional[str] = None) -> typing
         quoted = f'"{value}"'
 
     detected = SpiderFootHelpers.targetTypeFromString(quoted)
+    if detected in _ADDRESS_TYPES and not _valid_address(value, detected):
+        if detected == "IPV6_ADDRESS" and ":" not in value:
+            detected = None  # SpiderFoot takes any word of the letters a-f ("cafe") for an IPv6 address
+        else:
+            raise InvalidInputError(f"{value!r} is not a valid {_ADDRESS_TYPES[detected]}.")
     if detected is None:
         raise InvalidInputError(
             f"Could not recognise {value!r} as a SpiderFoot target. Supported: domain or host name, IPv4/IPv6 "
-            "address, CIDR netblock, ASN (digits), e-mail address, phone number (+ and digits), Bitcoin address, "
+            "address, CIDR netblock, ASN (digits), e-mail address, phone number (+ and digits), cryptocurrency "
+            f"address ({', '.join(c.name for c in COINS.values())}), "
             "or a username / human name (set target_type to USERNAME or HUMAN_NAME, or wrap it in double quotes)."
         )
     if target_type is not None and detected != target_type:
         raise InvalidInputError(f"Target {value!r} looks like {detected}, not {target_type}.")
 
-    if detected in ("HUMAN_NAME", "USERNAME", "BITCOIN_ADDRESS"):
+    if detected in _QUOTED_TYPES:
         normalised = quoted.replace('"', "")
+    elif detected in COINS:
+        # the case of an address is part of it
+        normalised = quoted
     else:
         normalised = quoted.lower()
     return quoted, normalised, detected

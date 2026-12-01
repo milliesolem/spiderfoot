@@ -270,8 +270,14 @@ Read tools are always available. The four mutating tools are listed only when th
 list of matching names; `get_scan` lists the types a scan has, and `list_event_types` searches all of them.
 
 Targets follow SpiderFoot's rules: domain or host name, IPv4 or IPv6 address, CIDR netblock, ASN (digits),
-e-mail address, phone number (`+` and digits), Bitcoin address, username or human name. Usernames and names
-need `target_type` (`USERNAME`, `HUMAN_NAME`) or surrounding double quotes. Selecting modules by
+e-mail address, phone number (`+` and digits), cryptocurrency address, username or human name. Usernames and
+names need `target_type` (`USERNAME`, `HUMAN_NAME`) or surrounding double quotes. Cryptocurrency addresses
+are recognised by their checksums and kept exactly as written: Bitcoin (`BITCOIN_ADDRESS`), Ethereum and
+other EVM chains (`ETHEREUM_ADDRESS`), Tron (`TRON_ADDRESS`), TON (`TON_ADDRESS`, user-friendly or raw
+`0:<hex>` form), Litecoin, Monero, Dogecoin, Bitcoin Cash (CashAddr, with or without `bitcoincash:`), XRP
+and Dash (`LITECOIN_ADDRESS`, `MONERO_ADDRESS`, `DOGECOIN_ADDRESS`, `BITCOIN_CASH_ADDRESS`, `XRP_ADDRESS`,
+`DASH_ADDRESS`). Legacy Bitcoin Cash addresses and Litecoin addresses starting with `3` are written the same
+way as Bitcoin addresses and scan as Bitcoin. Selecting modules by
 `event_types` adds every module that produces those types and, recursively, every module producing their
 inputs, which is often more than 100 modules (the `modules` count in the answer shows it). Pass `modules`
 for a small, fast scan.

@@ -1,0 +1,44 @@
+{
+ "data": [
+  {
+   "address": "41a614f803b6fd780986a42c78ec9c7f77e6ded13c",
+   "balance": 1098188574831,
+   "account_name": "546574686572546f6b656e",
+   "type": "Contract",
+   "frozenV2": [
+    {},
+    {
+     "type": "ENERGY"
+    },
+    {
+     "type": "TRON_POWER"
+    }
+   ],
+   "trc20": [
+    {
+     "TS6dcmkzuthz48t3HsWEmGxKGtv19icco1": "999666888000000000000000001"
+    },
+    {
+     "TKj8VFCycvvEoqQgnXZeKQKReAZvtZzss1": "1000000000"
+    },
+    {
+     "TEkxiTehnzSmSe2XqrBj4w32RUN966rdz8": "32454644459"
+    },
+    {
+     "TRJBaa45MDFySvqkGZj1yNat7PiXbsawv1": "10000000000000000000"
+    },
+    {
+     "TPYmHEhy5n8TCEfYGqW2rPxsghSfzghPDn": "8053242334354728912826"
+    },
+    {
+     "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t": "11361025926159"
+    }
+   ]
+  }
+ ],
+ "success": true,
+ "meta": {
+  "at": 1796099775228,
+  "page_size": 1
+ }
+}

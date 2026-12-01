@@ -3,6 +3,8 @@ import typing
 
 import netaddr
 
+from spiderfoot.cryptocurrency import COINS
+
 
 if sys.version_info >= (3, 8):  # PEP 589 support (TypedDict)
     TargetAlias = typing.TypedDict("TargetAlias", {"type": str, "value": str})
@@ -20,9 +22,9 @@ class SpiderFootTarget():
         targetAliases (typing.List[TargetAlias]): target aliases
     """
 
+    # Cryptocurrency addresses (BITCOIN_ADDRESS, ETHEREUM_ADDRESS, ...) are the keys of COINS.
     _validTypes = ["IP_ADDRESS", 'IPV6_ADDRESS', "NETBLOCK_OWNER", "NETBLOCKV6_OWNER", "INTERNET_NAME",
-                   "EMAILADDR", "HUMAN_NAME", "BGP_AS_OWNER", 'PHONE_NUMBER', "USERNAME",
-                   "BITCOIN_ADDRESS"]
+                   "EMAILADDR", "HUMAN_NAME", "BGP_AS_OWNER", 'PHONE_NUMBER', "USERNAME"] + list(COINS)
     _targetType: str
     _targetValue: str
     _targetAliases: typing.List[TargetAlias]
@@ -187,9 +189,9 @@ class SpiderFootTarget():
         if not value:
             return False
 
-        # We can't really say anything about names, username, bitcoin addresses
-        # or phone numbers, so everything matches
-        if self.targetType in ["HUMAN_NAME", "PHONE_NUMBER", "USERNAME", "BITCOIN_ADDRESS"]:
+        # We can't really say anything about names, username, cryptocurrency
+        # addresses or phone numbers, so everything matches
+        if self.targetType in ["HUMAN_NAME", "PHONE_NUMBER", "USERNAME"] or self.targetType in COINS:
             return True
 
         # TODO: review handling of other potential self.targetType target types:

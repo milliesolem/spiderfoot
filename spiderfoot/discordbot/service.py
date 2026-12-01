@@ -14,6 +14,7 @@ import typing
 from mcp.server.mcpserver.exceptions import ToolError
 
 from spiderfoot.mcp import Backend, ServerSettings, build_server
+from spiderfoot.mcp.errors import BackendError, BackendUnavailableError
 
 log = logging.getLogger("sfdiscord.service")
 
@@ -45,7 +46,23 @@ _OPTIONS = {"event_type": "type", "scan_id": "scan", "target_type": "type"}
 
 
 class CommandError(Exception):
-    """A problem to tell the person who ran the command, in words they can act on."""
+    """A problem to tell the person who ran the command, in words they can act on.
+
+    ``error_type`` is the SpiderFoot error behind it (spiderfoot.mcp.errors), when there is one.
+    """
+
+    error_type: typing.Optional[typing.Type[Exception]] = None
+
+    @classmethod
+    def of(cls, message: str, error_type: typing.Optional[typing.Type[Exception]]) -> "CommandError":
+        error = cls(message)
+        error.error_type = error_type
+        return error
+
+    @property
+    def transient(self) -> bool:
+        """SpiderFoot was unreachable, or answered with something unusable: trying again later may work."""
+        return self.error_type is not None and issubclass(self.error_type, (BackendUnavailableError, BackendError))
 
 
 def friendly(message: str) -> str:
@@ -81,7 +98,8 @@ class SpiderFootService:
         try:
             result = await self.server.call_tool(tool, arguments)
         except ToolError as e:
-            raise CommandError(friendly(str(e))) from None
+            error_type = getattr(e, "error_type", None) or getattr(e.__cause__, "error_type", None)
+            raise CommandError.of(friendly(str(e)), error_type) from None
         except Exception as e:  # noqa: BLE001 - never show a stack trace in Discord
             log.warning("Tool %s failed with %s", tool, type(e).__name__)
             log.debug("Tool %s failure detail", tool, exc_info=True)

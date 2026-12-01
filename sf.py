@@ -32,6 +32,7 @@ from sfwebui import SpiderFootWebUi
 from spiderfoot import SpiderFootHelpers
 from spiderfoot import SpiderFootDb
 from spiderfoot import SpiderFootCorrelator
+from spiderfoot import cryptocurrency
 from spiderfoot.config import default_config, global_option_descriptions, saved_settings
 from spiderfoot.logger import logListenerSetup, logWorkerSetup
 from spiderfoot import __version__
@@ -250,10 +251,10 @@ def start_scan(sfConfig: dict, sfModules: dict, args, loggingQueue) -> None:
 
     target = args.s
     # Usernames and names - quoted on the commandline - won't have quotes,
-    # so add them.
+    # so add them. A cryptocurrency address is neither.
     if " " in target:
         target = f"\"{target}\""
-    if "." not in target and not target.startswith("+") and '"' not in target:
+    if "." not in target and not target.startswith("+") and '"' not in target and not cryptocurrency.detect(target):
         target = f"\"{target}\""
     targetType = SpiderFootHelpers.targetTypeFromString(target)
 

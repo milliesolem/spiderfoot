@@ -14,6 +14,31 @@ from unittest import mock
 from spiderfoot import SpiderFootHelpers
 from test import conftest
 
+# targetTypeFromString() before cryptocurrency addresses were recognised by their
+# checksums, to show that no other kind of target changed type.
+_TARGET_PATTERNS_BEFORE = [
+    (r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$", "IP_ADDRESS"),
+    (r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/\d+$", "NETBLOCK_OWNER"),
+    (r"^.*@.*$", "EMAILADDR"),
+    (r"^\+[0-9]+$", "PHONE_NUMBER"),
+    (r"^\".+\s+.+\"$", "HUMAN_NAME"),
+    (r"^\".+\"$", "USERNAME"),
+    (r"^[0-9]+$", "BGP_AS_OWNER"),
+    (r"^[0-9a-f:]+$", "IPV6_ADDRESS"),
+    (r"^[0-9a-f:]+::/[0-9]+$", "NETBLOCKV6_OWNER"),
+    (r"^(([a-z0-9]|[a-z0-9][a-z0-9\-]*[a-z0-9])\.)+([a-z0-9]|[a-z0-9][a-z0-9\-]*[a-z0-9])$", "INTERNET_NAME"),
+    (r"^(bc(0([ac-hj-np-z02-9]{39}|[ac-hj-np-z02-9]{59})|1[ac-hj-np-z02-9]{8,87})|[13][a-km-zA-HJ-NP-Z1-9]{25,35})$",
+     "BITCOIN_ADDRESS"),
+]
+
+
+def _target_type_before(target):
+    import re
+    for pattern, target_type in _TARGET_PATTERNS_BEFORE:
+        if re.match(pattern, target, re.IGNORECASE | re.UNICODE):
+            return target_type
+    return None
+
 
 class TestSpiderFootHelpers(unittest.TestCase):
 
@@ -70,6 +95,55 @@ class TestSpiderFootHelpers(unittest.TestCase):
         self.assertEqual('INTERNET_NAME', target_type)
         target_type = SpiderFootHelpers.targetTypeFromString("1HesYJSP1QqcyPEjnQ9vzBL1wujruNGe7R")
         self.assertEqual('BITCOIN_ADDRESS', target_type)
+
+    def test_target_type_cryptocurrency_addresses(self):
+        cases = {
+            "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa": "BITCOIN_ADDRESS",
+            "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4": "BITCOIN_ADDRESS",
+            "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed": "ETHEREUM_ADDRESS",
+            "0xde709f2102306220921060314715629080e2fb77": "ETHEREUM_ADDRESS",
+            "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t": "TRON_ADDRESS",
+            "Ef_lZ1T4NCb2mwkme9h2rJfESCE0W34ma9lWp7-_uY3zXDvq": "TON_ADDRESS",
+            "-1:e56754f83426f69b09267bd876ac97c44821345b7e266bd956a7bfbfb98df35c": "TON_ADDRESS",
+            # once taken for an IPv6 address (and then refused as one)
+            "0:E56754F83426F69B09267BD876AC97C44821345B7E266BD956A7BFBFB98DF35C": "TON_ADDRESS",
+            "MTQBNhAP58vpWKsns4ZFUDoh5NK7XECVrs": "LITECOIN_ADDRESS",
+            "ltc1qr0467sws40gy7akta0k6tarks2f5ttdljzp4rz": "LITECOIN_ADDRESS",
+            "888tNkZrPN6JsEgekjMnABU4TBzc2Dt29EPAvkRxbANsAnjyPbb3iQ1YBRk1UXcdRsiKc9dhwMVgN5S9cQUiyoogDavup3H": "MONERO_ADDRESS",
+            "DJwRnafcjDbzqWM5vsCphuyQuTc2QB3a8F": "DOGECOIN_ADDRESS",
+            "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a": "BITCOIN_CASH_ADDRESS",
+            "qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a": "BITCOIN_CASH_ADDRESS",
+            "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh": "XRP_ADDRESS",
+            "XpCNb6S473E5SsrRiE41s7RUNiKUjZFnae": "DASH_ADDRESS",
+            # checksums decide, not shapes
+            "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb": None,
+            "1a1zp1ep5qgefi2dmptftl5slmv7divfna": None,
+            "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6T": None,
+        }
+        for target, expected in cases.items():
+            with self.subTest(target=target):
+                self.assertEqual(expected, SpiderFootHelpers.targetTypeFromString(target))
+
+    def test_target_type_of_other_targets_is_unchanged(self):
+        """Nothing detected as a domain, IP, e-mail, phone, ASN, name or username changes type."""
+        targets = [
+            "0.0.0.0", "1.2.3.4", "255.255.255.255", "999.1.1.1", "10.0.0.0/8", "1.2.3.0/24",
+            "noreply@spiderfoot.net", "a@b", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t@example.com",
+            "+1234567890", "+905551234567",
+            '"Human Name"', '"Ayşe Yılmaz"', '"abc123"', '"TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"',
+            '"1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"', '"0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"',
+            "1234567890", "15169", "4294967295", "111111111111111111111111111111111",
+            "::1", "2001:db8::1", "fe80::1", "cafe", "deadbeef", "0:0", "0:1:2:3:4:5:6:7", "2001:db8::/32", "::/0",
+            "spiderfoot.net", "www.spiderfoot.net", "xn--80ak6aa92e.com", "1.2.3.4.in-addr.arpa",
+            "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t.example.com", "eqdkbjicfm6ezt8kjkjjlshzjjsqx7xoa4ff.ton",
+            "a-b.c", "localhost.localdomain",
+            "JohnDoe", "not a target", "",
+        ]
+        targets += [f"{n * 2654435761 % (1 << 64):x}"[:k] for n in range(1, 40) for k in (4, 8, 12)]
+        for target in targets:
+            before = _target_type_before(target) if target else None
+            with self.subTest(target=target, before=before):
+                self.assertEqual(before, SpiderFootHelpers.targetTypeFromString(target))
 
     def test_target_type_invalid_seed_should_return_none(self):
         target_type = SpiderFootHelpers.targetTypeFromString(None)

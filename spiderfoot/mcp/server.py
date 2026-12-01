@@ -21,6 +21,7 @@ from mcp_types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
 from spiderfoot import __version__
+from spiderfoot.cryptocurrency import COINS
 
 from . import redact, shaping, validate
 from .backend import Backend
@@ -50,13 +51,27 @@ IncludeFP = Annotated[bool, Field(description="Include results marked as false p
 StatusFilter = Literal["active", "done", "CREATED", "INITIALIZING", "STARTING", "STARTED", "RUNNING",
                        "ABORT-REQUESTED", "ABORTING", "ABORTED", "FINISHED", "ERROR-FAILED"]
 UseCase = Literal["all", "footprint", "investigate", "passive"]
-TargetType = Literal["INTERNET_NAME", "IP_ADDRESS", "IPV6_ADDRESS", "NETBLOCK_OWNER", "NETBLOCKV6_OWNER",
-                     "BGP_AS_OWNER", "EMAILADDR", "PHONE_NUMBER", "HUMAN_NAME", "USERNAME", "BITCOIN_ADDRESS"]
+# INTERNET_NAME, IP_ADDRESS, ..., USERNAME and the cryptocurrency address types (BITCOIN_ADDRESS, ...)
+TargetType = Literal[validate.TARGET_TYPES]
+COIN_NAMES = ", ".join(coin.name for coin in COINS.values())
 RiskLevel = Literal["HIGH", "MEDIUM", "LOW", "INFO"]
 EventCategory = Literal["ENTITY", "DESCRIPTOR", "DATA", "SUBENTITY", "INTERNAL"]
 LogLevel = Literal["DEBUG", "STATUS", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 MUTATING_TOOLS = ("start_scan", "stop_scan", "set_false_positive", "delete_scan")
+
+
+class SpiderFootToolError(ToolError):
+    """A SpiderFoot error for the client. ``error_type`` is its class in spiderfoot.mcp.errors, so an
+    in-process caller (the Discord bot) can tell a passing outage from a refusal."""
+
+    error_type: typing.Optional[typing.Type[Exception]] = None
+
+    @classmethod
+    def of(cls, error: Exception, message: str) -> "SpiderFootToolError":
+        out = cls(message)
+        out.error_type = type(error)
+        return out
 
 
 @dataclasses.dataclass
@@ -161,7 +176,7 @@ def build_server(backend: Backend, settings: Optional[ServerSettings] = None) ->
                 try:
                     result = finish(fn(**kwargs), scrub=scrub)
                 except SpiderFootMCPError as e:
-                    raise ToolError(safe_message(str(e))) from None
+                    raise SpiderFootToolError.of(e, safe_message(str(e))) from None
                 except ToolError:
                     raise
                 except Exception as e:  # noqa: BLE001 - never leak a stack trace to the client
@@ -535,8 +550,9 @@ def build_server(backend: Backend, settings: Optional[ServerSettings] = None) ->
     def start_scan(
         target: Annotated[str, Field(
             description="What to scan: domain or host name, IPv4/IPv6 address, CIDR netblock, ASN, e-mail, "
-                        "phone number (+ and digits), Bitcoin address, username or human name (for those two set "
-                        "target_type or wrap the value in double quotes).", min_length=1, max_length=255)],
+                        f"phone number (+ and digits), cryptocurrency address ({COIN_NAMES}), username or human "
+                        "name (for those two set target_type or wrap the value in double quotes).",
+            min_length=1, max_length=255)],
         use_case: Annotated[Optional[UseCase], Field(
             description="Select modules by use case: passive (no direct contact with the target), footprint, "
                         "investigate, or all.")] = None,

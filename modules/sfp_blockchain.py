@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 # -------------------------------------------------------------------------------
 # Name:         sfp_blockchain
-# Purpose:      SpiderFoot plug-in to look up a bitcoin wallet's balance by
-#               querying blockchain.info.
+# Purpose:      SpiderFoot plug-in to look up a bitcoin or bitcoin cash wallet's
+#               balance by querying the Blockchain.com Explorer's APIs.
 #
 # Author:      Steve Micallef <steve@binarypool.com>
 #
@@ -16,13 +16,14 @@ import urllib.parse
 from decimal import Decimal, InvalidOperation
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+from spiderfoot import cryptocurrency
 
 
 class sfp_blockchain(SpiderFootPlugin):
 
     meta = {
         'name': "Blockchain",
-        'summary': "Queries blockchain.info to find the balance of identified bitcoin wallet addresses.",
+        'summary': "Queries blockchain.info to find the balance of identified bitcoin and bitcoin cash wallet addresses.",
         'flags': [],
         'useCases': ["Footprint", "Investigate", "Passive"],
         'categories': ["Public Registries"],
@@ -30,15 +31,17 @@ class sfp_blockchain(SpiderFootPlugin):
             'website': "https://www.blockchain.com/explorer",
             'model': "FREE_NOAUTH_LIMITED",
             'references': [
-                "https://www.blockchain.com/explorer/docs"
+                "https://www.blockchain.com/explorer/docs",
+                "https://api.haskoin.com/bch/"
             ],
             'favIcon': "https://www.blockchain.com/static/favicon.ico",
             'logo': "https://www.blockchain.com/static/favicon.ico",
             'description': "The Blockchain.com Explorer is a block explorer for the Bitcoin, Ethereum "
             "and Bitcoin Cash blockchains.\n"
             "Its public Blockchain Data API returns the balance, number of transactions and "
-            "total received for any Bitcoin address. Requests without an API key are served "
-            "under the default rate limits.",
+            "total received for any Bitcoin address. Bitcoin Cash balances come from the Haskoin "
+            "Store that serves the Explorer's Bitcoin Cash pages, at api.blockchain.info/haskoin-store. "
+            "Requests without an API key are served under the default rate limits.",
         }
     }
 
@@ -59,13 +62,13 @@ class sfp_blockchain(SpiderFootPlugin):
 
     # What events is this module interested in for input
     def watchedEvents(self):
-        return ['BITCOIN_ADDRESS']
+        return ['BITCOIN_ADDRESS', 'BITCOIN_CASH_ADDRESS']
 
     # What events this module produces
     # This is to support the end user in selecting modules based on events
     # produced.
     def producedEvents(self):
-        return ["BITCOIN_BALANCE"]
+        return ["BITCOIN_BALANCE", "BITCOIN_CASH_BALANCE"]
 
     @staticmethod
     def formatBalance(satoshi) -> str:
@@ -82,9 +85,9 @@ class sfp_blockchain(SpiderFootPlugin):
             btc += '0'
         return btc
 
-    def queryBalance(self, address: str):
+    def fetchJson(self, url: str, address: str):
         res = self.sf.fetchUrl(
-            "https://blockchain.info/balance?active=" + urllib.parse.quote(address, safe=''),
+            url,
             timeout=self.opts['_fetchtimeout'],
             useragent=self.opts['_useragent']
         )
@@ -95,7 +98,8 @@ class sfp_blockchain(SpiderFootPlugin):
             return None
 
         if res['code'] != '200':
-            # 400 {"error":"user-error","message":"invalid address"} for addresses it does not recognise
+            # 400 {"error":"user-error","message":"invalid address"} (Bitcoin) and
+            # 404 {"error":"not-found-or-invalid-arg",...} (Bitcoin Cash) for addresses it does not recognise
             self.info(f"No Blockchain info found for {address} (HTTP {res['code']})")
             return None
 
@@ -110,6 +114,44 @@ class sfp_blockchain(SpiderFootPlugin):
 
         return None
 
+    def queryBalance(self, address: str):
+        return self.fetchJson("https://blockchain.info/balance?active=" + urllib.parse.quote(address, safe=''), address)
+
+    def queryCashBalance(self, address: str):
+        """Balance of a Bitcoin Cash address from the Explorer's Haskoin Store.
+
+        Args:
+            address (str): CashAddr address in canonical form ("bitcoincash:q...")
+
+        Returns:
+            dict: {"address": "bitcoincash:q...", "confirmed": n, "unconfirmed": n, ...}
+        """
+        payload = address.partition(':')[2]
+        return self.fetchJson(
+            f"https://api.blockchain.info/haskoin-store/bch/address/{urllib.parse.quote(payload, safe='')}/balance",
+            address)
+
+    def handleCashAddress(self, event, address: str) -> None:
+        data = self.queryCashBalance(address)
+        if not isinstance(data, dict):
+            return
+
+        if data.get('address') != address:
+            self.debug(f"Unexpected response for {address}: answer for {data.get('address')}")
+            return
+
+        # What the address holds counting unconfirmed transactions, like
+        # blockchain.info's final_balance; unconfirmed spends are negative.
+        confirmed, unconfirmed = data.get('confirmed'), data.get('unconfirmed')
+        if not all(isinstance(n, int) and not isinstance(n, bool) for n in (confirmed, unconfirmed)) \
+                or confirmed + unconfirmed < 0:
+            self.debug(f"Unexpected response for {address}: {confirmed}, {unconfirmed}")
+            return
+
+        evt = SpiderFootEvent("BITCOIN_CASH_BALANCE", f"{self.formatBalance(confirmed + unconfirmed)} BCH",
+                              self.__name__, event)
+        self.notifyListeners(evt)
+
     # Handle events sent to this module
     def handleEvent(self, event):
         eventName = event.eventType
@@ -121,11 +163,22 @@ class sfp_blockchain(SpiderFootPlugin):
         if self.errorState:
             return
 
+        if eventName == 'BITCOIN_CASH_ADDRESS':
+            if not cryptocurrency.validate(eventName, eventData):
+                self.debug(f"Skipping {eventData}, not a valid Bitcoin Cash address")
+                return
+            # CashAddr is case-insensitive and the prefix optional; "bitcoincash:q..." stands for all forms
+            eventData = cryptocurrency.canonical(eventName, eventData)
+
         if eventData in self.results:
             self.debug(f"Skipping {eventData}, already checked.")
             return
 
         self.results[eventData] = True
+
+        if eventName == 'BITCOIN_CASH_ADDRESS':
+            self.handleCashAddress(event, eventData)
+            return
 
         # Wallet balance
         data = self.queryBalance(eventData)

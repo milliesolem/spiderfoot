@@ -61,8 +61,8 @@
   // The inverse of Python's html.escape(), one pass, nothing more.
   sf.unescape = (text) => String(text ?? "").replace(/&(?:amp|lt|gt|quot|#x27|#39);/g, (m) => ENTITIES[m]);
 
-  const PROPER = new Set(["Bitcoin", "Ethereum", "Javascript", "JavaScript", "Java", "Flash", "Wikipedia", "SpiderFoot",
-    "Discord", "Telegram", "YouTube", "Google", "Bing"]);
+  const PROPER = new Set(["Bitcoin", "Ethereum", "Litecoin", "Dogecoin", "Monero", "Tron", "Cash", "Dash",
+    "Javascript", "JavaScript", "Java", "Flash", "Wikipedia", "SpiderFoot", "Discord", "Telegram", "YouTube", "Google", "Bing"]);
   // "Affiliate - Internet Name" -> "Affiliate - internet name"; acronyms stay.
   sf.sentence = function (text) {
     let first = true;

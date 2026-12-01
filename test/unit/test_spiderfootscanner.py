@@ -413,6 +413,26 @@ class TestSpiderFootScanner(unittest.TestCase):
         wait.assert_not_called()
         self.assertEqual(self._scan_status(opts, scan_id)[5], "ABORTED")
 
+    def test_cryptocurrency_address_target_reaches_modules_watching_its_type(self):
+        opts = self._stop_opts()
+        scan_id = str(uuid.uuid4())
+        self._cleanup(opts, scan_id)
+        address = 'Ef_lZ1T4NCb2mwkme9h2rJfESCE0W34ma9lWp7-_uY3zXDvq'
+        received = []
+
+        # sfp__stor_stdout stands in for a module that looks TON addresses up
+        with mock.patch.object(modules.sfp__stor_stdout.sfp__stor_stdout, 'watchedEvents', return_value=['TON_ADDRESS']), \
+                mock.patch.object(modules.sfp__stor_stdout.sfp__stor_stdout, 'handleEvent',
+                                  side_effect=lambda event: received.append((event.eventType, event.data))):
+            sfscan = SpiderFootScanner("ton target", scan_id, address, "TON_ADDRESS",
+                                       ['sfp__stor_db', 'sfp__stor_stdout'], opts, start=True)
+
+        self.assertEqual(sfscan.status, "FINISHED")
+        self.assertEqual([('TON_ADDRESS', address)], received)
+        dbh = SpiderFootDb(opts)
+        self.assertEqual('TON_ADDRESS', dbh.scanSeedType(scan_id))
+        self.assertEqual(address, dbh.scanInstanceGet(scan_id)[1])
+
     def test_advance_status_moves_on_only_without_a_stop_request(self):
         opts = self._stop_opts()
         scan_id = str(uuid.uuid4())

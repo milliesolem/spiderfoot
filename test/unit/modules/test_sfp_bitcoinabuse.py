@@ -8,7 +8,10 @@
 #   reports_empty.json         the same envelope with no reports
 #   invalid_credentials.json   the HTTP 401 body https://api.chainabuse.com/v0/reports returns without a valid
 #                              key (probed 2026-11-29)
+# The tests of the other chains reuse the reports fixture with its addresses replaced; the chain names are
+# ChainKind in the same OpenAPI definition (read 2026-12-01).
 import base64
+import copy
 import json
 import unittest
 
@@ -18,6 +21,15 @@ from spiderfoot import SpiderFootEvent, SpiderFootTarget
 from test.unit.modules.harness import ModuleHarness, fixture_json
 
 ADDRESS = '12QeMLzSrB8XH8FvEzPMVoRxVAzTr5XM2y'
+GENESIS = '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa'
+# Tether's USDT TRC-20 contract; the EIP-55 example address; the Tor Project's Litecoin donation address
+TRON = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'
+ETHEREUM = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed'
+LITECOIN = 'MTQBNhAP58vpWKsns4ZFUDoh5NK7XECVrs'
+# one TON wallet (tether-treasury.ton) in its non-bounceable, bounceable and raw forms
+TON = 'UQAj-peZGPH-cC25EAv4Q-h8cBXszTmkch6ba6wXC8BM40qt'
+TON_BOUNCEABLE = 'EQAj-peZGPH-cC25EAv4Q-h8cBXszTmkch6ba6wXC8BM4xdo'
+TON_RAW = '0:23fa979918f1fe702db9100bf843e87c7015eccd39a4721e9b6bac170bc04ce3'
 API = r'^https://api\.chainabuse\.com/v0/reports\?'
 
 
@@ -128,10 +140,10 @@ class TestModuleBitcoinAbuse(unittest.TestCase):
 
     def test_handleEvent_bad_request_skips_only_that_address(self):
         with self.harness() as h:
-            h.route(API + r'address=notanaddress', json={'reason': 'Invalid address'}, code=400)
+            h.route(API + r'address=' + GENESIS, json={'reason': 'Invalid address'}, code=400)
             h.route(API, json=fixture_json(f'sfp_bitcoinabuse/reports_{ADDRESS}.json'))
 
-            self.assertEqual([], h.run('BITCOIN_ADDRESS', 'notanaddress'))
+            self.assertEqual([], h.run('BITCOIN_ADDRESS', GENESIS))
             self.assertFalse(h.module.errorState)
             self.assertEqual(['MALICIOUS_BITCOIN_ADDRESS', 'RAW_RIR_DATA'],
                              [e.eventType for e in h.run('BITCOIN_ADDRESS', ADDRESS)])
@@ -191,3 +203,86 @@ class TestModuleBitcoinAbuse(unittest.TestCase):
             self.assertEqual([], h.run('BITCOIN_ADDRESS', ADDRESS))
             self.assertEqual([], h.requests)
             self.assertTrue(h.module.errorState)
+
+    def test_events(self):
+        module = sfp_bitcoinabuse()
+        self.assertEqual(['BITCOIN_ADDRESS', 'ETHEREUM_ADDRESS', 'TRON_ADDRESS', 'TON_ADDRESS', 'LITECOIN_ADDRESS'],
+                         module.watchedEvents())
+        self.assertEqual(['MALICIOUS_BITCOIN_ADDRESS', 'MALICIOUS_CRYPTOCURRENCY_ADDRESS', 'RAW_RIR_DATA'],
+                         module.producedEvents())
+
+    @staticmethod
+    def reports_for(address, chain):
+        """The reports fixture with the accused address replaced (the placeholder report stays)."""
+        rec = copy.deepcopy(fixture_json(f'sfp_bitcoinabuse/reports_{ADDRESS}.json'))
+        for report in rec['reports']:
+            for addr in report['addresses']:
+                if addr['address'] == ADDRESS:
+                    addr.update(address=address, chain=chain)
+        return rec
+
+    def test_handleEvent_other_chains_are_malicious_cryptocurrency_addresses(self):
+        for event_type, address, chain, reported in [
+                ('TRON_ADDRESS', TRON, 'TRON', TRON),
+                ('LITECOIN_ADDRESS', LITECOIN, 'LITECOIN', LITECOIN),
+                # Ethereum addresses are case-insensitive
+                ('ETHEREUM_ADDRESS', ETHEREUM, 'ETH', ETHEREUM.lower()),
+                # a TON report may name the other user-friendly form of the same wallet
+                ('TON_ADDRESS', TON, 'TON', TON_BOUNCEABLE)]:
+            with self.subTest(chain=chain), self.harness() as h:
+                h.route(API, json=self.reports_for(reported, chain))
+
+                events = h.run(event_type, address)
+
+                self.assertEqual(['MALICIOUS_CRYPTOCURRENCY_ADDRESS', 'RAW_RIR_DATA'], [e.eventType for e in events])
+                self.assertEqual([
+                    f"Chainabuse [{address}] 2 report(s): RUG_PULL, SEXTORTION\n"
+                    f"<SFURL>https://chainabuse.com/address/{address}?chain={chain}</SFURL>"
+                ], h.data('MALICIOUS_CRYPTOCURRENCY_ADDRESS'))
+                self.assertEqual(f'https://api.chainabuse.com/v0/reports?address={address}&chain={chain}&perPage=50',
+                                 h.urls()[0])
+                self.assertEqual(event_type, events[0].sourceEvent.eventType)
+
+    def test_handleEvent_reports_for_another_chain_address_do_not_count(self):
+        with self.harness() as h:
+            h.route(API, json=self.reports_for(TON_BOUNCEABLE, 'TON'))
+
+            self.assertEqual([], h.run('TRON_ADDRESS', TRON))
+
+    def test_handleEvent_raw_ton_target_and_every_form_is_checked_once(self):
+        with self.harness() as h:
+            h.route(API, json=self.reports_for(TON, 'TON'))
+
+            events = h.run('TON_ADDRESS', TON_RAW)
+            for form in (TON, TON_BOUNCEABLE, TON_RAW.upper()):
+                self.assertEqual([], h.run('TON_ADDRESS', form))
+
+            self.assertEqual(['MALICIOUS_CRYPTOCURRENCY_ADDRESS', 'RAW_RIR_DATA'], [e.eventType for e in events])
+            self.assertEqual([f'https://api.chainabuse.com/v0/reports?address={TON_RAW.replace(":", "%3A")}'
+                              '&chain=TON&perPage=50'], h.urls())
+
+    def test_handleEvent_other_chains_can_be_turned_off(self):
+        with ModuleHarness(sfp_bitcoinabuse, self.default_options,
+                           opts=dict(self.default_options, api_key='ca_testkey', other_chains=False)) as h:
+            h.route(API, json=fixture_json(f'sfp_bitcoinabuse/reports_{ADDRESS}.json'))
+
+            for event_type, address in (('TRON_ADDRESS', TRON), ('ETHEREUM_ADDRESS', ETHEREUM),
+                                        ('TON_ADDRESS', TON), ('LITECOIN_ADDRESS', LITECOIN)):
+                self.assertEqual([], h.run(event_type, address))
+            self.assertEqual([], h.requests)
+
+            self.assertEqual(['MALICIOUS_BITCOIN_ADDRESS', 'RAW_RIR_DATA'],
+                             [e.eventType for e in h.run('BITCOIN_ADDRESS', ADDRESS)])
+
+    def test_handleEvent_strings_that_are_not_addresses_use_no_quota(self):
+        with self.harness() as h:
+            h.route(API, json=fixture_json(f'sfp_bitcoinabuse/reports_{ADDRESS}.json'))
+
+            for event_type, data in (('BITCOIN_ADDRESS', 'notanaddress'), ('BITCOIN_ADDRESS', ADDRESS[:-1] + 'x'),
+                                     ('TRON_ADDRESS', ADDRESS), ('ETHEREUM_ADDRESS', '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD'),
+                                     ('TON_ADDRESS', TON[:-1] + 'A'), ('LITECOIN_ADDRESS', GENESIS),
+                                     ('DOGECOIN_ADDRESS', 'DJwRnafcjDbzqWM5vsCphuyQuTc2QB3a8F')):
+                with self.subTest(event_type=event_type, data=data):
+                    self.assertEqual([], h.run(event_type, data))
+            self.assertEqual([], h.requests)
+            self.assertFalse(h.module.errorState)

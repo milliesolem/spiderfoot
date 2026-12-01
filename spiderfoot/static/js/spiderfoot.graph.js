@@ -126,7 +126,7 @@
     [/^(HASH|PGP_KEY|WEB_ANALYTICS_ID)/, "key"],
     [/^(COUNTRY_NAME|GEOINFO|PHYSICAL_|WIFI_)/, "location"],
     [/^PHONE_NUMBER/, "phone"],
-    [/^(BITCOIN_|ETHEREUM_)/, "coin"],
+    [/^(BITCOIN_|ETHEREUM_|TRON_|TON_|LITECOIN_|MONERO_|DOGECOIN_|XRP_|DASH_)/, "coin"],
     [/^(IBAN_NUMBER|CREDIT_CARD_NUMBER)/, "card"],
     [/^(INTERESTING_FILE|JUNK_FILE)/, "file"],
     [/^CLOUD_STORAGE_/, "cloud"],

@@ -17,6 +17,7 @@ from sfwebui import (GRAPH_LABEL_MAX, SECRET_NOT_SET, SECRET_SET, SpiderFootWebU
                      parse_origin, parse_scan_target, parse_stored_target, registrable_domain, sentence_case,
                      unescape_html)
 from spiderfoot import SpiderFootDb, SpiderFootEvent, SpiderFootHelpers
+from spiderfoot.cryptocurrency import COINS
 
 HOSTILE = "<img src=x onerror=alert(1)><script>alert('x')</script>"
 
@@ -822,6 +823,11 @@ class TestSpiderFootWebUi(unittest.TestCase):
             "Name Server (DNS NS Records)": "Name server (DNS NS records)",
             "Malicious E-mail Address": "Malicious e-mail address",
             "Bitcoin Address": "Bitcoin address",
+            "Bitcoin Cash Balance": "Bitcoin Cash balance",
+            "Tron Address": "Tron address",
+            "TON Balance": "TON balance",
+            "XRP Address": "XRP address",
+            "Malicious Cryptocurrency Address": "Malicious cryptocurrency address",
             "Blacklisted Co-Hosted Site": "Blacklisted co-hosted site",
             "URL (Uses Javascript)": "URL (uses Javascript)",
             "": "",
@@ -829,6 +835,12 @@ class TestSpiderFootWebUi(unittest.TestCase):
         for given, expected in cases.items():
             with self.subTest(given=given):
                 self.assertEqual(sentence_case(given), expected)
+
+    def test_sentence_case_of_address_types_is_the_coin_label(self):
+        descriptions = {row[0]: row[1] for row in SpiderFootDb.eventDetails}
+        for event_type, coin in COINS.items():
+            with self.subTest(event_type=event_type):
+                self.assertEqual(coin.label, sentence_case(descriptions[event_type]))
 
     def test_unescape_html_reverses_html_escape_exactly(self):
         for text in [HOSTILE, "a & b", "&lt;already&gt;", "\u202eexe.txt", "\"quoted\" 'single'"]:
@@ -1369,6 +1381,22 @@ class TestSpiderFootWebUi(unittest.TestCase):
             'AS15169': ("15169", "BGP_AS_OWNER"),
             '+15555550123': ("+15555550123", "PHONE_NUMBER"),
             '1BoatSLRHtKNngkdXEeobR76b53LETtpyT': ("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "BITCOIN_ADDRESS"),
+            # cryptocurrency addresses keep their case
+            ' TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t ': ("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "TRON_ADDRESS"),
+            '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed': ("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "ETHEREUM_ADDRESS"),
+            'Ef_lZ1T4NCb2mwkme9h2rJfESCE0W34ma9lWp7-_uY3zXDvq': ("Ef_lZ1T4NCb2mwkme9h2rJfESCE0W34ma9lWp7-_uY3zXDvq",
+                                                                 "TON_ADDRESS"),
+            '0:CA6E321C7CCE9ECEDF0A8CA2492EC8592494AA5FB5CE0387DFF96EF6AF982A3E': (
+                "0:CA6E321C7CCE9ECEDF0A8CA2492EC8592494AA5FB5CE0387DFF96EF6AF982A3E", "TON_ADDRESS"),
+            'MTQBNhAP58vpWKsns4ZFUDoh5NK7XECVrs': ("MTQBNhAP58vpWKsns4ZFUDoh5NK7XECVrs", "LITECOIN_ADDRESS"),
+            'LTC1QR0467SWS40GY7AKTA0K6TARKS2F5TTDLJZP4RZ': ("LTC1QR0467SWS40GY7AKTA0K6TARKS2F5TTDLJZP4RZ", "LITECOIN_ADDRESS"),
+            '888tNkZrPN6JsEgekjMnABU4TBzc2Dt29EPAvkRxbANsAnjyPbb3iQ1YBRk1UXcdRsiKc9dhwMVgN5S9cQUiyoogDavup3H': (
+                "888tNkZrPN6JsEgekjMnABU4TBzc2Dt29EPAvkRxbANsAnjyPbb3iQ1YBRk1UXcdRsiKc9dhwMVgN5S9cQUiyoogDavup3H", "MONERO_ADDRESS"),
+            'DJwRnafcjDbzqWM5vsCphuyQuTc2QB3a8F': ("DJwRnafcjDbzqWM5vsCphuyQuTc2QB3a8F", "DOGECOIN_ADDRESS"),
+            'bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a': (
+                "bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a", "BITCOIN_CASH_ADDRESS"),
+            'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh': ("rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", "XRP_ADDRESS"),
+            'XpCNb6S473E5SsrRiE41s7RUNiKUjZFnae': ("XpCNb6S473E5SsrRiE41s7RUNiKUjZFnae", "DASH_ADDRESS"),
         }
         for given, expected in cases.items():
             with self.subTest(given=given):
@@ -1381,6 +1409,10 @@ class TestSpiderFootWebUi(unittest.TestCase):
             "a@b": "e-mail", ("a" * 64) + ".example.com": "host name", '"   "': "name is empty",
             "exam\nple.com": "control", '"Conan\u202eO\'Brien"': "invisible", '"Conan\tO\'Brien"': "control",
             '"' + "x" * 300 + '"': "longer than 255",
+            # an address with a wrong checksum is no target at all
+            "1BoatSLRHtKNngkdXEeobR76b53LETtpyU": "Unrecognised", "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6T": "Unrecognised",
+            # a raw TON address must have 64 hex digits; with fewer it is a malformed IPv6 address
+            "0:ca6e321c7cce9ecedf0a8ca2492ec859": "IPv6 address",
         }
         for given, why in refused.items():
             with self.subTest(given=given):
@@ -1397,6 +1429,10 @@ class TestSpiderFootWebUi(unittest.TestCase):
         # all hex, so it looks like an IPv6 address, which it is not
         self.assertEqual(parse_stored_target("cafe"), ("cafe", "USERNAME", None))
         self.assertEqual(parse_stored_target("spiderfoot.net"), ("spiderfoot.net", "INTERNET_NAME", None))
+        self.assertEqual(parse_stored_target("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "TRON_ADDRESS"),
+                         ("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "TRON_ADDRESS", None))
+        self.assertEqual(parse_stored_target("Ef_lZ1T4NCb2mwkme9h2rJfESCE0W34ma9lWp7-_uY3zXDvq"),
+                         ("Ef_lZ1T4NCb2mwkme9h2rJfESCE0W34ma9lWp7-_uY3zXDvq", "TON_ADDRESS", None))
         target, target_type, problem = parse_stored_target("not\na target")
         self.assertIsNone(target)
         self.assertIn("control", problem)

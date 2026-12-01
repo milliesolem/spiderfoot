@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 # -------------------------------------------------------------------------------
 # Name:         sfp_bitcoinabuse
-# Purpose:      Check bitcoin addresses against the Chainabuse (formerly
-#               BitcoinAbuse) database of reported scam addresses.
+# Purpose:      Check Bitcoin, Ethereum, Tron, TON and Litecoin addresses against
+#               the Chainabuse (formerly BitcoinAbuse) database of reported scam
+#               addresses.
 #
 # Author:      Leo Trubach <leotrubach@gmail.com>
 #
@@ -16,12 +17,25 @@ import json
 import urllib.parse
 
 from spiderfoot import SpiderFootEvent, SpiderFootPlugin
+from spiderfoot import cryptocurrency
+
+# Address event type -> Chainabuse chain (ChainKind in the API definition).
+# Chainabuse also takes SOL, POLYGON, BINANCE, HBAR, CARDANO, AVALANCHE,
+# MULTIVERSX, ARBITRUM, ALGORAND and BASE; SpiderFoot has no address types of
+# their own for them (the EVM chains share Ethereum's address format).
+CHAINS = {
+    'BITCOIN_ADDRESS': 'BTC',
+    'ETHEREUM_ADDRESS': 'ETH',
+    'TRON_ADDRESS': 'TRON',
+    'TON_ADDRESS': 'TON',
+    'LITECOIN_ADDRESS': 'LITECOIN',
+}
 
 
 class sfp_bitcoinabuse(SpiderFootPlugin):
     meta = {
         "name": "Chainabuse (formerly BitcoinAbuse)",
-        "summary": "Check Bitcoin addresses against the Chainabuse (formerly BitcoinAbuse) database of reported scam addresses.",
+        "summary": "Check Bitcoin, Ethereum, Tron, TON and Litecoin addresses against the Chainabuse (formerly BitcoinAbuse) database of reported scam addresses.",
         'flags': ["apikey"],
         "useCases": ["Passive", "Investigate"],
         "categories": ["Reputation Systems"],
@@ -42,16 +56,20 @@ class sfp_bitcoinabuse(SpiderFootPlugin):
             "favIcon": "https://chainabuse.com/images/favicon/favicon-32x32.png",
             "logo": "https://chainabuse.com/logos/svg/ca_logo_full_light.svg",
             "description": "Chainabuse, operated by TRM Labs, is a public reporting platform for "
-            "malicious crypto activity. BitcoinAbuse.com, the public database of bitcoin "
+            "malicious crypto activity on Bitcoin, Ethereum and other EVM chains, Tron, TON, Litecoin, "
+            "Solana and more. BitcoinAbuse.com, the public database of bitcoin "
             "addresses used by scammers, hackers and criminals, joined Chainabuse in 2023 "
             "and its reports are now served from there.",
         },
     }
     opts = {
         "api_key": "",
+        "other_chains": True,
     }
     optdescs = {
         "api_key": "Chainabuse API key (BitcoinAbuse API tokens no longer work).",
+        "other_chains": "Check Ethereum, Tron, TON and Litecoin addresses as well as Bitcoin ones. "
+        "Each address checked uses one call of the key's quota (10 calls a month on the free key).",
     }
     results = None
     errorState = False
@@ -65,18 +83,32 @@ class sfp_bitcoinabuse(SpiderFootPlugin):
             self.opts.update(userOpts)
 
     def watchedEvents(self):
-        return ["BITCOIN_ADDRESS"]
+        return list(CHAINS)
 
     def producedEvents(self):
         return [
             "MALICIOUS_BITCOIN_ADDRESS",
+            "MALICIOUS_CRYPTOCURRENCY_ADDRESS",
             "RAW_RIR_DATA",
         ]
 
-    def queryAddress(self, address: str):
+    @staticmethod
+    def addressKey(eventName: str, address: str) -> str:
+        """The form in which two spellings of one address compare equal.
+
+        TON's bounceable ("EQ...") and non-bounceable ("UQ...") forms name the
+        same account. Other addresses compare in lower case, as Ethereum and
+        bech32 addresses are case-insensitive (and no two valid base58
+        addresses differ in case only).
+        """
+        if eventName == 'TON_ADDRESS':
+            return cryptocurrency.ton_raw(address) or address
+        return address.lower()
+
+    def queryAddress(self, address: str, chain: str = "BTC"):
         params = {
             "address": address,
-            "chain": "BTC",
+            "chain": chain,
             "perPage": 50,
         }
 
@@ -156,16 +188,27 @@ class sfp_bitcoinabuse(SpiderFootPlugin):
 
         eventData = event.data
 
-        if eventData in self.results:
+        chain = CHAINS.get(eventName)
+        if not chain:
+            return
+
+        if eventName != "BITCOIN_ADDRESS" and not self.opts["other_chains"]:
+            return
+
+        # Every call counts against the key's small quota; never spend one on a
+        # string that is not an address. Scan targets may be raw TON addresses.
+        if cryptocurrency.detect(eventData) != eventName:
+            self.debug(f"Skipping {eventData}, not a valid {cryptocurrency.COINS[eventName].label}")
+            return
+
+        key = self.addressKey(eventName, eventData)
+        if key in self.results:
             self.debug(f"Skipping {eventData}, already checked.")
             return
 
-        self.results[eventData] = True
+        self.results[key] = True
 
-        if eventName != "BITCOIN_ADDRESS":
-            return
-
-        rec = self.queryAddress(eventData)
+        rec = self.queryAddress(eventData, chain)
 
         if not isinstance(rec, dict):
             return
@@ -183,7 +226,7 @@ class sfp_bitcoinabuse(SpiderFootPlugin):
             for addr in report.get('addresses') or []:
                 if not isinstance(addr, dict):
                     continue
-                if str(addr.get('address') or '').lower() == eventData.lower():
+                if self.addressKey(eventName, str(addr.get('address') or '')) == key:
                     matched.append(report)
                     break
 
@@ -204,9 +247,9 @@ class sfp_bitcoinabuse(SpiderFootPlugin):
         if categories:
             detail += f": {', '.join(categories)}"
 
-        url = f"https://chainabuse.com/address/{urllib.parse.quote(eventData, safe='')}?chain=BTC"
+        url = f"https://chainabuse.com/address/{urllib.parse.quote(eventData, safe='')}?chain={chain}"
         evt = SpiderFootEvent(
-            "MALICIOUS_BITCOIN_ADDRESS",
+            cryptocurrency.COINS[eventName].malicious,
             f"Chainabuse [{eventData}] {detail}\n<SFURL>{url}</SFURL>",
             self.__name__,
             event

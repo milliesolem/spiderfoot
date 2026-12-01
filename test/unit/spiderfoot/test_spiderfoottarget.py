@@ -9,7 +9,8 @@ class TestSpiderFootTarget(unittest.TestCase):
     valid_target_types = [
         'IP_ADDRESS', 'IPV6_ADDRESS', 'NETBLOCK_OWNER', 'INTERNET_NAME',
         'EMAILADDR', 'HUMAN_NAME', 'BGP_AS_OWNER', 'PHONE_NUMBER', "USERNAME",
-        'BITCOIN_ADDRESS'
+        'BITCOIN_ADDRESS', 'ETHEREUM_ADDRESS', 'TRON_ADDRESS', 'TON_ADDRESS', 'LITECOIN_ADDRESS',
+        'MONERO_ADDRESS', 'DOGECOIN_ADDRESS', 'BITCOIN_CASH_ADDRESS', 'XRP_ADDRESS', 'DASH_ADDRESS'
     ]
 
     def test_init_argument_targetValue_invalid_type_should_raise_TypeError(self):
@@ -295,6 +296,15 @@ class TestSpiderFootTarget(unittest.TestCase):
 
         matches = target.matches('something else entirely')
         self.assertTrue(matches)
+
+    def test_matches_argument_value_any_cryptocurrency_address_should_return_True(self):
+        for target_type, target_value in (('TRON_ADDRESS', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'),
+                                          ('ETHEREUM_ADDRESS', '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed'),
+                                          ('TON_ADDRESS', 'Ef_lZ1T4NCb2mwkme9h2rJfESCE0W34ma9lWp7-_uY3zXDvq')):
+            with self.subTest(target_type=target_type):
+                target = SpiderFootTarget(target_value, target_type)
+                self.assertTrue(target.matches('something else entirely'))
+                self.assertEqual(target_value, target.targetValue)
 
     def test_matches_argument_value_any_username_should_return_True(self):
         target_value = 'SpiderFoot'

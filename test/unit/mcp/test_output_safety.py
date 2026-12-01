@@ -299,6 +299,19 @@ class TestTargetPolicy:
         assert "Refusing to scan" in text and "--allow-internal-targets" in text
         assert not self.fake.started
 
+    @pytest.mark.parametrize("target,problem", [
+        ("999.1.1.1", "'999.1.1.1' is not a valid IPv4 address."),
+        ("1.2.3.4/99", "'1.2.3.4/99' is not a valid IPv4 netblock."),
+        ("dead::beef::1", "'dead::beef::1' is not a valid IPv6 address."),
+        ("cafe", "Could not recognise 'cafe' as a SpiderFoot target."),  # SpiderFoot alone: an IPv6 address
+    ])
+    def test_malformed_addresses_are_explained(self, target, problem):
+        """These used to reach the policy's ipaddress calls and end as "Internal error (ValueError)"."""
+        server = build_server(WebBackend("http://sf.test:5001"))
+        text = error_text(call(server, "start_scan", {"target": target, "modules": ["sfp_dnsresolve"]}))
+        assert problem in text and "Internal error" not in text
+        assert not self.fake.started
+
     @pytest.mark.parametrize("target", ["8.8.8.8", "2001:4860:4860::8888", "93.184.216.0/24", "example.com",
                                         "mixed.example.com", "bob@example.com"])
     def test_public_targets_accepted(self, target):
