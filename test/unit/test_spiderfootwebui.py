@@ -2091,6 +2091,23 @@ class TestSpiderFootWebUi(unittest.TestCase):
         self.assertEqual((target, kind), (None, None))
         self.assertTrue(problem)
 
+    def test_parse_stored_target_never_reruns_an_address_as_a_name(self):
+        # Older versions took Bitcoin addresses with a wrong checksum ("...7X"; "...7R" is right).
+        # Seeded as an address, such a target is an error now, not a USERNAME scan.
+        self.assertEqual((None, None, "the stored target is no longer a valid Bitcoin address."),
+                         parse_stored_target("1HesYJSP1QqcyPEjnQ9vzBL1wujruNGe7X", "BITCOIN_ADDRESS"))
+        self.assertEqual(("1HesYJSP1QqcyPEjnQ9vzBL1wujruNGe7R", "BITCOIN_ADDRESS", None),
+                         parse_stored_target("1HesYJSP1QqcyPEjnQ9vzBL1wujruNGe7R", "BITCOIN_ADDRESS"))
+        self.assertEqual((None, None, "the stored target is no longer a valid Tron address."),
+                         parse_stored_target("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6x", "TRON_ADDRESS"))
+        # other types the text cannot be any more are errors too
+        target, kind, problem = parse_stored_target("999.1.2.3", "IP_ADDRESS")
+        self.assertEqual((target, kind), (None, None))
+        self.assertIn("not a valid IPv4 address", problem)
+        # without a seed type the text is still guessed, and a name is the last guess
+        self.assertEqual(("1HesYJSP1QqcyPEjnQ9vzBL1wujruNGe7X", "USERNAME", None),
+                         parse_stored_target("1HesYJSP1QqcyPEjnQ9vzBL1wujruNGe7X"))
+
     def test_rerunscan_reruns_a_user_name_of_digits_as_a_user_name(self):
         import cherrypy
         sfwebui = self._webui()

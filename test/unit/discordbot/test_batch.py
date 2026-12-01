@@ -326,8 +326,10 @@ class TestReadingWhatPeopleType:
         ("AS13335 as15169", [("13335", "BGP_AS_OWNER"), ("15169", "BGP_AS_OWNER")]),
         ("1337 007", [("1337", "USERNAME"), ("007", "USERNAME")]),  # numbers are usernames; ASNs say AS
         ("@alice@mastodon.social", [("alice", "USERNAME")]),
-        ("“Ayşe Yılmaz”", [("Ayşe Yılmaz", "HUMAN_NAME")]),
-        ("ali​ce bo­b", [("alice", "USERNAME"), ("bob", "USERNAME")]),  # copy-paste leftovers
+        ("\u201cAy\u015fe Y\u0131lmaz\u201d", [("Ay\u015fe Y\u0131lmaz", "HUMAN_NAME")]),
+        ("ali\u200bce bo\u00adb", [("alice", "USERNAME"), ("bob", "USERNAME")]),  # copy-paste leftovers
+        ("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t MTQBNhAP58vpWKsns4ZFUDoh5NK7XECVrs",
+         [("TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "TRON_ADDRESS"), ("MTQBNhAP58vpWKsns4ZFUDoh5NK7XECVrs", "LITECOIN_ADDRESS")]),
     ])
     def test_read(self, text, expected):
         assert [(i["target"], i["type"]) for i in batches.parse(text)] == expected
@@ -336,12 +338,14 @@ class TestReadingWhatPeopleType:
         ("<@423456789012345678>", "a Discord mention; type the username instead"),
         ("<#523456789012345678>", "a Discord mention; type the username instead"),
         ("https://github.com/alice", "a link; give the username, or the site's domain"),
-        ("‮ecila", "it contains invisible or text-direction characters"),
+        ("\u202eecila", "it contains invisible or text-direction characters"),
+        ("1BoatSLRHtKNngkdXEeobR76b53LETtpyX", "looks like a cryptocurrency address, but its checksum is wrong; check "
+                                               "it for typos"),
     ])
     def test_refused_with_a_reason(self, token, reason):
         (item,) = batches.parse(token)
         assert item["state"] == "skipped" and item["error"] == reason
-        assert "‮" not in item["target"]  # shown as a visible escape
+        assert "\u202e" not in item["target"]  # shown as a visible escape
 
 
 @pytest.mark.parametrize("target,problem", [("cafe", "Could not recognise 'cafe'"),

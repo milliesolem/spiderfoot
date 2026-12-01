@@ -160,6 +160,24 @@ class TestModuleBlockchain(unittest.TestCase):
             self.assertEqual(1, len(h.requests))
             self.assertEqual(['55.93777459 BCH'], h.data('BITCOIN_CASH_BALANCE'))
 
+    def test_handleEvent_token_aware_bitcoin_cash_address_is_looked_up_in_plain_form(self):
+        # The CashAddr spec's example with the CashTokens token bit set: the same hash and
+        # locking script. Haskoin keeps the coins under the plain form and answers
+        # {"address":"bitcoincash:zpm2...","confirmed":0,"unconfirmed":0,...} for this one
+        # (checked 2026-12-01), so it is never asked.
+        with self.harness() as h:
+            self.bch_route(h, BCH)
+
+            for form in ('bitcoincash:zpm2qsznhks23z7629mms6s4cwef74vcwvrqekrq9w',
+                         'ZPM2QSZNHKS23Z7629MMS6S4CWEF74VCWVRQEKRQ9W', BCH):
+                h.run('BITCOIN_CASH_ADDRESS', form)
+
+            self.assertEqual(['https://api.blockchain.info/haskoin-store/bch/address/'
+                              'qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a/balance'], h.urls())
+            self.assertEqual(['55.93777459 BCH'], h.data('BITCOIN_CASH_BALANCE'))
+            self.assertEqual('bitcoincash:zpm2qsznhks23z7629mms6s4cwef74vcwvrqekrq9w',
+                             h.emitted('BITCOIN_CASH_BALANCE')[0].sourceEvent.data)
+
     def test_handleEvent_reports_zero_bitcoin_cash_balance(self):
         with self.harness() as h:
             self.bch_route(h, BCH_UNUSED)

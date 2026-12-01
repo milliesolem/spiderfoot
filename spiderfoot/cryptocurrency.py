@@ -13,10 +13,14 @@ random token that merely looks like an address is not reported:
 COINS maps each address event type to what SpiderFoot knows about the coin.
 Only mainnet addresses count; testnet and regtest forms are refused.
 
-Formats that look alike are told apart by their version bytes: a legacy
+Formats that look alike are told apart by their version bytes. Where two
+chains share one, the string alone cannot tell them apart: a legacy
 Litecoin P2SH address starting with "3" is indistinguishable from a
 Bitcoin one (both use version 0x05), and so are legacy Bitcoin Cash
-addresses; those are Bitcoin addresses here.
+addresses; those are Bitcoin addresses here. DigiByte and PIVX P2PKH
+addresses ("D...") use Dogecoin's version 0x1e and are Dogecoin addresses
+here, so a Dogecoin balance of such an address says nothing about what it
+holds on those chains.
 
 Nothing outside the standard library is used. Monero and EIP-55 need
 Keccak-256, which is the original Keccak padding and not hashlib's
@@ -78,7 +82,7 @@ _BASE58CHECK_VERSIONS = {
     0x41: 'TRON_ADDRESS',      # "T..."
     0x30: 'LITECOIN_ADDRESS',  # P2PKH, "L..."
     0x32: 'LITECOIN_ADDRESS',  # P2SH, "M..."
-    0x1e: 'DOGECOIN_ADDRESS',  # P2PKH, "D..."
+    0x1e: 'DOGECOIN_ADDRESS',  # P2PKH, "D..."; DigiByte's and PIVX's P2PKH too
     0x16: 'DOGECOIN_ADDRESS',  # P2SH, "9..." or "A..."
     0x4c: 'DASH_ADDRESS',      # P2PKH, "X..."
     0x10: 'DASH_ADDRESS',      # P2SH, "7..."
@@ -88,6 +92,9 @@ _BASE58CHECK_VERSIONS = {
 _SEGWIT_HRP = {'BITCOIN_ADDRESS': 'bc', 'LITECOIN_ADDRESS': 'ltc'}
 
 CASHADDR_PREFIX = 'bitcoincash'
+# CashAddr type bit of the token-aware forms (CashTokens): types 2 and 3 are
+# types 0 (P2PKH) and 1 (P2SH) with it set
+_CASHADDR_TOKEN_BIT = 0x10
 
 # Monero address prefix (a varint, one byte for these) -> decoded length:
 # standard address, subaddress, integrated address (with an 8 byte payment ID)
@@ -108,7 +115,12 @@ _ETHEREUM_RE = re.compile(r'0x[0-9a-fA-F]{40}')
 
 # Candidates in free text. Each is checked by validate() before it is
 # reported; the patterns only find the strings worth checking, not part of
-# a longer token.
+# a longer token. A percent-escape ends a token too, as in URL-encoded
+# payment and QR code links: chl=litecoin%3Altc1q..., text=Send%20to%20T...
+# Its hex digits are never the start of one ("3A1..." is not a candidate).
+_ESCAPED = r'(?<=%[0-9A-Fa-f]{2})'
+_NOT_IN_ESCAPE = r'(?!(?<=%)[0-9A-Fa-f]{2})'
+_START = r'(?:(?<![A-Za-z0-9])' + _NOT_IN_ESCAPE + r'|' + _ESCAPED + r')'
 _B58 = '1-9A-HJ-NP-Za-km-z'
 _BECH32_LOWER = 'ac-hj-np-z02-9'
 _BECH32_UPPER = 'AC-HJ-NP-Z02-9'
@@ -118,28 +130,30 @@ _FINDERS = (
     # Base58Check (Bitcoin, Tron, Litecoin, Dogecoin, Dash) and XRP, which
     # uses the same characters: 25 to 35 of them.
     (('BITCOIN_ADDRESS', 'TRON_ADDRESS', 'LITECOIN_ADDRESS', 'DOGECOIN_ADDRESS', 'DASH_ADDRESS', 'XRP_ADDRESS'),
-     re.compile(r'(?<![A-Za-z0-9])([' + _B58 + r']{25,35})(?![A-Za-z0-9])')),
+     re.compile(_START + r'([' + _B58 + r']{25,35})(?![A-Za-z0-9])')),
     # Native SegWit: "bc1"/"ltc1", a witness version, a 2 to 40 byte program
     # and a 6 character checksum; all lower case or all upper case.
     (('BITCOIN_ADDRESS', 'LITECOIN_ADDRESS'),
-     re.compile(r'(?<![A-Za-z0-9])((?:bc|ltc)1[' + _BECH32_LOWER + r']{11,71}'
+     re.compile(_START + r'((?:bc|ltc)1[' + _BECH32_LOWER + r']{11,71}'
                 r'|(?:BC|LTC)1[' + _BECH32_UPPER + r']{11,71})(?![A-Za-z0-9])')),
     (('ETHEREUM_ADDRESS',),
-     re.compile(r'(?<![A-Za-z0-9])(0x[0-9a-fA-F]{40})(?![A-Za-z0-9])')),
+     re.compile(_START + r'(0x[0-9a-fA-F]{40})(?![A-Za-z0-9])')),
     # CashAddr, with or without its prefix: a 20 or 32 byte hash.
     (('BITCOIN_CASH_ADDRESS',),
-     re.compile(r'(?<![A-Za-z0-9])((?:bitcoincash:)?' + _CASHADDR_LOWER
+     re.compile(_START + r'((?:bitcoincash:)?' + _CASHADDR_LOWER
                 + r'|(?:BITCOINCASH:)?' + _CASHADDR_UPPER + r')(?![A-Za-z0-9])')),
     # Monero: "4..." standard and integrated, "8..." subaddress; 95 or 106 characters.
     (('MONERO_ADDRESS',),
-     re.compile(r'(?<![A-Za-z0-9])([48][' + _B58 + r']{94}(?:[' + _B58 + r']{11})?)(?![A-Za-z0-9])')),
+     re.compile(_START + r'([48][' + _B58 + r']{94}(?:[' + _B58 + r']{11})?)(?![A-Za-z0-9])')),
     # TON user-friendly: 48 characters of base64url ("EQ", "UQ", "Ef", "Uf"
     # for mainnet). A "/" may sit on either side, as in an explorer URL.
     (('TON_ADDRESS',),
-     re.compile(r'(?<![A-Za-z0-9_+-])([EU][Qf][A-Za-z0-9_-]{46})(?![A-Za-z0-9_+=-])')),
+     re.compile(r'(?:(?<![A-Za-z0-9_+-])' + _NOT_IN_ESCAPE + r'|' + _ESCAPED + r')'
+                r'([EU][Qf][A-Za-z0-9_-]{46})(?![A-Za-z0-9_+=-])')),
     # ... or of standard base64, with "+" and "/".
     (('TON_ADDRESS',),
-     re.compile(r'(?<![A-Za-z0-9_+/-])([EU][Qf][A-Za-z0-9+/]{46})(?![A-Za-z0-9_+/=-])')),
+     re.compile(r'(?:(?<![A-Za-z0-9_+/-])' + _NOT_IN_ESCAPE + r'|' + _ESCAPED + r')'
+                r'([EU][Qf][A-Za-z0-9+/]{46})(?![A-Za-z0-9_+/=-])')),
 )
 
 
@@ -245,8 +259,10 @@ def _base58check_type(text: str) -> typing.Optional[str]:
     return _BASE58CHECK_VERSIONS.get(payload[0])
 
 
-def _convertbits(data: typing.Iterable[int], frombits: int, tobits: int) -> typing.Optional[typing.List[int]]:
-    """Regroup 5-bit words into bytes, rejecting non-zero or oversized padding."""
+def _convertbits(data: typing.Iterable[int], frombits: int, tobits: int,
+                 pad: bool = False) -> typing.Optional[typing.List[int]]:
+    """Regroup 5-bit words into bytes, rejecting non-zero or oversized padding,
+    or with pad=True bytes into 5-bit words, padding the last with zeros."""
     acc = 0
     bits = 0
     ret = []
@@ -258,7 +274,10 @@ def _convertbits(data: typing.Iterable[int], frombits: int, tobits: int) -> typi
         while bits >= tobits:
             bits -= tobits
             ret.append((acc >> bits) & maxv)
-    if bits >= frombits or ((acc << (tobits - bits)) & maxv):
+    if pad:
+        if bits:
+            ret.append((acc << (tobits - bits)) & maxv)
+    elif bits >= frombits or ((acc << (tobits - bits)) & maxv):
         return None
     return ret
 
@@ -313,32 +332,46 @@ def _cashaddr_polymod(values: typing.Iterable[int]) -> int:
     return c ^ 1
 
 
-def _cashaddr(text: str) -> bool:
-    """A Bitcoin Cash CashAddr address, with or without the "bitcoincash:" prefix."""
+def _cashaddr_decode(text: str) -> typing.Optional[typing.Tuple[int, bytes]]:
+    """Version byte and hash of a Bitcoin Cash CashAddr address, with or
+    without the "bitcoincash:" prefix, or None if it is not one."""
     if not _one_case(text):
-        return False
+        return None
     text = text.lower()
     prefix, sep, payload = text.rpartition(':')
     if sep and prefix != CASHADDR_PREFIX:
-        return False
+        return None
     data = [BECH32_CHARSET.find(c) for c in payload]
     if -1 in data or len(data) <= 8:
-        return False
+        return None
     if _cashaddr_polymod([ord(c) & 31 for c in CASHADDR_PREFIX] + [0] + data) != 0:
-        return False
+        return None
     raw = _convertbits(data[:-8], 5, 8)
     if not raw:
-        return False
-    version, hashed = raw[0], raw[1:]
+        return None
+    version, hashed = raw[0], bytes(raw[1:])
     # Version byte: a reserved bit (0), four type bits and three size bits.
     # Types: 0 P2PKH, 1 P2SH, 2 and 3 their token-aware forms (CashTokens).
     # Sizes: 160 bit hashes, and 256 bit ones for P2SH (P2SH32).
     kind, size = version >> 3, version & 7
     if kind > 3:
-        return False
+        return None
     if size == 0:
-        return len(hashed) == 20
-    return size == 3 and kind in (1, 3) and len(hashed) == 32
+        return (version, hashed) if len(hashed) == 20 else None
+    return (version, hashed) if size == 3 and kind in (1, 3) and len(hashed) == 32 else None
+
+
+def _cashaddr(text: str) -> bool:
+    """A Bitcoin Cash CashAddr address, with or without the "bitcoincash:" prefix."""
+    return _cashaddr_decode(text) is not None
+
+
+def _cashaddr_encode(version: int, hashed: bytes) -> str:
+    """The CashAddr address, with its prefix, of a version byte and a hash."""
+    data = _convertbits(bytes([version]) + hashed, 8, 5, pad=True)
+    checksum = _cashaddr_polymod([ord(c) & 31 for c in CASHADDR_PREFIX] + [0] + data + [0] * 8)
+    words = data + [(checksum >> 5 * (7 - i)) & 31 for i in range(8)]
+    return f"{CASHADDR_PREFIX}:{''.join(BECH32_CHARSET[w] for w in words)}"
 
 
 def _monero_b58decode(text: str) -> typing.Optional[bytes]:
@@ -482,6 +515,15 @@ def detect(text: str) -> typing.Optional[str]:
     return None
 
 
+def looks_like(text: str) -> bool:
+    """Whether a whole string has the shape of an address, checksum aside.
+
+    For telling a mistyped address apart from other text: what detect()
+    refuses but this accepts is most likely an address with a typo.
+    """
+    return isinstance(text, str) and any(pattern.fullmatch(text) for _, pattern in _FINDERS)
+
+
 def canonical(event_type: str, address: str) -> str:
     """The form an address is reported in.
 
@@ -533,6 +575,28 @@ def ton_raw(address: str) -> typing.Optional[str]:
         return None
     raw = _ton_bytes(address)
     return f"{-1 if raw[1] == 0xff else 0}:{raw[2:34].hex()}"
+
+
+def cashaddr_plain(address: str) -> typing.Optional[str]:
+    """The plain form of a Bitcoin Cash address, under which its coins are found.
+
+    A token-aware CashTokens address ("z..." for P2PKH, "r..." for P2SH)
+    encodes the same locking script as the plain address ("q...", "p...")
+    with the same hash; it only tells wallets that the owner accepts tokens.
+    Balance indexes such as Haskoin keep the coins under the plain form and
+    answer 0 for the token-aware one. Plain addresses are returned in
+    canonical() form.
+
+    Args:
+        address (str): a Bitcoin Cash address, with or without its prefix, in either case
+
+    Returns:
+        str: "bitcoincash:q..." or "bitcoincash:p...", or None if address is not a valid Bitcoin Cash address
+    """
+    if not validate('BITCOIN_CASH_ADDRESS', address):
+        return None
+    version, hashed = _cashaddr_decode(address)
+    return _cashaddr_encode(version & ~_CASHADDR_TOKEN_BIT, hashed)
 
 
 def format_amount(units: int, decimals: int) -> str:

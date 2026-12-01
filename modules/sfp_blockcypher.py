@@ -53,7 +53,9 @@ class sfp_blockcypher(SpiderFootPlugin):
             "Litecoin, Dogecoin and Dash.\n"
             "Its address balance endpoint returns the confirmed and unconfirmed balance, total received "
             "and number of transactions of an address. Requests without a token are served under the "
-            "free tier's limits of 3 per second and 100 per hour; a free token does not raise them.",
+            "free tier's limits of 3 per second and 100 per hour; a free token does not raise them.\n"
+            "A DigiByte or PIVX address starting with D is written the same way as a Dogecoin one; "
+            "its Dogecoin balance says nothing about what it holds on those chains.",
         }
     }
 

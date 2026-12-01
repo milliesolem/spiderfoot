@@ -25,7 +25,11 @@ TRX_DECIMALS = 6
 TOKENS = {
     'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t': ('USDT', 6),
     'TEkxiTehnzSmSe2XqrBj4w32RUN966rdz8': ('USDC', 6),
-    'TPYmHEhy5n8TCEfYGqW2rPxsghSfzghPDn': ('USDD', 18),
+    # USDD's current contract, named "Usdd Stablecoin" (1,164 million USDD on 2026-12-01)
+    'TXDk8mbtRbXeYuMNS83CfKPaYYT8XWv9Hz': ('USDD', 18),
+    # its first contract, named "Decentralized USD" (7.1 million USDD left), whose
+    # symbol() is USDD too; reported as "USDD (old)" to tell the two apart
+    'TPYmHEhy5n8TCEfYGqW2rPxsghSfzghPDn': ('USDD (old)', 18),
 }
 
 

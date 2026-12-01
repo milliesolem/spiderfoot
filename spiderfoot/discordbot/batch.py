@@ -6,13 +6,15 @@ with spaces goes in double quotes, as in SpiderFoot. Unless a type is given,
 each target's type is detected, and a word SpiderFoot does not recognise is
 taken as a username, so ``alice, bob, @carol`` is three usernames. So is a
 number: an AS number is written ``AS13335``. A phone number may be written in
-groups (``+44 20 7946 0958``).
+groups (``+44 20 7946 0958``). Something shaped like a cryptocurrency address
+whose checksum is wrong is refused, not searched as a username.
 """
 
 import concurrent.futures
 import re
 import typing
 
+from spiderfoot import cryptocurrency
 from spiderfoot.mcp import shaping, validate
 from spiderfoot.mcp.errors import InvalidInputError
 
@@ -104,6 +106,9 @@ def classify(token: str, target_type: typing.Optional[str] = None) -> typing.Tup
     except InvalidInputError as e:
         if "Could not recognise" not in str(e) or " " in token or '"' in token:
             raise
+        if cryptocurrency.looks_like(token):
+            raise InvalidInputError("looks like a cryptocurrency address, but its checksum is wrong; check it for "
+                                    "typos") from None
         return _username(token)
 
 

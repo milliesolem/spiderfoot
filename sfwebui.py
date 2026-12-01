@@ -598,7 +598,10 @@ def parse_stored_target(value: str, seedType: str = None) -> tuple:
     an AS number. Without it (a scan that never got as far as seeding, or one
     stored by an older version) the type is guessed from the text: names are
     stored without their quotes, so a target that is nothing else is tried as
-    a name. Scans started before targets were stored as typed hold them
+    a name. A target seeded as something other than a name is never taken for
+    one: a Bitcoin address that the stricter checks of today refuse (an older
+    version took addresses with a wrong checksum) is an error, not a USERNAME
+    scan. Scans started before targets were stored as typed hold them
     HTML-escaped (O&#x27;Brien), which is undone.
 
     Args:
@@ -619,7 +622,9 @@ def parse_stored_target(value: str, seedType: str = None) -> tuple:
             return target, targetType, None
 
     target, targetType, error = parse_scan_target(stored)
-    if error and '"' not in stored:
+    if error and seedType in COINS:
+        return None, None, f"the stored target is no longer a valid {COINS[seedType].label}."
+    if error and '"' not in stored and seedType not in SpiderFootTarget._validTypes:
         quoted = parse_scan_target(f'"{stored}"')
         if not quoted[2]:
             return quoted

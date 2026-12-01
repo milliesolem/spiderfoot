@@ -37,19 +37,29 @@ class TestLiveTronGrid(unittest.TestCase):
         self.assertEqual('400', res['code'])
         self.assertIs(False, json.loads(res['content'])['success'])
 
+    def call(self, contract, selector):
+        """The ABI-encoded answer of a contract's constant function, as hex."""
+        body = json.dumps({'owner_address': 'T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb', 'contract_address': contract,
+                           'function_selector': selector, 'visible': True})
+        res = live_fetch('https://api.trongrid.io/wallet/triggerconstantcontract', postData=body,
+                         headers={'Content-Type': 'application/json'})
+        self.assertEqual('200', res['code'])
+        time.sleep(1)
+        return json.loads(res['content'])['constant_result'][0]
+
     def test_token_symbols_and_decimals(self):
-        # What the token contracts themselves return for symbol() and decimals()
+        # What the token contracts themselves return for symbol() and decimals(); the
+        # first USDD contract's symbol is USDD too, and is reported as "USDD (old)"
         for contract, (symbol, decimals) in TOKENS.items():
             with self.subTest(symbol=symbol):
-                answers = []
-                for selector in ('symbol()', 'decimals()'):
-                    body = json.dumps({'owner_address': 'T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb', 'contract_address': contract,
-                                       'function_selector': selector, 'visible': True})
-                    res = live_fetch('https://api.trongrid.io/wallet/triggerconstantcontract', postData=body,
-                                     headers={'Content-Type': 'application/json'})
-                    self.assertEqual('200', res['code'])
-                    answers.append(json.loads(res['content'])['constant_result'][0])
-                    time.sleep(1)
                 # an ABI-encoded string: offset, length, then the bytes
-                self.assertEqual(symbol, bytes.fromhex(answers[0])[64:].rstrip(b'\0').decode())
-                self.assertEqual(decimals, int(answers[1], 16))
+                self.assertEqual(symbol.removesuffix(' (old)'),
+                                 bytes.fromhex(self.call(contract, 'symbol()'))[64:].rstrip(b'\0').decode())
+                self.assertEqual(decimals, int(self.call(contract, 'decimals()'), 16))
+
+    def test_usdd_is_the_contract_with_most_of_the_supply(self):
+        # On 2026-12-01 the current contract had about 1,164 million USDD and the first one 7.1 million.
+        # A new migration shows up here as the contract reported as USDD falling behind.
+        supply = {symbol: int(self.call(contract, 'totalSupply()'), 16) for contract, (symbol, _) in TOKENS.items()
+                  if symbol.startswith('USDD')}
+        self.assertGreater(supply['USDD'], 10 * supply['USDD (old)'])

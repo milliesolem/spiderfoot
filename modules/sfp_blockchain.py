@@ -121,7 +121,7 @@ class sfp_blockchain(SpiderFootPlugin):
         """Balance of a Bitcoin Cash address from the Explorer's Haskoin Store.
 
         Args:
-            address (str): CashAddr address in canonical form ("bitcoincash:q...")
+            address (str): plain CashAddr address in canonical form ("bitcoincash:q...")
 
         Returns:
             dict: {"address": "bitcoincash:q...", "confirmed": n, "unconfirmed": n, ...}
@@ -164,11 +164,14 @@ class sfp_blockchain(SpiderFootPlugin):
             return
 
         if eventName == 'BITCOIN_CASH_ADDRESS':
-            if not cryptocurrency.validate(eventName, eventData):
+            # CashAddr is case-insensitive and the prefix optional, and a token-aware
+            # address ("z...", "r...") holds its coins under the plain one, for which
+            # Haskoin answers; "bitcoincash:q..." stands for all these forms
+            plain = cryptocurrency.cashaddr_plain(eventData)
+            if plain is None:
                 self.debug(f"Skipping {eventData}, not a valid Bitcoin Cash address")
                 return
-            # CashAddr is case-insensitive and the prefix optional; "bitcoincash:q..." stands for all forms
-            eventData = cryptocurrency.canonical(eventName, eventData)
+            eventData = plain
 
         if eventData in self.results:
             self.debug(f"Skipping {eventData}, already checked.")

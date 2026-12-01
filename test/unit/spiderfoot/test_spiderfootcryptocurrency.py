@@ -428,6 +428,34 @@ class TestCryptocurrency(unittest.TestCase):
             for event_type in ('LITECOIN_ADDRESS', 'BITCOIN_CASH_ADDRESS', 'DOGECOIN_ADDRESS', 'DASH_ADDRESS'):
                 self.assertFalse(validate(event_type, address), (event_type, address))
 
+    def test_shared_version_bytes(self):
+        # DigiByte's and PIVX's mainnet P2PKH addresses use version 30, as Dogecoin's do
+        # (DigiByte-Core/digibyte src/kernel/chainparams.cpp, PIVX-Project/PIVX src/chainparams.cpp):
+        # the string cannot tell them apart, and they are Dogecoin addresses, as documented
+        lookalike = b58check(30, seed('digibyte'))
+        self.assertTrue(lookalike.startswith('D'))
+        self.assertEqual('DOGECOIN_ADDRESS', detect(lookalike))
+        self.assertIn('DigiByte', cryptocurrency.__doc__)
+        # Litecoin's old P2SH version and legacy Bitcoin Cash addresses are Bitcoin's 5 and 0
+        self.assertEqual('BITCOIN_ADDRESS', detect(b58check(5, seed('litecoin p2sh'))))
+
+    def test_cashaddr_plain(self):
+        h20, h32 = seed('hash160'), seed('hash256', 32)
+        # a token-aware address and its plain form share the hash; only the type's token bit differs
+        for token, plain, body, what in ((0x10, 0x00, h20, 'P2PKH'), (0x18, 0x08, h20, 'P2SH'),
+                                         (0x1b, 0x0b, h32, 'P2SH32')):
+            for form in (cashaddr(token, body), cashaddr(token, body).split(':')[1].upper(),
+                         cashaddr(plain, body), cashaddr(plain, body).upper().split(':')[1]):
+                with self.subTest(what=what, form=form):
+                    self.assertEqual(cashaddr(plain, body), cryptocurrency.cashaddr_plain(form))
+        # the CashAddr spec's P2PKH example, with the token bit set
+        self.assertEqual('bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a',
+                         cryptocurrency.cashaddr_plain('bitcoincash:zpm2qsznhks23z7629mms6s4cwef74vcwvrqekrq9w'))
+        for text in (None, '', 'notanaddress', cashaddr(0x10, h20, 'bchtest'), GENESIS,
+                     'bitcoincash:zpm2qsznhks23z7629mms6s4cwef74vcwvrqekrq9q'):
+            with self.subTest(text=text):
+                self.assertIsNone(cryptocurrency.cashaddr_plain(text))
+
     def test_raw_ton_is_a_target_but_not_valid_in_text(self):
         self.assertEqual('TON_ADDRESS', detect(TON_ROOT_DNS_RAW))
         self.assertEqual('TON_ADDRESS', detect(TON_ROOT_DNS_RAW.upper()))
@@ -486,6 +514,19 @@ class TestCryptocurrency(unittest.TestCase):
         # an address written twice (with and without its prefix, in either case) is found once
         expected = list(dict.fromkeys((t, canonical(t, a)) for t, a in addresses))
         self.assertEqual(expected, find(' | '.join(a for _, a in addresses)))
+
+    def test_find_after_percent_escapes(self):
+        # URL-encoded payment and QR code links: the hex digits of %3A, %20 or %2F end a token
+        contexts = ('chl=litecoin%3A{}', 'text=Send%20to%20{}&x=1', 'pay%3a{}%26amount%3D1',
+                    '?u=https%3A%2F%2Fexplorer.example%2F%23%2Faddress%2F{}')
+        for event_type, address, what in generated():
+            for context in contexts:
+                with self.subTest(what=what, context=context):
+                    self.assertEqual([(event_type, canonical(event_type, address))], find(context.format(address)))
+        # but an escape cut short, or a letter or digit after the address, is still part of a longer token
+        for text in (f"%3{USDT_TRC20}", f"x%3{GENESIS}", f"%3A{USDT_TRC20}0", f"%2F{TON_ROOT_DNS_BOUNCEABLE}-x"):
+            with self.subTest(text=text):
+                self.assertEqual([], find(text))
 
     def test_find_skips_addresses_inside_longer_tokens(self):
         for text in (f"x{USDT_TRC20}", f"{USDT_TRC20}0", f"id_{TON_ROOT_DNS_BOUNCEABLE}", f"{TON_ROOT_DNS_BOUNCEABLE}-x",
@@ -549,3 +590,13 @@ class TestCryptocurrency(unittest.TestCase):
                 (7, 0, '7.0'), (-5, 2, '-0.05')):
             with self.subTest(units=units, decimals=decimals):
                 self.assertEqual(expected, cryptocurrency.format_amount(units, decimals))
+
+
+class TestLooksLike(unittest.TestCase):
+
+    def test_a_mistyped_address_is_told_from_other_text(self):
+        self.assertTrue(cryptocurrency.looks_like('1BoatSLRHtKNngkdXEeobR76b53LETtpyX'))  # one character off
+        self.assertIsNone(detect('1BoatSLRHtKNngkdXEeobR76b53LETtpyX'))
+        self.assertTrue(cryptocurrency.looks_like('0x' + 'a' * 40))
+        for text in ('alice', 'john.doe', 'evil@example.com', 'xX_GamerTag_Xx', '', 'TR7NHqjeKQxGTCi8', None):
+            self.assertFalse(cryptocurrency.looks_like(text), text)

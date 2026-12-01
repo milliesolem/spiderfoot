@@ -17,7 +17,7 @@ argument checks, credential masking and target policy.
 
 | Command | What it does |
 |---|---|
-| `/sf-submit target [use_case] [type] [name]` | Starts a scan. `use_case` is `Passive` by default, which never contacts the target; `Footprint`, `Investigate` and `All modules` are the others. Set `type` to `Username` or `Person's name` for those targets, or wrap the target in double quotes. When the scan ends you get a message with every result. |
+| `/sf-submit target [use_case] [type] [name]` | Starts a scan. `use_case` is `Passive` by default, which never contacts the target; `Footprint`, `Investigate` and `All modules` are the others. Set `type` to `Username` or `Person's name` for those targets, or wrap the target in double quotes. Cryptocurrency addresses (Bitcoin, Ethereum, Tron, TON, Litecoin, Monero, Dogecoin, Bitcoin Cash, XRP, Dash) are targets too. When the scan ends you get a message with every result. |
 | `/sf-batch targets [type] [use_case]` | Starts one scan per target, up to 50 different targets, and sends one message with every result once all of them have ended. See [Batches](#batches). |
 | `/sf-lookup value [type] [scan]` | Searches the results of every scan, or of one, for a value: a case-insensitive substring, with Turkish `i`, `I`, `İ` and `ı` treated as one letter. Lists every hit, newest first. |
 | `/sf-scans [status] [target]` | The 10 newest scans with status, result count and high-risk findings. |
@@ -60,7 +60,8 @@ scans share it, the newest is used, and `/sf-stop` prefers the one still running
   that the target policy refuses, are listed as skipped in the reply, with the reason. So are Discord mentions
   (`<@…>`, picked from Discord's suggestions instead of typed), links, and targets containing invisible or
   text-direction characters. Zero-width spaces and soft hyphens, which copying text often brings along, are
-  removed.
+  removed. Something shaped like a cryptocurrency address whose checksum is wrong is skipped too, so a typo
+  does not turn into a username search.
 - Scans start as `--max-active-scans` allows, counting scans started anywhere; the rest wait and start as
   others end. The reply lists what started, what waits and what was skipped; for a long list, all of it is in
   an attached file.

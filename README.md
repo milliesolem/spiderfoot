@@ -210,7 +210,7 @@ Cookie Extractor|Extract Cookies from HTTP headers.|Internal
 Country Name Extractor|Identify country names in any obtained data.|Internal
 Credit Card Number Extractor|Identify Credit Card Numbers in any data|Internal
 Cross-Referencer|Identify whether other domains are associated ('Affiliates') of the target by looking for links back to the target site(s).|Internal
-Cryptocurrency Address Finder|Identify Tron, TON, Litecoin, Monero, Dogecoin, Bitcoin Cash, XRP and Dash addresses in web pages, profile descriptions and pastes.|Internal
+Cryptocurrency Address Finder|Identify Tron, TON, Litecoin, Monero, Dogecoin, Bitcoin Cash, XRP and Dash addresses in web pages, profile descriptions and pastes, and Bitcoin and Ethereum addresses in profile descriptions and pastes.|Internal
 Custom Threat Feed|Check if a host/domain, netblock, ASN or IP is malicious according to your custom feed.|Internal
 [CyberCrime-Tracker.net](https://cybercrime-tracker.net/)|Check if a host/domain or IP address is malicious according to CyberCrime-Tracker.net.|Free API
 [Debounce](https://debounce.com/)|Check whether an email is disposable|Free API

@@ -277,7 +277,9 @@ other EVM chains (`ETHEREUM_ADDRESS`), Tron (`TRON_ADDRESS`), TON (`TON_ADDRESS`
 `0:<hex>` form), Litecoin, Monero, Dogecoin, Bitcoin Cash (CashAddr, with or without `bitcoincash:`), XRP
 and Dash (`LITECOIN_ADDRESS`, `MONERO_ADDRESS`, `DOGECOIN_ADDRESS`, `BITCOIN_CASH_ADDRESS`, `XRP_ADDRESS`,
 `DASH_ADDRESS`). Legacy Bitcoin Cash addresses and Litecoin addresses starting with `3` are written the same
-way as Bitcoin addresses and scan as Bitcoin. Selecting modules by
+way as Bitcoin addresses and scan as Bitcoin; DigiByte and PIVX addresses starting with `D` are written the
+same way as Dogecoin ones and scan as Dogecoin, so their `DOGECOIN_BALANCE` is what the address holds on the
+Dogecoin chain only. Selecting modules by
 `event_types` adds every module that produces those types and, recursively, every module producing their
 inputs, which is often more than 100 modules (the `modules` count in the answer shows it). Pass `modules`
 for a small, fast scan.

@@ -11,7 +11,7 @@
 import unittest
 from unittest.mock import call, patch
 
-from modules.sfp_trongrid import sfp_trongrid
+from modules.sfp_trongrid import TOKENS, sfp_trongrid
 from sflib import SpiderFoot
 from test.unit.modules.harness import ModuleHarness, fixture_json
 
@@ -51,9 +51,10 @@ class TestModuleTronGrid(unittest.TestCase):
             events = h.run('TRON_ADDRESS', USDT)
 
             self.assertEqual(['TRON_BALANCE'] * 4 + ['DESCRIPTION_ABSTRACT'], [e.eventType for e in events])
-            # TRX first, then the known tokens in a fixed order; the airdropped tokens are left out
+            # TRX first, then the known tokens in a fixed order; the airdropped tokens are left out.
+            # This account holds the first USDD contract's token, not the current one's.
             self.assertEqual(['1098188.574831 TRX', '11361025.926159 USDT', '32454.644459 USDC',
-                              '8053.242334354728912826 USDD'], h.data('TRON_BALANCE'))
+                              '8053.242334354728912826 USDD (old)'], h.data('TRON_BALANCE'))
             # account_name is hex: 546574686572546f6b656e
             self.assertEqual(['Tron account name: TetherToken'], h.data('DESCRIPTION_ABSTRACT'))
             self.assertTrue(all(e.sourceEvent.eventType == 'TRON_ADDRESS' for e in events))
@@ -177,12 +178,30 @@ class TestModuleTronGrid(unittest.TestCase):
                 self.assertEqual([], h.run('TRON_ADDRESS', USDT))
                 self.assertFalse(h.module.errorState)
 
+    def test_handleEvent_reports_current_and_old_usdd(self):
+        # USDD's current contract (name() "Usdd Stablecoin") holds almost all of its supply;
+        # the first one (name() "Decentralized USD") is told apart as "USDD (old)"
+        answer = fixture_json(f'sfp_trongrid/account_{USDT}.json')
+        answer['data'][0]['trc20'].append({'TXDk8mbtRbXeYuMNS83CfKPaYYT8XWv9Hz': '2500000000000000000000'})
+        with self.harness() as h:
+            h.route(API + USDT + '$', json=answer)
+
+            h.run('TRON_ADDRESS', USDT)
+
+            self.assertEqual(['2500.0 USDD', '8053.242334354728912826 USDD (old)'],
+                             [b for b in h.data('TRON_BALANCE') if 'USDD' in b])
+
+    def test_tokens(self):
+        self.assertEqual(('USDD', 18), TOKENS['TXDk8mbtRbXeYuMNS83CfKPaYYT8XWv9Hz'])
+        self.assertEqual(('USDD (old)', 18), TOKENS['TPYmHEhy5n8TCEfYGqW2rPxsghSfzghPDn'])
+        self.assertEqual(['USDT', 'USDC', 'USDD', 'USDD (old)'], [symbol for symbol, _ in TOKENS.values()])
+
     def test_tokenBalances_ignores_malformed_entries(self):
         account = {'trc20': [
             'x', None, {USDT: 12}, {USDT: '-5'}, {USDT: '1e6'}, {'TEkxiTehnzSmSe2XqrBj4w32RUN966rdz8': '１２'},
             {'TPYmHEhy5n8TCEfYGqW2rPxsghSfzghPDn': '1000000000000000000'},
         ]}
-        self.assertEqual([('USDD', 18, 10 ** 18)], sfp_trongrid.tokenBalances(account))
+        self.assertEqual([('USDD (old)', 18, 10 ** 18)], sfp_trongrid.tokenBalances(account))
         self.assertEqual([], sfp_trongrid.tokenBalances({'trc20': None}))
         self.assertEqual([], sfp_trongrid.tokenBalances({}))
 
